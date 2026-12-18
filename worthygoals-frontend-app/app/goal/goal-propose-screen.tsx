@@ -198,7 +198,7 @@ function DeadlineField({ value, onChange }: { value: string; onChange: (v: strin
 export default function GoalProposeScreen() {
   const { colors, space, radius, fonts, fontSizes } = useAppTheme();
   const navigation = useNavigation<StackNavigationProp<ParamListBase>>();
-  const { raw, skip, mentor } = useLocalSearchParams<{ raw: string; skip?: string; mentor?: string }>();
+  const { raw, skip, mentor, onboarding } = useLocalSearchParams<{ raw: string; skip?: string; mentor?: string; onboarding?: string }>();
   const { proposal, loading, error, propose } = useGoalProposal();
 
   const isSkip = skip === 'true';
@@ -250,6 +250,7 @@ export default function GoalProposeScreen() {
         repeatRule: proposal?.repeatRule,
       }),
       ...(mentor ? { mentor } : {}),
+      ...(onboarding ? { onboarding } : {}),
     } as never);
   };
 
