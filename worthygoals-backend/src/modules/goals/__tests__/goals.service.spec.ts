@@ -160,6 +160,31 @@ describe('GoalsService', () => {
       expect(result.category).toBeUndefined();
     });
 
+    it.each([
+      ['POWER', GoalCategory.POWER],
+      [' Knowledge ', GoalCategory.KNOWLEDGE],
+      ['SPIRIT', GoalCategory.SPIRITUAL],
+      ['spirituality', GoalCategory.SPIRITUAL],
+      ['HEALTH', undefined],
+    ])('normalises model category %j to %j', async (category, expected) => {
+      gateway.chat.mockResolvedValue({
+        text: JSON.stringify({ title: 'Test', category }),
+      });
+
+      const result = await service.propose(USER_SUB, { raw: 'Test' });
+
+      expect(result.category).toBe(expected);
+    });
+
+    it('asks the model for exactly the GoalCategory values', async () => {
+      gateway.chat.mockResolvedValue({ text: '{}' });
+      await service.propose(USER_SUB, { raw: 'Test' });
+      const system = gateway.chat.mock.calls[0][0].messages[0].content;
+      expect(system).toContain(
+        `category: one of ${Object.values(GoalCategory).join(' | ')}`,
+      );
+    });
+
     it('strips a past or malformed deadline', async () => {
       gateway.chat
         .mockResolvedValueOnce({

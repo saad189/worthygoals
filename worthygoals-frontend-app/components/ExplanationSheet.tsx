@@ -139,12 +139,17 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
     };
 
     // The three real outs on the seriousness check. All record the reason the
-    // user actually picked; "push harder" keeps the sheet for the mentor's
-    // reaction. Pause takes the goal off today until it's resumed; Let it go
+    // user actually picked; "push harder" also raises the goal's push level
+    // (this mentor gets more direct from this reaction on) and keeps the sheet
+    // for it. Pause takes the goal off today until it's resumed; Let it go
     // retires it (it stays in Goals, and can be brought back).
     const handleSeriousCommit = (action: 'push' | 'pause' | 'let_go') => {
       triggerPersonalityHaptic(personalityId);
-      onSubmit({ reason: reason ?? 'chose_not_to', personalityId: personalityId ?? undefined });
+      onSubmit({
+        reason: reason ?? 'chose_not_to',
+        personalityId: personalityId ?? undefined,
+        ...(action === 'push' && { pushHarder: true }),
+      });
       if (action === 'push') return;
       onGoalAction?.(action);
       onClose();

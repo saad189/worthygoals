@@ -35,7 +35,7 @@ const buildProposalPrompt = (today: string) =>
 - failureText: string (what is lost if they quit)
 - deadline: ISO 8601 date string (YYYY-MM-DD), always in the future relative to today's date, if a timeframe is implied
 - repeatRule: object like {"frequency":"daily"} or {"frequency":"weekly","days":[1,3,6]} if regularity is implied
-- category: one of POWER | KNOWLEDGE | SPIRIT | RELATIONSHIPS | FINANCES | HEALTH | CREATIVITY | OTHER
+- category: one of ${Object.values(GoalCategory).join(' | ')}
 
 Return ONLY valid JSON — no prose, no markdown fences.`;
 
@@ -48,6 +48,20 @@ export const extractJsonObject = (text: string): string =>
 
 const str = (v: unknown, max: number): string | undefined =>
   typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined;
+
+// Near-misses the model still emits (the old prompt asked for SPIRIT).
+const CATEGORY_ALIASES = new Map<string, GoalCategory>([
+  ['spirit', GoalCategory.SPIRITUAL],
+  ['spirituality', GoalCategory.SPIRITUAL],
+]);
+
+/** Case/whitespace-insensitive match to GoalCategory; anything else → undefined. */
+const toCategory = (v: unknown): GoalCategory | undefined => {
+  const s = typeof v === 'string' ? v.trim().toLowerCase() : '';
+  return (Object.values(GoalCategory) as string[]).includes(s)
+    ? (s as GoalCategory)
+    : CATEGORY_ALIASES.get(s);
+};
 
 /**
  * Take only well-typed fields from the model's JSON. It was cast straight to
@@ -76,7 +90,7 @@ export function toProposal(
     benefitText: str(o.benefitText, 1000),
     failureText: str(o.failureText, 1000),
     deadline: str(o.deadline, 40),
-    category: str(o.category, 32) as GoalCategory | undefined,
+    category: toCategory(o.category),
     repeatRule,
   };
 }
@@ -121,12 +135,6 @@ export class GoalsService {
       raw = {};
     }
     const parsed = toProposal(raw, dto.raw.slice(0, 60));
-
-    if (
-      !Object.values(GoalCategory).includes(parsed.category as GoalCategory)
-    ) {
-      parsed.category = undefined;
-    }
 
     // Belt-and-braces: never hand back a malformed or past deadline even if the
     // model ignores the grounding instruction.

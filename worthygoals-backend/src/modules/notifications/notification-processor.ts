@@ -80,7 +80,7 @@ export class NotificationProcessor extends WorkerHost {
       return;
     }
 
-    const body = await this.resolveBody(userId, kind, job.data.payload);
+    const body = await this.resolveBody(userId, kind, tz, job.data.payload);
 
     // A job that throws after a send is retried by BullMQ; skip the tokens the
     // earlier attempt already reached rather than pushing them twice.
@@ -170,6 +170,7 @@ export class NotificationProcessor extends WorkerHost {
   private async resolveBody(
     userId: number,
     kind: NotificationJobData['kind'],
+    tz: string,
     payload?: Record<string, unknown>,
   ): Promise<string> {
     if (!this.voicingService) {
@@ -188,6 +189,11 @@ export class NotificationProcessor extends WorkerHost {
         return this.fallbackBody(kind);
       }
 
+      if (kind === 'morning_setup') {
+        const day2 = await this.day2Body(userId, user.personalityId, tz);
+        if (day2) return day2;
+      }
+
       const context: Record<string, unknown> = payload ?? {};
       const { body } = await this.voicingService.getOrGenerateCopy(
         user.personalityId,
@@ -200,6 +206,28 @@ export class NotificationProcessor extends WorkerHost {
         `Voicing failed for user ${userId}/${kind}: ${err?.message}. Using fallback.`,
       );
       return this.fallbackBody(kind);
+    }
+  }
+
+  /**
+   * PRD D12: on the user's second local day the morning push quotes their
+   * session one. Null on any miss or failure — the normal copy path then runs,
+   * so this can never drop the push. Never logs the user's content.
+   */
+  private async day2Body(
+    userId: number,
+    personalityId: string,
+    tz: string,
+  ): Promise<string | null> {
+    try {
+      const recap = await this.notifService.sessionOneRecap(userId, tz);
+      if (!recap || !this.voicingService) return null;
+      return await this.voicingService.generateDay2Copy(personalityId, recap);
+    } catch (err: unknown) {
+      this.logger.warn(
+        `Day-2 copy failed for user ${userId}: ${(err as Error)?.message}. Using normal copy.`,
+      );
+      return null;
     }
   }
 
