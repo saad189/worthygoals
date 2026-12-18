@@ -66,13 +66,19 @@ describe('NotificationProcessor', () => {
     tokensSentToday: jest.fn().mockResolvedValue(new Set()),
     recordSent: jest.fn(),
     deactivateToken: jest.fn(),
+    sessionOneRecap: jest.fn().mockResolvedValue(null),
   };
   const queue = { add: jest.fn() };
   const usersService = { findOne: jest.fn() };
-  const voicingService = { getOrGenerateCopy: jest.fn() };
+  const voicingService = {
+    getOrGenerateCopy: jest.fn(),
+    generateDay2Copy: jest.fn(),
+  };
 
   beforeEach(async () => {
     jest.clearAllMocks();
+    notifService.userTimezone.mockResolvedValue('UTC');
+    notifService.sessionOneRecap.mockResolvedValue(null);
     notifService.checkPacingAllowed.mockResolvedValue(true);
     notifService.tokensSentToday.mockResolvedValue(new Set());
     notifService.todayWork.mockResolvedValue({
@@ -181,6 +187,84 @@ describe('NotificationProcessor', () => {
       'morning_setup',
       {},
     );
+  });
+
+  // PRD D12: the day-2 morning push quotes session one; any miss or failure
+  // falls back to the normal copy path and the push still goes out.
+  describe('day-2 morning push', () => {
+    const recap = { goalTitle: 'Run a half marathon' };
+    const sentBody = () => mockSend.mock.calls[0][0][0].body;
+
+    beforeEach(() => {
+      notifService.getTokens.mockResolvedValue([
+        { token: 'ExponentPushToken[xxx]' },
+      ]);
+      notifService.userTimezone.mockResolvedValue('Asia/Tokyo');
+      usersService.findOne.mockResolvedValue({
+        id: USER_ID,
+        personalityId: 'lyra',
+      });
+      voicingService.getOrGenerateCopy.mockResolvedValue({ body: 'NORMAL' });
+    });
+
+    it('sends the memory-aware copy on day 2', async () => {
+      notifService.sessionOneRecap.mockResolvedValue(recap);
+      voicingService.generateDay2Copy.mockResolvedValue(
+        'Half marathon, day 2.',
+      );
+
+      await processor.process(job());
+
+      expect(notifService.sessionOneRecap).toHaveBeenCalledWith(
+        USER_ID,
+        'Asia/Tokyo',
+      );
+      expect(voicingService.generateDay2Copy).toHaveBeenCalledWith(
+        'lyra',
+        recap,
+      );
+      expect(voicingService.getOrGenerateCopy).not.toHaveBeenCalled();
+      expect(sentBody()).toBe('Half marathon, day 2.');
+    });
+
+    it('uses the normal copy when there is no session-one content', async () => {
+      notifService.sessionOneRecap.mockResolvedValue(null);
+
+      await processor.process(job());
+
+      expect(voicingService.generateDay2Copy).not.toHaveBeenCalled();
+      expect(sentBody()).toBe('NORMAL');
+    });
+
+    it('uses the normal copy when the day-2 AI call fails', async () => {
+      notifService.sessionOneRecap.mockResolvedValue(recap);
+      voicingService.generateDay2Copy.mockResolvedValue(null);
+
+      await processor.process(job());
+
+      expect(sentBody()).toBe('NORMAL');
+    });
+
+    it('never drops the push when the session-one lookup throws', async () => {
+      notifService.sessionOneRecap.mockRejectedValue(new Error('db down'));
+
+      await processor.process(job());
+
+      expect(sentBody()).toBe('NORMAL');
+    });
+
+    it('only touches the morning slot', async () => {
+      notifService.todayWork.mockResolvedValue({
+        activeGoals: 1,
+        total: 1,
+        pending: 0,
+      });
+
+      await processor.process(job({ kind: 'evening_check_in' }));
+
+      expect(notifService.sessionOneRecap).not.toHaveBeenCalled();
+      expect(sentBody()).toBe('NORMAL');
+    });
   });
 
   it('falls back only when the user genuinely has no personality', async () => {

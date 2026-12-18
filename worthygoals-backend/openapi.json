@@ -3403,6 +3403,9 @@
           "imageUri": {
             "type": "string"
           },
+          "pushLevel": {
+            "type": "number"
+          },
           "tasks": {
             "type": "array",
             "items": {
@@ -3430,6 +3433,7 @@
           "title",
           "category",
           "status",
+          "pushLevel",
           "tasks",
           "user",
           "createdAt",
@@ -3539,6 +3543,10 @@
             "type": "string",
             "maxLength": 64,
             "description": "Personality ID for mentor reaction generation"
+          },
+          "pushHarder": {
+            "type": "boolean",
+            "description": "Seriousness check \"Push harder\": raise this goal's push level (capped) before the mentor reacts"
           }
         },
         "required": [
