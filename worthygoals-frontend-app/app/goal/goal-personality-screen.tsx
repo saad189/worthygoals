@@ -26,8 +26,8 @@ const optStr = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
 // The backend accepts these three (GoalCategory). Anything else — the AI
 // draft can name categories the backend doesn't have (tracker D6) — is
 // dropped so the server's default applies, rather than sent and 400'd.
-const CATEGORIES: ReadonlyArray<GoalDraft['category']> = ['power', 'knowledge', 'spiritual'];
-const optCategory = (v: unknown): GoalDraft['category'] =>
+export const CATEGORIES: ReadonlyArray<GoalDraft['category']> = ['power', 'knowledge', 'spiritual'];
+export const optCategory = (v: unknown): GoalDraft['category'] =>
   CATEGORIES.find((c) => c === v);
 
 /**

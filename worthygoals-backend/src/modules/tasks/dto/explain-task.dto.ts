@@ -1,4 +1,10 @@
-import { IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
+import {
+  IsBoolean,
+  IsEnum,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ExplanationReason } from 'src/common/constants';
 
@@ -20,4 +26,12 @@ export class ExplainTaskDto {
   @IsString()
   @MaxLength(64)
   personalityId?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Seriousness check "Push harder": raise this goal\'s push level (capped) before the mentor reacts',
+  })
+  @IsOptional()
+  @IsBoolean()
+  pushHarder?: boolean;
 }

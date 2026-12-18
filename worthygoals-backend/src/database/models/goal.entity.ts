@@ -72,6 +72,11 @@ export class Goal {
   @Column({ length: 512, nullable: true })
   imageUri?: string;
 
+  // PRD §9.4 earned escalation: how many times the user chose "Push harder"
+  // on this goal (capped at MAX_PUSH_LEVEL in tasks.service).
+  @Column({ type: 'smallint', default: 0 })
+  pushLevel!: number;
+
   @OneToMany(() => Task, (t) => t.goal)
   tasks!: Task[];
 
