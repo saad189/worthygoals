@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { NavBar } from '../../components/nav-bar/nav-bar';
 import { SiteFooter } from '../../components/site-footer/site-footer';
 import { EmailCapture } from '../../components/email-capture/email-capture';
@@ -11,7 +12,7 @@ import { FaqItem } from '../../components/faq-item/faq-item';
 import { TaskFlow } from '../../components/task-flow/task-flow';
 import { RevealDirective } from '../../shared/reveal.directive';
 import { SeoService } from '../../shared/seo.service';
-import { BENEFITS, BRAND, CAPTURE, CTA, FAILURE, FAQ, HERO, HOW, MENTORS, PROBLEM } from '../../data/content';
+import { BENEFITS, BRAND, CAPTURE, CTA, FAILURE, FAQ, HERO, HOW, MENTORS, PROBLEM, QUIZ } from '../../data/content';
 
 /** The Worthy Goals waitlist landing page (flow: hero → proof → CTA → FAQ). */
 @Component({
@@ -20,7 +21,7 @@ import { BENEFITS, BRAND, CAPTURE, CTA, FAILURE, FAQ, HERO, HOW, MENTORS, PROBLE
   standalone: true,
   imports: [
     NavBar, SiteFooter, EmailCapture, MentorMessageCard, StepCard,
-    MentorCard, MissCard, BenefitCard, FaqItem, TaskFlow, RevealDirective,
+    MentorCard, MissCard, BenefitCard, FaqItem, TaskFlow, RevealDirective, RouterLink,
   ],
   templateUrl: './waitlist.html',
   styleUrl: './waitlist.scss',
@@ -37,6 +38,7 @@ export class Waitlist implements OnInit {
   readonly cta = CTA;
   readonly faq = FAQ;
   readonly capture = CAPTURE;
+  readonly quiz = QUIZ;
 
   ngOnInit(): void {
     this.seo.apply({

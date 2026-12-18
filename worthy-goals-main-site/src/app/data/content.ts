@@ -143,6 +143,25 @@ export const MENTORS = {
   ],
 };
 
+/* ---------- MENTOR QUIZ (/quiz) ---------- */
+export const QUIZ = {
+  homeLink: 'Not sure who you need? Take the 30-second mentor quiz →',
+  eyebrow: 'Mentor quiz',
+  heading: 'Which mentor matches you?',
+  description: 'Six quick choices, no sign-up. Find out which Worthy Goals mentor — Lyra, Marcus or Goggs — is built for the way you slip.',
+  question: 'Which lands harder when you slip?',
+  softLabel: 'Quiet',
+  softCaption: 'Quiet & landed. The slow burn.',
+  hardLabel: 'Loud',
+  hardCaption: 'Loud & in your face. The shove.',
+  skipLabel: 'Skip — just pick for me',
+  resultEyebrow: 'Your match',
+  teamLabel: 'Also on your team',
+  joinLead: 'Get them in your corner first. Join the waitlist for early access.',
+  restartLabel: 'Take it again',
+  privacyNote: 'Your answers stay in this page. Nothing is saved or sent.',
+};
+
 /* ---------- FAILURE, REFRAMED ---------- */
 export interface MissResponse {
   tag: string;
