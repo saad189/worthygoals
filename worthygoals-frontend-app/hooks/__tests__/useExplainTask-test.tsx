@@ -5,6 +5,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useExplainTask } from '@/hooks/useExplainTask';
 import { tasksService } from '@/services/tasks.service';
 import { enqueueExplain } from '@/helpers/taskOutbox';
+import { track, trackTaskAnswered } from '@/services/observability';
+
+jest.mock('@/services/observability', () => ({
+  track: jest.fn(),
+  trackTaskAnswered: jest.fn(),
+}));
 
 jest.mock('@/services/tasks.service', () => ({
   tasksService: { explain: jest.fn() },
@@ -69,5 +75,20 @@ describe('useExplainTask', () => {
       expect(enqueueExplain).toHaveBeenCalledWith('t1', { reason: 'forgot' }),
     );
     expect(onSuccess).toHaveBeenCalledWith('t1', false);
+  });
+
+  it('records task_answered with the miss reason and the reaction latency', async () => {
+    mockedTasks.explain.mockResolvedValue({ mentorReaction: 'Tomorrow.', safetyFlag: false } as any);
+
+    const { result } = renderHook(() => useExplainTask(), { wrapper });
+    act(() => result.current.explain('t1', { reason: 'forgot' } as any));
+
+    expect(trackTaskAnswered).toHaveBeenCalledWith({ outcome: 'not_done', miss_reason: 'forgot' });
+    await waitFor(() =>
+      expect(track).toHaveBeenCalledWith('mentor_reaction_shown', {
+        outcome: 'not_done',
+        latency_ms: expect.any(Number),
+      }),
+    );
   });
 });

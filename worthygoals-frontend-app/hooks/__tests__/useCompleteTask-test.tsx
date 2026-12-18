@@ -5,6 +5,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useCompleteTask } from '@/hooks/useCompleteTask';
 import { tasksService } from '@/services/tasks.service';
 import { enqueueComplete } from '@/helpers/taskOutbox';
+import { track, trackTaskAnswered } from '@/services/observability';
+
+jest.mock('@/services/observability', () => ({
+  track: jest.fn(),
+  trackTaskAnswered: jest.fn(),
+}));
 
 jest.mock('@/services/tasks.service', () => ({
   tasksService: { complete: jest.fn() },
@@ -85,5 +91,30 @@ describe('useCompleteTask', () => {
     act(() => result.current.clearReaction());
     expect(result.current.mentorReaction).toBeNull();
     expect(result.current.safetyFlag).toBe(false);
+  });
+
+  it('records task_answered on submit and mentor_reaction_shown with its latency', async () => {
+    mockedTasks.complete.mockResolvedValue({ mentorReaction: 'Good.', safetyFlag: false } as any);
+
+    const { result } = renderHook(() => useCompleteTask(), { wrapper });
+    act(() => result.current.complete('t1', { moodScore: 3, reflection: 'private' } as any));
+
+    expect(trackTaskAnswered).toHaveBeenCalledWith({ outcome: 'done' });
+    await waitFor(() =>
+      expect(track).toHaveBeenCalledWith('mentor_reaction_shown', {
+        outcome: 'done',
+        latency_ms: expect.any(Number),
+      }),
+    );
+  });
+
+  it('records no mentor_reaction_shown when the safety flag replaces the reaction', async () => {
+    mockedTasks.complete.mockResolvedValue({ mentorReaction: 'x', safetyFlag: true } as any);
+
+    const { result } = renderHook(() => useCompleteTask(), { wrapper });
+    act(() => result.current.complete('t1', { moodScore: 1 } as any));
+
+    await waitFor(() => expect(result.current.safetyFlag).toBe(true));
+    expect(track).not.toHaveBeenCalled();
   });
 });
