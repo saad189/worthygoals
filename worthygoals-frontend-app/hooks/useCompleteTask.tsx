@@ -1,10 +1,11 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { tasksService } from '@/services/tasks.service';
 import { enqueueComplete, isAlreadyDone, isRetryable } from '@/helpers/taskOutbox';
 import { syncPushToken } from '@/services/push.service';
 import { CompleteTaskPayload } from '@/models';
 import { markTaskStatus } from '@/hooks/useTasks';
+import { track, trackTaskAnswered } from '@/services/observability';
 
 export function useCompleteTask(
   onSuccess?: (taskId: string, hasReaction: boolean) => void,
@@ -12,6 +13,7 @@ export function useCompleteTask(
   const queryClient = useQueryClient();
   const [mentorReaction, setMentorReaction] = useState<string | null>(null);
   const [safetyFlag, setSafetyFlag] = useState(false);
+  const submittedAt = useRef(0);
 
   const mutation = useMutation({
     mutationFn: ({ taskId, payload }: { taskId: string; payload: CompleteTaskPayload }) =>
@@ -29,6 +31,7 @@ export function useCompleteTask(
       queryClient.invalidateQueries({ queryKey: ['weekly-review'] });
       const reactionText = response.mentorReaction ?? null;
       const wasSafetyFlag = response.safetyFlag ?? false;
+      if (reactionText && !wasSafetyFlag) track('mentor_reaction_shown', { outcome: 'done', latency_ms: Date.now() - submittedAt.current });
       if (reactionText) setMentorReaction(reactionText);
       if (wasSafetyFlag) setSafetyFlag(true);
       onSuccess?.(taskId, !!reactionText || wasSafetyFlag);
@@ -50,6 +53,8 @@ export function useCompleteTask(
 
   const complete = useCallback(
     (taskId: string, payload: CompleteTaskPayload) => {
+      submittedAt.current = Date.now();
+      void trackTaskAnswered({ outcome: 'done' });
       mutation.mutate({ taskId, payload });
     },
     [mutation],

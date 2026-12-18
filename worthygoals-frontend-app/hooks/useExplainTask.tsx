@@ -1,9 +1,10 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { tasksService } from '@/services/tasks.service';
 import { enqueueExplain, isAlreadyDone, isRetryable } from '@/helpers/taskOutbox';
 import { ExplainTaskPayload } from '@/models';
 import { markTaskStatus } from '@/hooks/useTasks';
+import { track, trackTaskAnswered } from '@/services/observability';
 
 export function useExplainTask(
   onSuccess?: (taskId: string, hasReaction: boolean) => void,
@@ -11,6 +12,7 @@ export function useExplainTask(
   const queryClient = useQueryClient();
   const [mentorReaction, setMentorReaction] = useState<string | null>(null);
   const [safetyFlag, setSafetyFlag] = useState(false);
+  const submittedAt = useRef(0);
 
   const mutation = useMutation({
     mutationFn: ({ taskId, payload }: { taskId: string; payload: ExplainTaskPayload }) =>
@@ -24,6 +26,7 @@ export function useExplainTask(
       queryClient.invalidateQueries({ queryKey: ['weekly-review'] });
       const reactionText = response.mentorReaction ?? null;
       const wasSafetyFlag = response.safetyFlag ?? false;
+      if (reactionText && !wasSafetyFlag) track('mentor_reaction_shown', { outcome: 'not_done', latency_ms: Date.now() - submittedAt.current });
       if (reactionText) setMentorReaction(reactionText);
       if (wasSafetyFlag) setSafetyFlag(true);
       onSuccess?.(taskId, !!reactionText || wasSafetyFlag);
@@ -45,6 +48,8 @@ export function useExplainTask(
 
   const explain = useCallback(
     (taskId: string, payload: ExplainTaskPayload) => {
+      submittedAt.current = Date.now();
+      void trackTaskAnswered({ outcome: 'not_done', miss_reason: payload.reason });
       mutation.mutate({ taskId, payload });
     },
     [mutation],

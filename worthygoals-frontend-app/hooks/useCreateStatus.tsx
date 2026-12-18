@@ -2,6 +2,7 @@ import { useCallback } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { statusApiService } from '@/services/status.service';
 import { StatusPost } from '@/models';
+import { track } from '@/services/observability';
 
 /**
  * Post a status to the team. On success the three mentor reactions come back in
@@ -14,7 +15,8 @@ export function useCreateStatus(onSuccess?: (post: StatusPost) => void) {
   const mutation = useMutation({
     mutationFn: ({ text, mediaId }: { text: string; mediaId?: string }) =>
       statusApiService.create(text, mediaId),
-    onSuccess: (post) => {
+    onSuccess: (post, { mediaId }) => {
+      track('status_posted', { has_photo: !!mediaId });
       queryClient.invalidateQueries({ queryKey: ['status'] });
       onSuccess?.(post);
     },

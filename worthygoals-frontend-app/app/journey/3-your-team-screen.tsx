@@ -22,6 +22,7 @@ import {
   recommendPersonality,
 } from '@/constants/Personalities';
 import { useAppTheme } from '@/hooks/useAppTheme';
+import { track } from '@/services/observability';
 
 export default function YourTeamScreen() {
   const { space } = useAppTheme();
@@ -37,6 +38,7 @@ export default function YourTeamScreen() {
 
   const [selected, setSelected] = useState<PersonalitySlug>(recommended.slug);
   const onStart = () => {
+    track('mentor_matched', { mentor_slug: selected, is_recommended: selected === recommended.slug });
     const persona = PERSONALITIES.find((p) => p.slug === selected)!;
     // Slug only. A backend mentor id used to be fetched here and passed along,
     // but nothing downstream reads it — the backend sync is by slug.

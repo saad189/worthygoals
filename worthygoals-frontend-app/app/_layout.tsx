@@ -14,7 +14,7 @@ import { ROUTE_NAMES } from "@/constants/Routes";
 import { Colors } from "@/constants";
 import CustomSplashScreen from "./custom-splash-screen";
 import { AuthProvider, LoaderProvider, ToastProvider, useAuth } from "@/hooks";
-import { initSentry, SentryWrap, POSTHOG_KEY } from "@/services/observability";
+import { initSentry, SentryWrap, posthog } from "@/services/observability";
 import { PersistQueryClientProvider } from "@tanstack/react-query-persist-client";
 import { queryClient, persistOptions } from "@/core/queryClient";
 import { useOutboxDrain } from "@/hooks/useOutboxDrain";
@@ -30,12 +30,8 @@ function PushBridge() {
 
 // PostHog is optional — without a key, render children with no provider.
 function AnalyticsProvider({ children }: { children: React.ReactNode }) {
-  if (!POSTHOG_KEY) return <>{children}</>;
-  return (
-    <PostHogProvider apiKey={POSTHOG_KEY} options={{ host: 'https://us.i.posthog.com' }}>
-      {children}
-    </PostHogProvider>
-  );
+  if (!posthog) return <>{children}</>;
+  return <PostHogProvider client={posthog}>{children}</PostHogProvider>;
 }
 
 // Flushes the offline task outbox; must live inside the query provider.

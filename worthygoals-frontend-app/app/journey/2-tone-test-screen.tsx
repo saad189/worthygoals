@@ -7,7 +7,7 @@
  * "swipe ← or →", S47) with tap-to-choose kept as the accessible path.
  * Step-dots + counter sit at the top (S44 fidelity pass).
  */
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Animated, PanResponder, Pressable, StyleSheet, View } from 'react-native';
 import { useReducedMotion } from '@/hooks/useMotion';
 import { useNavigation } from 'expo-router';
@@ -18,6 +18,7 @@ import { Button, Screen, StepDots, Text } from '@/components/ui';
 import { ROUTE_NAMES } from '@/constants/Routes';
 import { TONE_TEST_CARDS } from '@/constants/Personalities';
 import { useAppTheme } from '@/hooks/useAppTheme';
+import { track } from '@/services/observability';
 
 // Drag past this to commit the swipe; anything less springs back.
 const SWIPE_THRESHOLD = 96;
@@ -33,11 +34,15 @@ export default function ToneTestScreen() {
   const total = TONE_TEST_CARDS.length;
   const card = TONE_TEST_CARDS[index];
 
-  const finish = (hard: number, answered: number) =>
+  useEffect(() => track('tone_deck_started'), []);
+
+  const finish = (hard: number, answered: number) => {
+    track('tone_deck_completed', { answered, hard_count: hard, skipped: answered < total });
     navigation.navigate(ROUTE_NAMES.JOURNEY.YOUR_TEAM_SCREEN, {
       hard: String(hard),
       answered: String(answered),
     } as never);
+  };
 
   const choose = (isHard: boolean) => {
     const nextHard = hardCount + (isHard ? 1 : 0);

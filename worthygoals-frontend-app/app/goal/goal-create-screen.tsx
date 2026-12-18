@@ -4,7 +4,7 @@
  * field — say it like you'd say it to a friend; the AI shapes it on the next
  * screen. Reskinned onto the warm-paper ui/ primitives (U5).
  */
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -20,6 +20,7 @@ import Svg, { Path } from 'react-native-svg';
 import { Button, Header, Screen, StepDots, Text } from '@/components/ui';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { ROUTE_NAMES } from '@/constants/Routes';
+import { track } from '@/services/observability';
 
 export default function GoalCreateScreen() {
   const { colors, space, radius, fonts, fontSizes } = useAppTheme();
@@ -27,6 +28,7 @@ export default function GoalCreateScreen() {
   const inputRef = useRef<TextInput>(null);
   const [raw, setRaw] = useState('');
   const { mentor, onboarding } = useLocalSearchParams<{ mentor?: string; onboarding?: string }>();
+  useEffect(() => track('goal_wizard_started', { from_mentor: !!mentor }), []);
 
   const canProceed = raw.trim().length >= 5;
 
