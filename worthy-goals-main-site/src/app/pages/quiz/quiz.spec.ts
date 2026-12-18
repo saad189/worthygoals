@@ -40,8 +40,8 @@ describe('Quiz', () => {
     expect(document.activeElement).toBe(heading);
     expect(el.querySelector('.sample')?.textContent).toContain("NO EXCUSES. WHO'S GOT NEXT?");
     const team = el.querySelector('.team')!.textContent!;
-    expect(team).toContain('Lyra');
-    expect(team).toContain('Marcus');
+    expect(team).toContain('Lyra · the steady one');
+    expect(team).toContain('Marcus · the lieutenant');
     expect(el.querySelector('wg-email-capture input[type=email]')).toBeTruthy();
   });
 

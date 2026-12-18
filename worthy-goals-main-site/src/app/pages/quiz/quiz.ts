@@ -38,7 +38,8 @@ import { PERSONALITIES, Personality, TONE_TEST_CARDS, recommendPersonality } fro
             @for (p of others(); track p.slug) {
               <li>
                 <span [class]="'crest small ' + p.shape" [style.background]="p.color" aria-hidden="true">{{ p.name[0] }}</span>
-                <span><b>{{ p.name }}</b> <span class="role">· {{ p.role }}</span><br>“{{ p.sampleLine }}”</span>
+                <!-- Space inside the span: Angular drops the whitespace-only node between </b> and <span>. -->
+                <span><b>{{ p.name }}</b><span class="role"> · {{ p.role }}</span><br>“{{ p.sampleLine }}”</span>
               </li>
             }
           </ul>
