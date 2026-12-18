@@ -8,6 +8,11 @@ export const routes: Routes = [
     title: `${BRAND.name} — Accountability with a pulse`,
   },
   {
+    path: 'quiz',
+    loadComponent: () => import('./pages/quiz/quiz').then((m) => m.Quiz),
+    title: `Mentor quiz — ${BRAND.name}`,
+  },
+  {
     path: 'thank-you',
     loadComponent: () => import('./pages/thank-you/thank-you').then((m) => m.ThankYou),
     title: `You're in — ${BRAND.name}`,
