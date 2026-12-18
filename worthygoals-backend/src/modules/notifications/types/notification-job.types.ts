@@ -14,6 +14,14 @@ export interface NotificationJobData {
   payload?: Record<string, unknown>;
 }
 
+/** A user's first session, in their own words — what the day-2 push quotes. */
+export interface SessionOneRecap {
+  goalTitle: string;
+  benefit?: string;
+  failure?: string;
+  reflection?: string;
+}
+
 /** Job name for the delayed Expo receipt check that follows every send. */
 export const PUSH_RECEIPTS_JOB = 'push_receipts';
 
