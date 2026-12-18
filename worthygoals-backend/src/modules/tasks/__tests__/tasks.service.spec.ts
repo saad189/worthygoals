@@ -19,8 +19,9 @@ import {
 } from 'src/database/models';
 import { UsersService } from '../../users/users.service';
 import { AiGatewayService } from 'src/core/ai/gateway/ai-gateway.service';
+import { ChatMessage } from 'src/core/ai/gateway/types';
 import { SafetyService } from 'src/core/safety/safety.service';
-import { TasksService } from '../tasks.service';
+import { MAX_PUSH_LEVEL, pushHarderLine, TasksService } from '../tasks.service';
 import { addDays, localDay } from 'src/common/timezone';
 
 const USER_ID = 1;
@@ -34,6 +35,7 @@ const makeGoal = (o: Partial<Goal> = {}) =>
     userId: USER_ID,
     title: 'My Goal',
     status: GoalStatus.ACTIVE,
+    pushLevel: 0,
     ...o,
   }) as Goal;
 
@@ -106,7 +108,7 @@ describe('TasksService', () => {
         getOne: jest.fn().mockResolvedValue(null),
       }),
     };
-    goalRepo = { findOne: jest.fn() };
+    goalRepo = { findOne: jest.fn(), update: jest.fn() };
     usersService = {
       findByAccountSub: jest.fn().mockResolvedValue({ id: USER_ID }),
     };
@@ -403,6 +405,118 @@ describe('TasksService', () => {
       await service.explain(SUB, TASK_ID, { reason: ExplanationReason.FORGOT });
       expect(taskRepo.create).not.toHaveBeenCalled();
     });
+  });
+
+  // PRD §9.4 earned escalation: "I want it. Push harder."
+  describe('push harder', () => {
+    const push = (o: Partial<Goal> = {}) => {
+      goalRepo.findOne.mockResolvedValue(makeGoal(o));
+      return service.explain(SUB, TASK_ID, {
+        reason: ExplanationReason.CHOSE_NOT_TO,
+        personalityId: 'marcus',
+        pushHarder: true,
+      });
+    };
+
+    beforeEach(() => {
+      taskRepo.findOne.mockResolvedValue(makeTask());
+      const expl = makeExplanation();
+      explanationRepo.create.mockReturnValue(expl);
+      explanationRepo.save.mockResolvedValue(expl);
+    });
+
+    it("raises the goal's level, scoped to its owner, and the reaction already has it", async () => {
+      await push();
+      expect(goalRepo.update).toHaveBeenCalledWith(
+        { id: GOAL_ID, userId: USER_ID },
+        { pushLevel: 1 },
+      );
+      expect(aiGateway.chat.mock.calls[0][0].messages[0]).toEqual({
+        role: 'system',
+        content: pushHarderLine(1),
+      });
+      expect(explanationRepo.create.mock.calls[0][0]).not.toHaveProperty(
+        'pushHarder',
+      );
+    });
+
+    it('stops at the cap', async () => {
+      await push({ pushLevel: MAX_PUSH_LEVEL });
+      expect(goalRepo.update).not.toHaveBeenCalled();
+      expect(aiGateway.chat.mock.calls[0][0].messages[0].content).toBe(
+        pushHarderLine(MAX_PUSH_LEVEL),
+      );
+    });
+
+    it("can't touch another user's goal", async () => {
+      await expect(push({ userId: 99 })).rejects.toThrow(ForbiddenException);
+      expect(goalRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('does not count twice for a replayed explanation', async () => {
+      explanationRepo.save.mockRejectedValue(
+        Object.assign(new Error('duplicate key value'), { code: '23505' }),
+      );
+      await expect(push()).rejects.toThrow(ConflictException);
+      expect(goalRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('a plain explanation leaves the level alone', async () => {
+      goalRepo.findOne.mockResolvedValue(makeGoal());
+      await service.explain(SUB, TASK_ID, { reason: ExplanationReason.FORGOT });
+      expect(goalRepo.update).not.toHaveBeenCalled();
+    });
+
+    it('crisis handling still wins at the top level', async () => {
+      safetyService.isCrisisSignal.mockReturnValue(true);
+      const result = await push({ pushLevel: MAX_PUSH_LEVEL });
+      expect(result.safetyFlag).toBe(true);
+      expect(aiGateway.chat).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('mentor prompt by push level', () => {
+    beforeEach(() => {
+      taskRepo.findOne.mockResolvedValue(makeTask());
+      const comp = makeCompletion();
+      completionRepo.create.mockReturnValue(comp);
+      completionRepo.save.mockResolvedValue(comp);
+      const expl = makeExplanation();
+      explanationRepo.create.mockReturnValue(expl);
+      explanationRepo.save.mockResolvedValue(expl);
+    });
+
+    const react = (event: string) =>
+      event === 'completed'
+        ? service.complete(SUB, TASK_ID, {
+            moodScore: 3,
+            personalityId: 'lyra',
+          })
+        : service.explain(SUB, TASK_ID, {
+            reason: event as ExplanationReason,
+            personalityId: 'lyra',
+          });
+
+    it.each(['completed', ...Object.values(ExplanationReason)])(
+      '%s: no extra line at level 0, one at level 2',
+      async (event) => {
+        goalRepo.findOne.mockResolvedValue(makeGoal());
+        await react(event);
+        const systemLines = (call: number) =>
+          (aiGateway.chat.mock.calls[call][0].messages as ChatMessage[]).filter(
+            (m) => m.role === 'system',
+          );
+        expect(systemLines(0)).toEqual([]);
+
+        goalRepo.findOne.mockResolvedValue(makeGoal({ pushLevel: 2 }));
+        await react(event);
+        expect(systemLines(1)).toEqual([
+          { role: 'system', content: pushHarderLine(2) },
+        ]);
+        expect(pushHarderLine(2)).toContain('2 times');
+        expect(pushHarderLine(1)).toContain('1 time to');
+      },
+    );
   });
 
   describe('remove', () => {
