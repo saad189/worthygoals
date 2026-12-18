@@ -55,6 +55,16 @@ const MISS_LINE: Record<ExplanationReason, (title: string) => string> = {
   [ExplanationReason.CHOSE_NOT_TO]: (t) => `I chose not to do "${t}" today.`,
 };
 
+// PRD §9.4 earned escalation: the tone hardens only after the user asks.
+// ponytail: one-way ratchet, no "ease off" control yet. Upgrade path: an
+// `easeOff` flag beside `pushHarder` on explain (or PATCH /goals/:id
+// pushLevel) that decrements, plus a control in the app.
+export const MAX_PUSH_LEVEL = 3;
+
+/** Caller system line; the gateway places it after persona and memory. */
+export const pushHarderLine = (n: number): string =>
+  `The user has asked ${n} time${n === 1 ? '' : 's'} to be pushed harder on this goal: be more direct and cushion less. Never cruel, never shaming.`;
+
 @Injectable()
 export class TasksService {
   private readonly logger = new Logger(TasksService.name);
@@ -215,6 +225,7 @@ export class TasksService {
     const result: TaskReactionResult<TaskCompletion> = { data: completion };
     await this.attachReaction(result, user.id, dto.personalityId, {
       safetyText: dto.reflection ?? '',
+      pushLevel: goal.pushLevel,
       event: 'task.completed',
       context: {
         goalName: goal.title,
@@ -250,13 +261,24 @@ export class TasksService {
 
     // Same as complete(): uq_task_explanations_task_day is the idempotency
     // guarantee, not a preceding SELECT.
+    const { pushHarder, ...fields } = dto;
     const explanation = await this.insertOrConflict(
       () =>
         this.explanationRepo.save(
-          this.explanationRepo.create({ taskId, ...dto }),
+          this.explanationRepo.create({ taskId, ...fields }),
         ),
       'Task already explained today',
     );
+
+    // After the insert, so a replayed explanation can't count twice; before
+    // the reaction, so the mentor answers this "Push harder" already sharper.
+    if (pushHarder && goal.pushLevel < MAX_PUSH_LEVEL) {
+      goal.pushLevel += 1;
+      await this.goalRepo.update(
+        { id: goal.id, userId: user.id },
+        { pushLevel: goal.pushLevel },
+      );
+    }
 
     // Mark task skipped
     task.status = TaskStatus.SKIPPED;
@@ -289,6 +311,7 @@ export class TasksService {
     const result: TaskReactionResult<TaskExplanation> = { data: explanation };
     await this.attachReaction(result, user.id, dto.personalityId, {
       safetyText: dto.freeText ?? '',
+      pushLevel: goal.pushLevel,
       event: `task.failed.${dto.reason}`,
       context: {
         goalName: goal.title,
@@ -462,6 +485,7 @@ export class TasksService {
     personalityId: string | undefined,
     opts: {
       safetyText: string;
+      pushLevel: number;
       event: string;
       context: Record<string, unknown>;
       userMessage: string;
@@ -484,7 +508,17 @@ export class TasksService {
         personalityId,
         event: opts.event,
         context: opts.context,
-        messages: [{ role: 'user', content: opts.userMessage }],
+        messages: [
+          ...(opts.pushLevel > 0
+            ? [
+                {
+                  role: 'system' as const,
+                  content: pushHarderLine(opts.pushLevel),
+                },
+              ]
+            : []),
+          { role: 'user', content: opts.userMessage },
+        ],
         maxTokens: 150,
       });
       result.mentorReaction = aiResp.text;

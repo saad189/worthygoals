@@ -35,6 +35,8 @@ export interface ExplainTaskPayload {
   reason: ExplanationReason;
   freeText?: string;
   personalityId?: string;
+  /** Seriousness check "Push harder": raises this goal's push level. */
+  pushHarder?: boolean;
 }
 
 export interface TaskActionResponse<T> {

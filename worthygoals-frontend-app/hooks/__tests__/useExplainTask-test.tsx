@@ -81,7 +81,8 @@ describe('useExplainTask', () => {
     mockedTasks.explain.mockResolvedValue({ mentorReaction: 'Tomorrow.', safetyFlag: false } as any);
 
     const { result } = renderHook(() => useExplainTask(), { wrapper });
-    act(() => result.current.explain('t1', { reason: 'forgot' } as any));
+    // "Push harder" adds pushHarder (L3); it must not reach the event props.
+    act(() => result.current.explain('t1', { reason: 'forgot', pushHarder: true } as any));
 
     expect(trackTaskAnswered).toHaveBeenCalledWith({ outcome: 'not_done', miss_reason: 'forgot' });
     await waitFor(() =>

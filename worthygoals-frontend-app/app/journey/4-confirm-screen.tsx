@@ -14,6 +14,7 @@ import { ROUTE_NAMES } from '@/constants/Routes';
 import { personaBySlug, PersonalitySlug } from '@/constants/Personalities';
 import onboardingService from '@/services/onboarding.service';
 import { useAppTheme } from '@/hooks/useAppTheme';
+import { useGoals } from '@/hooks/useGoals';
 
 // In-voice "will confirm" lines (Hi-Fi: picking a personality feels like signing).
 const CONFIRM_LINE: Record<PersonalitySlug, string> = {
@@ -49,14 +50,31 @@ export default function ConfirmScreen() {
       });
   }, [persona, queryClient]);
 
+  // PRD §7.1: the first session ends with one goal. Only a user known to have
+  // none is led into the wizard; one re-running onboarding with goals (or
+  // whose goals failed to load) lands on today as before. "Let's go" is held
+  // while the first fetch is in flight: tapping it then used to read the empty
+  // placeholder as "has goals unknown" and skip the wizard on slow networks.
+  const { goals, loading, error } = useGoals();
+  const needsFirstGoal = !loading && !error && goals.length === 0;
+
   // replace() alone swapped only the journey route: the root stack kept
   // register-profile underneath, so Back from Home reopened the (already
   // submitted) profile form. Clear the stack first.
-  const enter = () => {
+  const enter = (withGoal: boolean) => {
     if (router.canDismiss()) router.dismissAll();
     router.replace(
       `/${ROUTE_NAMES.TABS.self}/${ROUTE_NAMES.TABS.HOME_SCREEN}` as never,
     );
+    // Pushed on top of today, so Back (or Android's hardware back) from the
+    // wizard lands on today instead of leaving the app. `mentor` is the same
+    // pre-select "Set a goal with X" uses.
+    if (withGoal) {
+      router.push({
+        pathname: `/${ROUTE_NAMES.GOAL.self}/${ROUTE_NAMES.GOAL.GOAL_CREATE_SCREEN}`,
+        params: { ...(persona ? { mentor: persona.slug } : {}), onboarding: 'true' },
+      } as never);
+    }
   };
 
   const displayName = persona?.name ?? 'Your mentor';
@@ -77,8 +95,11 @@ export default function ConfirmScreen() {
         </Text>
       </View>
 
-      <View style={{ paddingBottom: space['4'] }}>
-        <Button label="Let's go" onPress={enter} />
+      <View style={{ paddingBottom: space['4'], gap: space['1'] }}>
+        <Button label="Let's go" onPress={() => enter(needsFirstGoal)} loading={loading} />
+        {needsFirstGoal ? (
+          <Button label="Later" variant="link" onPress={() => enter(false)} />
+        ) : null}
       </View>
     </Screen>
   );

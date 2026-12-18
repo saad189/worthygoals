@@ -1,4 +1,9 @@
-import { localDay, safeTimeZone } from 'src/common/timezone';
+import {
+  addDays,
+  localDay,
+  safeTimeZone,
+  zonedMidnight,
+} from 'src/common/timezone';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -14,7 +19,17 @@ import {
   NotificationJobData,
   NotificationJobKind,
   NotificationQueueData,
+  SessionOneRecap,
 } from './types/notification-job.types';
+
+/** Whether `firstAt` fell on the calendar day before `now`, in the user's zone. */
+export function isSecondLocalDay(
+  firstAt: Date,
+  tz: string,
+  now: Date,
+): boolean {
+  return localDay(tz, firstAt) === addDays(localDay(tz, now), -1);
+}
 
 const DAILY_CAP = 3;
 
@@ -105,6 +120,46 @@ export class NotificationsService {
       [userId, localDay(tz)],
     );
     return row;
+  }
+
+  /**
+   * The user's session one, if today is their second local day — null
+   * otherwise. "First activity" is the first goal: onboarding creates it, and
+   * it is the content the day-2 push quotes. Existing columns only.
+   */
+  async sessionOneRecap(
+    userId: number,
+    tz: string,
+    now = new Date(),
+  ): Promise<SessionOneRecap | null> {
+    const [goal]: Array<{
+      title: string;
+      benefitText: string | null;
+      failureText: string | null;
+      createdAt: Date;
+    }> = await this.tokenRepo.manager.query(
+      `SELECT title, "benefitText", "failureText", "createdAt" FROM goals
+        WHERE "userId" = $1 ORDER BY "createdAt" LIMIT 1`,
+      [userId],
+    );
+    if (!goal || !isSecondLocalDay(new Date(goal.createdAt), tz, now)) {
+      return null;
+    }
+    const [first]: Array<{ reflection: string }> =
+      await this.tokenRepo.manager.query(
+        `SELECT c.reflection FROM task_completions c
+           JOIN tasks t ON t.id = c."taskId"
+           JOIN goals g ON g.id = t."goalId"
+          WHERE g."userId" = $1 AND c.reflection <> '' AND c."createdAt" < $2
+          ORDER BY c."createdAt" LIMIT 1`,
+        [userId, zonedMidnight(localDay(tz, now), tz)],
+      );
+    return {
+      goalTitle: goal.title,
+      benefit: goal.benefitText || undefined,
+      failure: goal.failureText || undefined,
+      reflection: first?.reflection || undefined,
+    };
   }
 
   /** The user's zone — what the processor's pacing and quiet hours use. */

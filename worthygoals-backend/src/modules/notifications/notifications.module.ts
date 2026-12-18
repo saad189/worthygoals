@@ -8,6 +8,7 @@ import { PushToken } from 'src/database/models/push-token.entity';
 import { NotificationCopyCache } from 'src/database/models/notification-copy-cache.entity';
 import { PersonalityModule } from 'src/core/personalities/personality.module';
 import { AiModule } from 'src/core/ai/ai.module';
+import { SafetyModule } from 'src/core/safety/safety.module';
 import { NotificationCopyPregenCron } from './notification-copy-pregen.cron';
 import { NotificationProcessor } from './notification-processor';
 import { NotificationScheduler } from './notification-scheduler.cron';
@@ -48,6 +49,7 @@ import { NOTIFICATION_QUEUE } from './types/notification-job.types';
     ScheduleModule.forRoot(),
     PersonalityModule,
     AiModule,
+    SafetyModule,
     UsersModule,
   ],
 

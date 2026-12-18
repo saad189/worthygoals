@@ -3,7 +3,10 @@ import { getQueueToken } from '@nestjs/bullmq';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { NotificationLog } from 'src/database/models/notification-log.entity';
 import { PushToken } from 'src/database/models/push-token.entity';
-import { NotificationsService } from '../notifications.service';
+import {
+  NotificationsService,
+  isSecondLocalDay,
+} from '../notifications.service';
 import { NOTIFICATION_QUEUE } from '../types/notification-job.types';
 
 const USER_ID = 1;
@@ -235,6 +238,116 @@ describe('NotificationsService', () => {
           status: 'sent',
         }),
       );
+    });
+  });
+
+  // PRD D12: day 2 is the user's own calendar day, not UTC's.
+  describe('isSecondLocalDay', () => {
+    const LA = 'America/Los_Angeles'; // UTC-8 in December
+    const TOKYO = 'Asia/Tokyo'; // UTC+9
+    const at = (iso: string) => new Date(iso);
+
+    it.each([
+      // 23:30 Dec 16 local, 08:00 Dec 17 local — same UTC day, day 2 locally.
+      [
+        'west, started just before midnight',
+        LA,
+        '2026-12-17T07:30:00Z',
+        '2026-12-17T16:00:00Z',
+        true,
+      ],
+      // 00:30 Dec 17 local — still day 1 at 08:00 that morning.
+      [
+        'west, started just after midnight',
+        LA,
+        '2026-12-17T08:30:00Z',
+        '2026-12-17T16:00:00Z',
+        false,
+      ],
+      // 23:30 Dec 16 local, 08:00 Dec 17 local — same UTC day, day 2 locally.
+      [
+        'east, started just before midnight',
+        TOKYO,
+        '2026-12-16T14:30:00Z',
+        '2026-12-16T23:00:00Z',
+        true,
+      ],
+      [
+        'east, started just after midnight',
+        TOKYO,
+        '2026-12-16T15:30:00Z',
+        '2026-12-16T23:00:00Z',
+        false,
+      ],
+      [
+        'day three',
+        'UTC',
+        '2026-12-15T12:00:00Z',
+        '2026-12-17T08:00:00Z',
+        false,
+      ],
+    ] as const)('%s', (_, tz, first, now, expected) => {
+      expect(isSecondLocalDay(at(first), tz, at(now))).toBe(expected);
+    });
+  });
+
+  describe('sessionOneRecap', () => {
+    const query = () =>
+      (tokenRepo.manager as unknown as { query: jest.Mock }).query;
+    const NOW = new Date('2026-12-17T16:00:00Z'); // 08:00 Dec 17 in LA
+    const goal = (createdAt: string) => ({
+      title: 'Run a half marathon',
+      benefitText: 'To keep up with my kids',
+      failureText: null,
+      createdAt: new Date(createdAt),
+    });
+
+    it('returns the first goal and first reflection on day 2', async () => {
+      query()
+        .mockResolvedValueOnce([goal('2026-12-17T07:30:00Z')])
+        .mockResolvedValueOnce([{ reflection: 'Legs burned' }]);
+
+      const recap = await service.sessionOneRecap(
+        USER_ID,
+        'America/Los_Angeles',
+        NOW,
+      );
+
+      expect(recap).toEqual({
+        goalTitle: 'Run a half marathon',
+        benefit: 'To keep up with my kids',
+        failure: undefined,
+        reflection: 'Legs burned',
+      });
+      // Reflections from before today's local midnight only: session one.
+      const [, params] = query().mock.calls[1];
+      expect(params).toEqual([USER_ID, new Date('2026-12-17T08:00:00Z')]);
+    });
+
+    it('returns the goal alone when there is no reflection', async () => {
+      query()
+        .mockResolvedValueOnce([goal('2026-12-17T07:30:00Z')])
+        .mockResolvedValueOnce([]);
+
+      const recap = await service.sessionOneRecap(
+        USER_ID,
+        'America/Los_Angeles',
+        NOW,
+      );
+      expect(recap?.reflection).toBeUndefined();
+    });
+
+    it('is null off day 2, and with no goal at all', async () => {
+      query().mockResolvedValueOnce([goal('2026-12-17T08:30:00Z')]);
+      await expect(
+        service.sessionOneRecap(USER_ID, 'America/Los_Angeles', NOW),
+      ).resolves.toBeNull();
+
+      query().mockResolvedValueOnce([]);
+      await expect(
+        service.sessionOneRecap(USER_ID, 'America/Los_Angeles', NOW),
+      ).resolves.toBeNull();
+      expect(query()).toHaveBeenCalledTimes(2);
     });
   });
 });

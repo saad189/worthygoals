@@ -26,8 +26,8 @@ const optStr = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
 // The backend accepts these three (GoalCategory). Anything else — the AI
 // draft can name categories the backend doesn't have (tracker D6) — is
 // dropped so the server's default applies, rather than sent and 400'd.
-const CATEGORIES: ReadonlyArray<GoalDraft['category']> = ['power', 'knowledge', 'spiritual'];
-const optCategory = (v: unknown): GoalDraft['category'] =>
+export const CATEGORIES: ReadonlyArray<GoalDraft['category']> = ['power', 'knowledge', 'spiritual'];
+export const optCategory = (v: unknown): GoalDraft['category'] =>
   CATEGORIES.find((c) => c === v);
 
 /**
@@ -66,7 +66,7 @@ function parseGoalDraft(raw?: string): GoalDraft | null {
 
 export default function GoalPersonalityScreen() {
   const { space, colors } = useAppTheme();
-  const { goalData, mentor } = useLocalSearchParams<{ goalData: string; mentor?: string }>();
+  const { goalData, mentor, onboarding } = useLocalSearchParams<{ goalData: string; mentor?: string; onboarding?: string }>();
 
   // A deep link can put anything in goalData (the scheme is public). JSON.parse
   // used to run unguarded inside render, so a malformed value threw into the
@@ -129,9 +129,15 @@ export default function GoalPersonalityScreen() {
         ...parsedGoal,
         mentorId,
       });
-      router.replace(
-        `/${ROUTE_NAMES.TABS.self}/${ROUTE_NAMES.TABS.GOAL_LIST_SCREEN}` as never,
-      );
+      // The onboarding wizard sits on top of today: pop back to it rather than
+      // stacking a second copy of the tabs.
+      if (onboarding === 'true') {
+        router.dismissTo(`/${ROUTE_NAMES.TABS.self}/${ROUTE_NAMES.TABS.HOME_SCREEN}` as never);
+      } else {
+        router.replace(
+          `/${ROUTE_NAMES.TABS.self}/${ROUTE_NAMES.TABS.GOAL_LIST_SCREEN}` as never,
+        );
+      }
     } catch {
       Alert.alert('Could not save', 'Something went wrong saving your goal. Please try again.');
     }

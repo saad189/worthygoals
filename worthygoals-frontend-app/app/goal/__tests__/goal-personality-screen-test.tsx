@@ -4,7 +4,7 @@
  * an onboarding value that is empty after a sign-in on a fresh install.
  */
 import React from 'react';
-import { render, screen, within } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 
 import GoalPersonalityScreen from '../goal-personality-screen';
 
@@ -12,14 +12,14 @@ let mockParams: Record<string, string | undefined> = {};
 let mockProfileSlug: string | null = null;
 
 jest.mock('expo-router', () => ({
-  router: { replace: jest.fn() },
+  router: { replace: jest.fn(), dismissTo: jest.fn() },
   useLocalSearchParams: () => mockParams,
 }));
 jest.mock('@/hooks/useProfile', () => ({
   useProfile: () => ({ mentorSlug: mockProfileSlug }),
 }));
 jest.mock('@/hooks/useMentors', () => ({
-  useMentors: () => ({ resolveMentorId: jest.fn() }),
+  useMentors: () => ({ resolveMentorId: jest.fn(async () => 7) }),
 }));
 jest.mock('@/hooks/useCreateGoal', () => ({
   useCreateGoal: () => ({ createGoal: jest.fn(), saving: false }),
@@ -52,5 +52,28 @@ describe('GoalPersonalityScreen pre-selection', () => {
     mockParams.mentor = 'not-a-mentor';
     render(<GoalPersonalityScreen />);
     expect(selectedName()).toBe('Marcus');
+  });
+});
+
+describe('GoalPersonalityScreen landing after signing', () => {
+  const { router } = jest.requireMock('expo-router');
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockParams = { goalData: JSON.stringify({ title: 'Run' }) };
+  });
+
+  it('a goal from the goals tab lands on the goals list', async () => {
+    render(<GoalPersonalityScreen />);
+    fireEvent.press(screen.getByText('Sign me up'));
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/(tabs)/goal-list-screen'));
+    expect(router.dismissTo).not.toHaveBeenCalled();
+  });
+
+  it("onboarding's first goal pops back to today", async () => {
+    mockParams.onboarding = 'true';
+    render(<GoalPersonalityScreen />);
+    fireEvent.press(screen.getByText('Sign me up'));
+    await waitFor(() => expect(router.dismissTo).toHaveBeenCalledWith('/(tabs)/home-screen'));
+    expect(router.replace).not.toHaveBeenCalled();
   });
 });

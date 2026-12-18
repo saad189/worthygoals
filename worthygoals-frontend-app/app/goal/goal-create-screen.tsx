@@ -27,7 +27,7 @@ export default function GoalCreateScreen() {
   const navigation = useNavigation<StackNavigationProp<ParamListBase>>();
   const inputRef = useRef<TextInput>(null);
   const [raw, setRaw] = useState('');
-  const { mentor } = useLocalSearchParams<{ mentor?: string }>();
+  const { mentor, onboarding } = useLocalSearchParams<{ mentor?: string; onboarding?: string }>();
   useEffect(() => track('goal_wizard_started', { from_mentor: !!mentor }), []);
 
   const canProceed = raw.trim().length >= 5;
@@ -37,6 +37,7 @@ export default function GoalCreateScreen() {
       raw: raw.trim(),
       ...(skip ? { skip: 'true' } : {}),
       ...(mentor ? { mentor } : {}),
+      ...(onboarding ? { onboarding } : {}),
     } as never);
 
   return (

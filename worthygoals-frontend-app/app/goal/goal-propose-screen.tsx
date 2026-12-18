@@ -21,12 +21,15 @@ import { useNavigation, useLocalSearchParams } from 'expo-router';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { ParamListBase } from '@react-navigation/native';
 
-import { Button, Header, Screen, StepDots, Text } from '@/components/ui';
+import { Button, Card, Header, Screen, StepDots, Text } from '@/components/ui';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useGoalProposal } from '@/hooks/useGoalProposal';
 import { ROUTE_NAMES } from '@/constants/Routes';
 import Skeleton from '@/components/Common/Skeleton';
 import { track } from '@/services/observability';
+import { CATEGORIES, optCategory } from './goal-personality-screen';
+
+type Category = (typeof CATEGORIES)[number];
 
 type FieldKey = 'title' | 'description' | 'costText' | 'benefitText' | 'failureText' | 'deadline';
 
@@ -83,6 +86,34 @@ function FieldSkeleton() {
     <View style={{ gap: space['2'] }}>
       <Skeleton height={10} width="40%" radius={4} />
       <Skeleton height={52} width="100%" radius={10} />
+    </View>
+  );
+}
+
+// The AI's category, shown so the user can confirm or change it. None picked
+// → nothing is sent and the server default (power) applies.
+function CategoryField({ value, onChange }: { value: Category; onChange: (c: Category) => void }) {
+  const { space } = useAppTheme();
+  return (
+    <View style={{ gap: space['2'] }}>
+      <Text variant="eyebrow" color="textMuted">
+        CATEGORY
+      </Text>
+      <View style={{ flexDirection: 'row', gap: space['2'] }}>
+        {CATEGORIES.map((c) => (
+          <Card
+            key={c}
+            selected={c === value}
+            onPress={() => onChange(c)}
+            accessibilityLabel={c}
+            style={{ flex: 1, alignItems: 'center', padding: space['3'] }}
+          >
+            <Text variant="label" style={{ textTransform: 'capitalize' }}>
+              {c}
+            </Text>
+          </Card>
+        ))}
+      </View>
     </View>
   );
 }
@@ -199,7 +230,7 @@ function DeadlineField({ value, onChange }: { value: string; onChange: (v: strin
 export default function GoalProposeScreen() {
   const { colors, space, radius, fonts, fontSizes } = useAppTheme();
   const navigation = useNavigation<StackNavigationProp<ParamListBase>>();
-  const { raw, skip, mentor } = useLocalSearchParams<{ raw: string; skip?: string; mentor?: string }>();
+  const { raw, skip, mentor, onboarding } = useLocalSearchParams<{ raw: string; skip?: string; mentor?: string; onboarding?: string }>();
   const { proposal, loading, error, propose } = useGoalProposal();
   useEffect(() => { if (proposal) track('goal_draft_received'); }, [proposal]);
 
@@ -213,6 +244,7 @@ export default function GoalProposeScreen() {
     failureText: '',
     deadline: '',
   });
+  const [category, setCategory] = useState<Category>();
   const [stakeOn, setStakeOn] = useState(false);
   const [stake, setStake] = useState('');
 
@@ -232,6 +264,7 @@ export default function GoalProposeScreen() {
         failureText: proposal.failureText ?? '',
         deadline: proposal.deadline ?? '',
       });
+      setCategory(optCategory(proposal.category));
     }
   }, [proposal]);
 
@@ -248,10 +281,11 @@ export default function GoalProposeScreen() {
         failureText: fields.failureText.trim() || undefined,
         deadline: fields.deadline.trim() || undefined,
         stakeAmount: stakeAmount && stakeAmount > 0 ? stakeAmount : undefined,
-        category: proposal?.category,
+        category,
         repeatRule: proposal?.repeatRule,
       }),
       ...(mentor ? { mentor } : {}),
+      ...(onboarding ? { onboarding } : {}),
     } as never);
   };
 
@@ -324,6 +358,7 @@ export default function GoalProposeScreen() {
               accent
             />
             <DeadlineField value={fields.deadline} onChange={set('deadline')} />
+            <CategoryField value={category} onChange={setCategory} />
 
             <Pressable
               onPress={() => setStakeOn((s) => !s)}
