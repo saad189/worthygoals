@@ -19,6 +19,12 @@ import { clearTokens } from '@/helpers';
 import { unregisterPushToken } from '@/services/push.service';
 import { queryClient } from '@/core/queryClient';
 import { AuthProvider, useAuth } from '../useAuth';
+import { identifyUser, resetAnalyticsUser } from '@/services/observability';
+
+jest.mock('@/services/observability', () => ({
+  identifyUser: jest.fn(),
+  resetAnalyticsUser: jest.fn(),
+}));
 
 jest.mock('expo-router', () => ({
   router: { replace: jest.fn() },
@@ -208,5 +214,16 @@ describe('useAuth.logout', () => {
     expect(mockClearTokens).toHaveBeenCalled();
     expect(mockQueryClear).toHaveBeenCalled();
     expect(result.current.isAuthenticated).toBe(false);
+  });
+
+  it('identifies analytics by the numeric id on login and resets it on logout', async () => {
+    const result = await signedInHook();
+    expect(identifyUser).toHaveBeenCalledWith(1);
+    expect(identifyUser).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await result.current.logout();
+    });
+    expect(resetAnalyticsUser).toHaveBeenCalled();
   });
 });

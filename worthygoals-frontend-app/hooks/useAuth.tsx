@@ -21,6 +21,7 @@ import { useToast } from "./useToastNotification";
 import { clearOutbox } from "@/helpers/taskOutbox";
 import { removeCachedData } from "@/helpers/CacheUtil";
 import { getUserInStorage } from "@/helpers/UserInStorageUtil";
+import { identifyUser, resetAnalyticsUser } from "@/services/observability";
 
 interface AuthContextProps {
   isAuthenticated: boolean;
@@ -104,6 +105,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     }
 
     if (profile) setUserProfile(profile);
+    if (profile?.id) identifyUser(profile.id);
 
     // Committed before navigating, not after: the Stacks() guard redirects
     // away from any non-auth route while this is false.
@@ -197,6 +199,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       removeCachedData(USER_LOCATION).catch(() => undefined),
     ]);
 
+    resetAnalyticsUser();
     setUserProfile(null);
     setIsAuthenticated(false);
 
