@@ -58,9 +58,22 @@ describe('ConfirmScreen', () => {
     expect(mockRouter.push).not.toHaveBeenCalled();
   });
 
+  it('holds "Let\'s go" while goals load, so a slow first fetch cannot skip the wizard', () => {
+    mockGoals = { goals: [], loading: true, error: null };
+    const { rerender } = render(<ConfirmScreen />);
+    fireEvent.press(screen.getByRole('button', { name: "Let's go" }));
+    expect(mockRouter.replace).not.toHaveBeenCalled();
+
+    mockGoals = { goals: [], loading: false, error: null };
+    rerender(<ConfirmScreen />);
+    fireEvent.press(screen.getByText("Let's go"));
+    expect(mockRouter.push).toHaveBeenCalledWith(
+      expect.objectContaining({ pathname: '/goal/goal-create-screen' }),
+    );
+  });
+
   it.each([
     ['already has goals', { goals: [{ id: '1' }], loading: false, error: null }],
-    ['goals still loading', { goals: [], loading: true, error: null }],
     ['goals failed to load', { goals: [], loading: false, error: 'x' }],
   ])('%s: lands on today as before, no "Later"', (_label, state) => {
     mockGoals = state;

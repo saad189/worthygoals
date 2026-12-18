@@ -52,7 +52,9 @@ export default function ConfirmScreen() {
 
   // PRD §7.1: the first session ends with one goal. Only a user known to have
   // none is led into the wizard; one re-running onboarding with goals (or
-  // whose goals haven't loaded) lands on today as before.
+  // whose goals failed to load) lands on today as before. "Let's go" is held
+  // while the first fetch is in flight: tapping it then used to read the empty
+  // placeholder as "has goals unknown" and skip the wizard on slow networks.
   const { goals, loading, error } = useGoals();
   const needsFirstGoal = !loading && !error && goals.length === 0;
 
@@ -94,7 +96,7 @@ export default function ConfirmScreen() {
       </View>
 
       <View style={{ paddingBottom: space['4'], gap: space['1'] }}>
-        <Button label="Let's go" onPress={() => enter(needsFirstGoal)} />
+        <Button label="Let's go" onPress={() => enter(needsFirstGoal)} loading={loading} />
         {needsFirstGoal ? (
           <Button label="Later" variant="link" onPress={() => enter(false)} />
         ) : null}
