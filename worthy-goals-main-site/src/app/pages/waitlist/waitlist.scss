@@ -37,6 +37,9 @@
 .mentors { background: var(--surface); border-top: 1px solid var(--ink-08); border-bottom: 1px solid var(--ink-08); }
 .mentor-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: clamp(16px, 2.2vw, 24px); margin-top: 54px; }
 .mentor-grid-cell { display: flex; }
+/* Link on --surface: --rust-ink is the AA-safe text tone. */
+.quiz-link { margin: 36px 0 0; text-align: center; font-size: 17px; }
+.quiz-link a { color: var(--rust-ink); text-underline-offset: 3px; }
 @media (max-width: 860px) { .mentor-grid { grid-template-columns: 1fr; max-width: 520px; margin-left: auto; margin-right: auto; } }
 
 /* ---------- FAILURE ---------- */

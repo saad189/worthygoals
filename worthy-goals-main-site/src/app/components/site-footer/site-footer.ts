@@ -18,7 +18,8 @@ import { BRAND } from '../../data/content';
         </div>
         <nav class="foot-links" aria-label="Footer">
           <a href="#join" (click)="scrollToJoin($event)">Join waitlist</a>
-          <a routerLink="/privacy" routerLinkActive="active" ariaCurrentWhenActive="page">Privacy</a>
+          <a routerLink="/quiz" routerLinkActive="active" ariaCurrentWhenActive="page">Mentor quiz</a>
+          <a routerLink="/privacy"routerLinkActive="active" ariaCurrentWhenActive="page">Privacy</a>
           <a routerLink="/contact" routerLinkActive="active" ariaCurrentWhenActive="page">Contact</a>
         </nav>
       </div>
