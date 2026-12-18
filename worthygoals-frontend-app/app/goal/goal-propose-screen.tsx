@@ -26,6 +26,7 @@ import { useAppTheme } from '@/hooks/useAppTheme';
 import { useGoalProposal } from '@/hooks/useGoalProposal';
 import { ROUTE_NAMES } from '@/constants/Routes';
 import Skeleton from '@/components/Common/Skeleton';
+import { track } from '@/services/observability';
 
 type FieldKey = 'title' | 'description' | 'costText' | 'benefitText' | 'failureText' | 'deadline';
 
@@ -200,6 +201,7 @@ export default function GoalProposeScreen() {
   const navigation = useNavigation<StackNavigationProp<ParamListBase>>();
   const { raw, skip, mentor } = useLocalSearchParams<{ raw: string; skip?: string; mentor?: string }>();
   const { proposal, loading, error, propose } = useGoalProposal();
+  useEffect(() => { if (proposal) track('goal_draft_received'); }, [proposal]);
 
   const isSkip = skip === 'true';
   const [fields, setFields] = useState<Record<FieldKey, string>>({

@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { goalsApiService } from '@/services/goals.service';
 import type { ApiCreateGoalPayload } from '@/types/api';
+import { track } from '@/services/observability';
 
 /**
  * Creating a goal must refresh the goals list AND the dashboard (today screen),
@@ -12,7 +13,8 @@ export function useCreateGoal() {
 
   const mutation = useMutation({
     mutationFn: (payload: ApiCreateGoalPayload) => goalsApiService.create(payload),
-    onSuccess: () => {
+    onSuccess: (_goal, payload) => {
+      track('goal_signed', { has_stake: !!payload.stakeAmount, has_deadline: !!payload.deadline });
       queryClient.invalidateQueries({ queryKey: ['goals'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     },
