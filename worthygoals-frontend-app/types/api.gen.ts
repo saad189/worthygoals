@@ -1212,6 +1212,7 @@ export interface components {
             };
             stakeAmount?: number;
             imageUri?: string;
+            pushLevel: number;
             tasks: components["schemas"]["Task"][];
             user: components["schemas"]["User"];
             mentor?: components["schemas"]["Mentor"];
@@ -1262,6 +1263,8 @@ export interface components {
             freeText?: string;
             /** @description Personality ID for mentor reaction generation */
             personalityId?: string;
+            /** @description Seriousness check "Push harder": raise this goal's push level (capped) before the mentor reacts */
+            pushHarder?: boolean;
         };
         TaskExplanationResponseDto: {
             data: components["schemas"]["TaskExplanation"];

@@ -1,7 +1,7 @@
 /**
- * The seriousness check's Pause and Let it go used to record the miss and
- * close — the goal itself never changed (Oct 17 QA-29). Both now act on it;
- * "push harder" still doesn't.
+ * The seriousness check's three outs: Pause and Let it go act on the goal's
+ * status (Oct 17 QA-29); "Push harder" raises its push level via the
+ * explanation it records (PRD §9.4).
  */
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react-native';
@@ -38,13 +38,20 @@ describe('ExplanationSheet seriousness check', () => {
     fireEvent.press(screen.getByText(label));
 
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ reason: 'couldnt' }));
+    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('pushHarder');
     expect(onGoalAction).toHaveBeenCalledWith(action);
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('"Push harder" keeps the goal as it is', () => {
-    const { onGoalAction } = renderAtThirdMiss();
+  it('"Push harder" asks for a harder push and keeps the sheet for the reaction', () => {
+    const { onSubmit, onGoalAction, onClose } = renderAtThirdMiss();
     fireEvent.press(screen.getByText('I want it. Push harder.'));
+    expect(onSubmit).toHaveBeenCalledWith({
+      reason: 'couldnt',
+      personalityId: 'marcus',
+      pushHarder: true,
+    });
     expect(onGoalAction).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
   });
 });
