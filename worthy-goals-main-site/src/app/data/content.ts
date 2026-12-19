@@ -58,17 +58,17 @@ export const HERO = {
   ],
   messages: <MentorMessage[]>[
     {
-      initial: 'M', name: 'Marcus', role: 'The Strategist', color: MENTOR_COLOR.marcus,
+      initial: 'M', name: 'Marcus', role: 'the lieutenant', color: MENTOR_COLOR.marcus,
       body: '"Knew you had it. Same time tomorrow — we don\'t celebrate, we continue."',
       time: 'delivered 6:42 AM', offset: 0,
     },
     {
-      initial: 'L', name: 'Lyra', role: 'The Believer', color: MENTOR_COLOR.lyra,
+      initial: 'L', name: 'Lyra', role: 'the steady one', color: MENTOR_COLOR.lyra,
       body: '"Noticed you\'ve been quiet. No judgment. I\'m here when you\'re ready to begin again."',
       time: 'delivered yesterday', offset: 18,
     },
     {
-      initial: 'S', name: 'The Sergeant', role: 'The Hardass', color: MENTOR_COLOR.drill,
+      initial: 'G', name: 'Goggs', role: 'the volume', color: MENTOR_COLOR.drill,
       body: '"Comfort is the enemy. You said 6am. It\'s 6am. Get up."',
       time: 'delivered 6:00 AM', offset: 4,
     },
@@ -126,17 +126,17 @@ export const MENTORS = {
   headingLines: ['Three voices (more coming). Pick who', 'you need on the hard days.'],
   cards: <MentorCardData[]>[
     {
-      initial: 'M', name: 'Marcus', archetype: 'The Strategist', color: MENTOR_COLOR.marcus,
+      initial: 'M', name: 'Marcus', archetype: 'the lieutenant', color: MENTOR_COLOR.marcus,
       philosophy: 'Calm, principled, playing the long game. He never panics, and he never lets you off.',
       quoteLabel: 'After a win', quote: '"Knew you had it. Same time tomorrow."',
     },
     {
-      initial: 'L', name: 'Lyra', archetype: 'The Believer', color: MENTOR_COLOR.lyra,
+      initial: 'L', name: 'Lyra', archetype: 'the steady one', color: MENTOR_COLOR.lyra,
       philosophy: "Gentle, perceptive, warm. She notices what you don't say, and she never trades in shame.",
       quoteLabel: 'After silence', quote: '"Noticed you\'ve been quiet. No judgment. When you\'re ready."',
     },
     {
-      initial: 'S', name: 'The Sergeant', archetype: 'The Hardass', color: MENTOR_COLOR.drill,
+      initial: 'G', name: 'Goggs', archetype: 'the volume', color: MENTOR_COLOR.drill,
       philosophy: "Relentless and intense. He's not here to make you comfortable — he's here to make you move.",
       quoteLabel: 'When you stall', quote: '"Comfort is the enemy. Get up."',
     },
@@ -180,7 +180,7 @@ export const FAILURE = {
   responses: <MissResponse[]>[
     { tag: 'Empathy', tagClass: 'tag-warm', who: 'Lyra', body: '"Some weeks just take more out of you than they give. You showed up here — that counts. Tomorrow, we start small."' },
     { tag: 'A nudge', tagClass: 'tag-nudge', who: 'Marcus', body: '"One miss is an event. Two is a pattern. Let\'s keep it an event — what\'s the smallest version you can do tonight?"' },
-    { tag: 'Real talk', tagClass: 'tag-real', who: 'The Sergeant', body: '"You didn\'t fail today. You negotiated with yourself and lost. Different problem. Fix that."' },
+    { tag: 'Real talk', tagClass: 'tag-real', who: 'Goggs', body: '"You didn\'t fail today. You negotiated with yourself and lost. Different problem. Fix that."' },
   ],
 };
 
@@ -313,8 +313,8 @@ export const THANK_YOU = {
   shareWaLabel: 'WhatsApp',
   teaserEyebrow: "A taste of who's waiting",
   teaserQuotes: <MentorQuote[]>[
-    { initial: 'M', color: MENTOR_COLOR.marcus, who: 'Marcus · The Strategist', quote: '"We don\'t chase motivation. We keep appointments. Yours is tomorrow."' },
-    { initial: 'L', color: MENTOR_COLOR.lyra, who: 'Lyra · The Believer', quote: '"You don\'t have to feel ready. You just have to let me walk in with you."' },
-    { initial: 'S', color: MENTOR_COLOR.drill, who: 'The Sergeant · The Hardass', quote: '"Comfort is the enemy. The list got you in the door — now earn the title."' },
+    { initial: 'M', color: MENTOR_COLOR.marcus, who: 'Marcus · the lieutenant', quote: '"We don\'t chase motivation. We keep appointments. Yours is tomorrow."' },
+    { initial: 'L', color: MENTOR_COLOR.lyra, who: 'Lyra · the steady one', quote: '"You don\'t have to feel ready. You just have to let me walk in with you."' },
+    { initial: 'G', color: MENTOR_COLOR.drill, who: 'Goggs · the volume', quote: '"Comfort is the enemy. The list got you in the door — now earn the title."' },
   ],
 };
