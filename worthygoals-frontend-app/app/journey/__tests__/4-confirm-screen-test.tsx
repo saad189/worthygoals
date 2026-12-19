@@ -72,9 +72,22 @@ describe('ConfirmScreen', () => {
     );
   });
 
+  // A brand-new user whose goals fetch failed used to land on an empty today
+  // with no wizard and no "Later".
+  it('goals failed to load: still offers the wizard, with "Later"', () => {
+    mockGoals = { goals: [], loading: false, error: 'x' };
+    render(<ConfirmScreen />);
+    expect(screen.getByText('Later')).toBeTruthy();
+    fireEvent.press(screen.getByText("Let's go"));
+    expect(mockRouter.replace).toHaveBeenCalledWith(TODAY);
+    expect(mockRouter.push).toHaveBeenCalledWith(
+      expect.objectContaining({ pathname: '/goal/goal-create-screen' }),
+    );
+  });
+
   it.each([
     ['already has goals', { goals: [{ id: '1' }], loading: false, error: null }],
-    ['goals failed to load', { goals: [], loading: false, error: 'x' }],
+    ['cached goals, refetch failed', { goals: [{ id: '1' }], loading: false, error: 'x' }],
   ])('%s: lands on today as before, no "Later"', (_label, state) => {
     mockGoals = state;
     render(<ConfirmScreen />);

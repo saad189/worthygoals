@@ -16,19 +16,35 @@ jest.mock('@/services/goals.service', () => ({
 
 const MENTOR_ID = 7;
 
-it('records goal_signed with has_stake/has_deadline only', async () => {
+const signWith = async (opts?: { onboarding?: boolean }) => {
   const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
   const wrapper = ({ children }: { children: React.ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
-  const { result } = renderHook(() => useCreateGoal(), { wrapper });
+  const { result } = renderHook(() => useCreateGoal(opts), { wrapper });
 
   await act(() =>
     result.current.createGoal({ title: 'Run a 5k', deadline: '2027-06-14', mentorId: MENTOR_ID } as never),
   );
+  client.clear();
+};
+
+beforeEach(() => jest.clearAllMocks());
+
+it('records goal_signed with booleans only, onboarding false by default', async () => {
+  await signWith();
 
   expect(goalsApiService.create).toHaveBeenCalledTimes(1);
   expect(track).toHaveBeenCalledTimes(1);
-  expect(track).toHaveBeenCalledWith('goal_signed', { has_stake: false, has_deadline: true });
-  client.clear();
+  expect(track).toHaveBeenCalledWith('goal_signed', {
+    has_stake: false,
+    has_deadline: true,
+    onboarding: false,
+  });
+});
+
+it('flags the goal signed at the end of onboarding', async () => {
+  await signWith({ onboarding: true });
+
+  expect(track).toHaveBeenCalledWith('goal_signed', expect.objectContaining({ onboarding: true }));
 });

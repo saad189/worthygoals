@@ -83,6 +83,16 @@ describe('with a key', () => {
     expect(mockCapture).toHaveBeenCalledWith('status_posted', { has_photo: true });
   });
 
+  it('sends the onboarding flag on goal_wizard_started and goal_signed', () => {
+    const obs = load('phc_test');
+    obs.track('goal_wizard_started', { from_mentor: false, onboarding: true });
+    obs.track('goal_signed', { has_stake: false, has_deadline: true, onboarding: true });
+    expect(mockCapture.mock.calls).toEqual([
+      ['goal_wizard_started', { from_mentor: false, onboarding: true }],
+      ['goal_signed', { has_stake: false, has_deadline: true, onboarding: true }],
+    ]);
+  });
+
   it('never throws when the SDK does', () => {
     const obs = load('phc_test');
     mockCapture.mockImplementationOnce(() => {

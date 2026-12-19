@@ -27,7 +27,7 @@ import { useGoalProposal } from '@/hooks/useGoalProposal';
 import { ROUTE_NAMES } from '@/constants/Routes';
 import Skeleton from '@/components/Common/Skeleton';
 import { track } from '@/services/observability';
-import { CATEGORIES, optCategory } from './goal-personality-screen';
+import { CATEGORIES, optCategory } from '@/constants/Goals';
 
 type Category = (typeof CATEGORIES)[number];
 

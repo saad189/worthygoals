@@ -3,6 +3,7 @@ import ApiService from "./api.service";
 import { formatErrorMessage, setUserInStorage } from "@/helpers";
 import { CreateUserModel, UserModel } from "@/models";
 import { HttpStatusCode } from "axios";
+import { identifyUser } from "./observability";
 
 class UserService {
     private userEndPoint: string;
@@ -16,6 +17,10 @@ class UserService {
     async createProfile(profileData: CreateUserModel): Promise<UserModel> {
         try {
             const { data } = await this.apiService.post<UserModel>(this.userEndPoint, profileData);
+            // login() identifies only when a profile already exists, so a new
+            // user's whole first session (deck, match, wizard, goal_signed) was
+            // anonymous until the next cold launch.
+            identifyUser(data.id);
             await setUserInStorage(data);
             return data;
         } catch (error: any) {
@@ -93,13 +98,15 @@ class UserService {
     /** Persist the onboarding choices (tone + matched mentor) server-side so
      *  "your mentor" and the voiced-surface tone survive a reinstall and are
      *  the single source of truth — not local AsyncStorage (S47 tone, S51a
-     *  personalityId). Both fields ride the one profile PUT. */
+     *  personalityId). Both fields ride the one profile PUT.
+     *
+     *  Rejects with the raw axios error, unwrapped: the outbox keeps an entry
+     *  only when isRetryable() can see it is an axios error with no response
+     *  or a 5xx. Wrapping it in a plain Error made every failure, offline
+     *  included, look permanent, so the first drain dropped the user's choice.
+     *  No caller shows the message. */
     async updateOnboarding(choice: { tone?: string; personalityId?: string }): Promise<void> {
-        try {
-            await this.apiService.put(`${this.userEndPoint}/profile`, choice);
-        } catch (error: any) {
-            throw new Error(formatErrorMessage(error));
-        }
+        await this.apiService.put(`${this.userEndPoint}/profile`, choice);
     }
 }
 
