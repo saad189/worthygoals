@@ -52,6 +52,13 @@ npm run migration:revert:dist
 These run against `dist/`, so they work in the runtime image — the `ts-node`
 variants need devDependencies and only work on a developer machine.
 
+A replica that finds another one migrating waits up to 10 minutes for the
+lock (its own `lock_timeout`; the 30 s `statement_timeout` does not apply to
+that wait), then finds nothing pending and boots.
+
+`ensureDatabase` (which creates `DB_NAME` if missing, via the `postgres`
+database) uses the same `DB_SSL` settings as the main connection.
+
 ### Seeding a new environment
 
 No migration inserts mentors, and seeding is deliberately not run at boot, so
