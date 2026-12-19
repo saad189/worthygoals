@@ -3,6 +3,7 @@ import ApiService from "./api.service";
 import { formatErrorMessage, setUserInStorage } from "@/helpers";
 import { CreateUserModel, UserModel } from "@/models";
 import { HttpStatusCode } from "axios";
+import { identifyUser } from "./observability";
 
 class UserService {
     private userEndPoint: string;
@@ -16,6 +17,10 @@ class UserService {
     async createProfile(profileData: CreateUserModel): Promise<UserModel> {
         try {
             const { data } = await this.apiService.post<UserModel>(this.userEndPoint, profileData);
+            // login() identifies only when a profile already exists, so a new
+            // user's whole first session (deck, match, wizard, goal_signed) was
+            // anonymous until the next cold launch.
+            identifyUser(data.id);
             await setUserInStorage(data);
             return data;
         } catch (error: any) {
