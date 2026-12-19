@@ -17,6 +17,12 @@ import { APP_PIPE, Reflector } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
 import * as request from 'supertest';
+// Nest require()s both lazily — platform-express in createNestApplication,
+// class-validator in the ValidationPipe constructor — which would put ~130 ms
+// of cold module loading (seconds on a loaded machine) inside the timed hook.
+// Loading them here moves that cost to file load, which has no timeout.
+import '@nestjs/platform-express';
+import 'class-validator';
 
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 import { JwtAuthGuard } from 'src/common/guards';
@@ -58,10 +64,9 @@ describe('/mentors (request level)', () => {
   const findAll = jest.fn();
   const findOne = jest.fn();
 
-  beforeEach(async () => {
-    findAll.mockReset().mockResolvedValue([buildMentor()]);
-    findOne.mockReset().mockResolvedValue(buildMentor());
-
+  // One app per file: the providers are stateless apart from the mocks below,
+  // which are reset before every test.
+  beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
       controllers: [MentorsController],
       providers: [
@@ -85,7 +90,12 @@ describe('/mentors (request level)', () => {
     await app.init();
   });
 
-  afterEach(async () => {
+  beforeEach(() => {
+    findAll.mockReset().mockResolvedValue([buildMentor()]);
+    findOne.mockReset().mockResolvedValue(buildMentor());
+  });
+
+  afterAll(async () => {
     await app.close();
   });
 

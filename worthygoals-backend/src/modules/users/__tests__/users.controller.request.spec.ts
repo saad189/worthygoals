@@ -18,6 +18,9 @@ import { APP_PIPE } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import type { INestApplication } from '@nestjs/common';
 import * as request from 'supertest';
+// createNestApplication require()s this lazily; loading it here keeps the cold
+// load (seconds on a loaded machine) out of the timed beforeAll.
+import '@nestjs/platform-express';
 
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 import { JwtAuthGuard } from 'src/common/guards';
@@ -37,23 +40,17 @@ const VALID_BODY = {
 describe('POST /users (request level)', () => {
   let app: INestApplication;
   const createForAccount = jest.fn();
+  const getUserByToken = jest.fn();
 
-  beforeEach(async () => {
-    createForAccount.mockReset().mockResolvedValue({ id: 1, ...VALID_BODY });
-
+  // One app per file: the providers are stateless apart from the mocks above,
+  // which are reset before every test.
+  beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
       controllers: [UsersController],
       providers: [
         { provide: UsersService, useValue: { createForAccount } },
         { provide: GdprService, useValue: {} },
-        {
-          provide: AWSCognitoService,
-          useValue: {
-            getUserByToken: jest.fn().mockResolvedValue({
-              UserAttributes: [{ Name: 'email', Value: 'cognito@example.com' }],
-            }),
-          },
-        },
+        { provide: AWSCognitoService, useValue: { getUserByToken } },
         // The real global pipe, from the same options object AppModule uses.
         {
           provide: APP_PIPE,
@@ -74,7 +71,14 @@ describe('POST /users (request level)', () => {
     await app.init();
   });
 
-  afterEach(async () => {
+  beforeEach(() => {
+    createForAccount.mockReset().mockResolvedValue({ id: 1, ...VALID_BODY });
+    getUserByToken.mockReset().mockResolvedValue({
+      UserAttributes: [{ Name: 'email', Value: 'cognito@example.com' }],
+    });
+  });
+
+  afterAll(async () => {
     await app.close();
   });
 
