@@ -52,6 +52,23 @@ npm run migration:revert:dist
 These run against `dist/`, so they work in the runtime image — the `ts-node`
 variants need devDependencies and only work on a developer machine.
 
+### Seeding a new environment
+
+No migration inserts mentors, and seeding is deliberately not run at boot, so
+a fresh database comes up with an **empty mentor roster** — the boot log warns
+`No active mentors in the database`. Seed once, from inside the running
+container (or a one-off container from the same image and env):
+
+```bash
+npm run seed:dist
+```
+
+It runs the compiled `dist/database/seed-runner.js` (roles + permissions, then
+the Marcus / Lyra / Goggs mentors), so it needs no devDependencies. It is
+idempotent: mentors upsert by slug and roles/permissions by name, so re-running
+it after a roster change updates rows instead of duplicating them, and retires
+any mentor no longer in the roster.
+
 ### AWS / Cognito
 
 | Variable | Required | Default | Where to get it |

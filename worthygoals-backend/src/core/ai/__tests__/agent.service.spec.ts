@@ -265,6 +265,33 @@ describe('AgentService', () => {
       expect(result.valid).toHaveLength(0);
     });
 
+    it('warns, without throwing, when there are no active mentors', async () => {
+      mentorRepo.find.mockResolvedValue([]);
+      const warn = jest
+        .spyOn(service['logger'], 'warn')
+        .mockImplementation(() => undefined);
+
+      const result = await service.validatePersonalityMappings();
+
+      expect(result).toEqual({ valid: [], missing: [], invalid: [] });
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('No active mentors'),
+      );
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('npm run seed:dist'),
+      );
+    });
+
+    it('does not warn about an empty roster when mentors exist', async () => {
+      const warn = jest
+        .spyOn(service['logger'], 'warn')
+        .mockImplementation(() => undefined);
+
+      await service.validatePersonalityMappings();
+
+      expect(warn).not.toHaveBeenCalled();
+    });
+
     it('handles multiple mentors across all three buckets', async () => {
       mentorRepo.find.mockResolvedValue([
         makeMentor({ slug: 'coach-a', personalityId: 'marcus' }),
