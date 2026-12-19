@@ -60,6 +60,14 @@ export class AgentService implements OnApplicationBootstrap {
       select: ['slug', 'personalityId'],
     });
 
+    // A fresh database has no mentors (seeding is not run at boot). Warn, do
+    // not throw: the API is otherwise usable and the fix is one command.
+    if (activeMentors.length === 0) {
+      this.logger.warn(
+        'No active mentors in the database — the mentor roster is empty. Seed it with `npm run seed:dist` (see docs/ENV.md, "Seeding a new environment").',
+      );
+    }
+
     const valid: string[] = [];
     const missing: string[] = [];
     const invalid: string[] = [];

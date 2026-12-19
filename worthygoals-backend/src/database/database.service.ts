@@ -1,6 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Client } from 'pg';
+import { Client, ClientConfig } from 'pg';
+import { PostgresConnectionOptions } from 'typeorm/driver/postgres/PostgresConnectionOptions';
+import dataSource from './dataSource';
 
 @Injectable()
 export class DatabaseService {
@@ -21,6 +23,12 @@ export class DatabaseService {
       user,
       password,
       database: 'postgres',
+      // The main data source's DB_SSL / DB_SSL_REJECT_UNAUTHORIZED handling,
+      // reused: a managed Postgres that requires TLS refused this connection.
+      // Only ever false or { rejectUnauthorized } — valid for both libraries'
+      // TLS types, which differ in fields this never sets.
+      ssl: (dataSource.options as PostgresConnectionOptions)
+        .ssl as ClientConfig['ssl'],
     });
     try {
       await client.connect();

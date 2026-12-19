@@ -1,7 +1,7 @@
 import { Logger, Module, OnModuleInit } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigService } from '@nestjs/config';
-import { DataSource } from 'typeorm';
+import { DataSource, QueryRunner } from 'typeorm';
 import { registerType } from 'pgvector/pg';
 import { CustomConfigModule } from './config.module';
 import { DatabaseConfiguration } from './database.config';
@@ -45,6 +45,37 @@ export class TypeOrmDatabaseModule implements OnModuleInit {
   private static readonly MIGRATION_LOCK_ID = 4_919_231;
 
   /**
+   * How long a replica waits for another one's migrations. A pg_advisory_lock
+   * wait is cut short by whichever of statement_timeout and lock_timeout fires
+   * first, and the pool sets statement_timeout to 30 s — so a second replica
+   * booting while the first ran a >30 s migration errored and restarted.
+   * ponytail: fixed 10 min; make it an env var if a migration ever needs longer.
+   */
+  private static readonly MIGRATION_LOCK_WAIT = '10min';
+
+  /**
+   * Take the migration lock with its own timeout. SET LOCAL ends with the
+   * transaction, so the pooled connection goes back with the pool's 30 s
+   * statement_timeout; the session-level advisory lock outlives the commit.
+   */
+  private async acquireMigrationLock(runner: QueryRunner): Promise<void> {
+    await runner.startTransaction();
+    try {
+      await runner.query('SET LOCAL statement_timeout = 0');
+      await runner.query(
+        `SET LOCAL lock_timeout = '${TypeOrmDatabaseModule.MIGRATION_LOCK_WAIT}'`,
+      );
+      await runner.query('SELECT pg_advisory_lock($1)', [
+        TypeOrmDatabaseModule.MIGRATION_LOCK_ID,
+      ]);
+      await runner.commitTransaction();
+    } catch (error) {
+      await runner.rollbackTransaction();
+      throw error;
+    }
+  }
+
+  /**
    * Run pending migrations with every other replica held off.
    *
    * This used to be `migrationsRun: true`, which TypeORM performs with no
@@ -59,9 +90,7 @@ export class TypeOrmDatabaseModule implements OnModuleInit {
     const runner = this.dataSource.createQueryRunner();
     try {
       await runner.connect();
-      await runner.query('SELECT pg_advisory_lock($1)', [
-        TypeOrmDatabaseModule.MIGRATION_LOCK_ID,
-      ]);
+      await this.acquireMigrationLock(runner);
       try {
         const applied = await this.dataSource.runMigrations();
         this.logger.log(

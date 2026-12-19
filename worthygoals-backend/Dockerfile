@@ -2,6 +2,9 @@
 FROM node:20-alpine AS builder
 WORKDIR /app
 
+# @scarf/scarf (via swagger-ui-dist) phones home from its install script.
+ENV SCARF_ANALYTICS=false
+
 COPY package*.json ./
 RUN npm ci
 
@@ -13,6 +16,7 @@ FROM node:20-alpine AS runner
 WORKDIR /app
 
 ENV NODE_ENV=prod
+ENV SCARF_ANALYTICS=false
 
 COPY package*.json ./
 RUN npm ci --omit=dev

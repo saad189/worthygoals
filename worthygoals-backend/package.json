@@ -40,6 +40,7 @@
     "migration:show:dist": "node ./node_modules/typeorm/cli.js migration:show -d dist/database/dataSource.js",
     "migration:run:dist": "node ./node_modules/typeorm/cli.js migration:run -d dist/database/dataSource.js",
     "migration:revert:dist": "node ./node_modules/typeorm/cli.js migration:revert -d dist/database/dataSource.js",
+    "seed:dist": "node dist/database/seed-runner.js",
     "typeorm:drop": "ts-node -r tsconfig-paths/register ./node_modules/typeorm/cli.js schema:drop -d src/database/dataSource.ts",
     "eval": "ts-node -r tsconfig-paths/register eval/run.ts",
     "eval:dry": "ts-node -r tsconfig-paths/register eval/run.ts --dry-run",
