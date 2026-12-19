@@ -61,12 +61,14 @@
     },
     "extra": {
       "eas": {
-        "projectId": "ad5aec6f-3fbe-41d0-8bde-6f4cb1b432c1"
-      }
+        "projectId": "9aa31d01-8c75-47bc-807e-592eb1139472"
+      },
+      "router": {}
     },
     "platforms": [
       "ios",
       "android"
-    ]
+    ],
+    "owner": "saad18910"
   }
 }
