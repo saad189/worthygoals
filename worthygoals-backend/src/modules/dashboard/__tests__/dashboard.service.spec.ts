@@ -4,6 +4,7 @@ import { getRepositoryToken } from '@nestjs/typeorm';
 import { Goal, Task, TaskCompletion } from 'src/database/models';
 import { DashboardService } from '../dashboard.service';
 import { UsersService } from '../../users/users.service';
+import { addDays, localDay } from 'src/common/timezone';
 
 const USER_ID = 1;
 const USER_SUB = 'cognito-sub-abc';
@@ -75,11 +76,11 @@ describe('DashboardService', () => {
     goalRepo.find.mockResolvedValue([
       { id: 'g1', title: 'Run', category: 'power' },
     ]);
-    const d = new Date();
-    const day = (offset: number) => {
-      const x = new Date(d.getFullYear(), d.getMonth(), d.getDate() - offset);
-      return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
-    };
+    // Day rows are what Postgres returns: days in the user's zone. Building
+    // them from the machine's local date failed whenever that date differed
+    // from the user's (here UTC — the mock user has no timezone).
+    const today = localDay(undefined);
+    const day = (offset: number) => addDays(today, -offset);
     goalRepo.manager.query.mockResolvedValue([
       { goalId: 'g1', day: day(0) },
       { goalId: 'g1', day: day(1) },
@@ -101,6 +102,47 @@ describe('DashboardService', () => {
       completedTodayCount: 1,
     });
     expect(result.todayProgress).toEqual({ completed: 1, total: 2 });
+  });
+
+  // The streak is judged on the user's calendar day, whatever the server's
+  // zone and whatever the UTC date is at that moment.
+  describe('streak at the user’s midnight', () => {
+    const streakAt = async (now: string, timezone: string, days: string[]) => {
+      jest.useFakeTimers({ now: new Date(now) });
+      usersService.findByAccountSub.mockResolvedValue({
+        id: USER_ID,
+        timezone,
+      });
+      goalRepo.find.mockResolvedValue([{ id: 'g1', title: 'Run' }]);
+      goalRepo.manager.query.mockResolvedValue(
+        days.map((day) => ({ goalId: 'g1', day })),
+      );
+      const result = await service.getDashboard(USER_SUB);
+      return result.goals[0].currentStreak;
+    };
+
+    afterEach(() => jest.useRealTimers());
+
+    it('east of UTC: 00:30 in Karachi is already the next day there', async () => {
+      // 19:30 UTC on Dec 19 = 00:30 PKT on Dec 20.
+      await expect(
+        streakAt('2026-12-19T19:30:00Z', 'Asia/Karachi', [
+          '2026-12-18',
+          '2026-12-19',
+          '2026-12-20',
+        ]),
+      ).resolves.toBe(3);
+    });
+
+    it('west of UTC: 20:00 in Los Angeles is still the previous day there', async () => {
+      // 04:00 UTC on Dec 20 = 20:00 PST on Dec 19; last completion Dec 18.
+      await expect(
+        streakAt('2026-12-20T04:00:00Z', 'America/Los_Angeles', [
+          '2026-12-17',
+          '2026-12-18',
+        ]),
+      ).resolves.toBe(2);
+    });
   });
 
   describe('computeStreak', () => {
@@ -127,27 +169,31 @@ describe('DashboardService', () => {
     });
 
     it('deduplicates same-day completions before counting', () => {
+      // All local: a date-only string parses as UTC midnight, which is the
+      // previous local day west of UTC.
       const dates = [
-        new Date('2026-01-01T09:00:00'),
-        new Date('2026-01-01T18:00:00'), // same day
-        new Date('2026-01-02'),
+        new Date(2026, 0, 1, 9),
+        new Date(2026, 0, 1, 18), // same day
+        new Date(2026, 0, 2),
       ];
       const { longest } = service.computeStreak(dates);
       expect(longest).toBe(2);
     });
 
+    // Calendar days back, not 24 h steps: after a DST change, now − 24 h can
+    // land two calendar days back.
+    const daysAgo = (n: number) => {
+      const now = new Date();
+      return new Date(now.getFullYear(), now.getMonth(), now.getDate() - n, 12);
+    };
+
     it('current streak is 0 if last completion was 2+ days ago', () => {
-      const twoDaysAgo = new Date(Date.now() - 2 * 86_400_000);
-      const { current } = service.computeStreak([twoDaysAgo]);
+      const { current } = service.computeStreak([daysAgo(2)]);
       expect(current).toBe(0);
     });
 
     it('current streak counts from yesterday when today has no completion', () => {
-      const yesterday = new Date(Date.now() - 86_400_000);
-      yesterday.setHours(12, 0, 0, 0);
-      const dayBefore = new Date(Date.now() - 2 * 86_400_000);
-      dayBefore.setHours(12, 0, 0, 0);
-      const { current } = service.computeStreak([yesterday, dayBefore]);
+      const { current } = service.computeStreak([daysAgo(1), daysAgo(2)]);
       expect(current).toBe(2);
     });
   });
