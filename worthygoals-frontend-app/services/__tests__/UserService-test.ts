@@ -1,6 +1,8 @@
 import userService from '@/services/UserService';
 import ApiService from '@/services/api.service';
 import { UserModel } from '@/models';
+import { identifyUser } from '@/services/observability';
+import { HttpStatusCode } from 'axios';
 
 jest.mock('@/services/api.service', () => ({
   __esModule: true,
@@ -19,7 +21,36 @@ jest.mock('@/helpers', () => ({
   getUserInStorage: jest.fn().mockResolvedValue(null),
 }));
 
+jest.mock('@/services/observability', () => ({ identifyUser: jest.fn() }));
+
 const mockedApi = ApiService as jest.Mocked<typeof ApiService>;
+
+// A new user's first session (deck, match, wizard, goal_signed) used to stay
+// anonymous until the next cold launch: login() identifies only when a profile
+// already exists.
+describe('UserService.createProfile', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  const NEW_USER_ID = 42;
+
+  it('identifies the new user by numeric id only', async () => {
+    const created = { id: NEW_USER_ID, email: 'new@example.com', firstName: 'New' } as UserModel;
+    mockedApi.post.mockResolvedValue({ data: created } as never);
+
+    await userService.createProfile({ email: created.email } as never);
+
+    expect(identifyUser).toHaveBeenCalledTimes(1);
+    expect(identifyUser).toHaveBeenCalledWith(NEW_USER_ID);
+  });
+
+  it('does not identify when creation fails', async () => {
+    mockedApi.post.mockRejectedValue({
+      response: { status: HttpStatusCode.BadRequest, data: { message: 'bad' } },
+    });
+    await expect(userService.createProfile({} as never)).rejects.toThrow('bad');
+    expect(identifyUser).not.toHaveBeenCalled();
+  });
+});
 
 describe('UserService.updateProfile', () => {
   beforeEach(() => jest.clearAllMocks());

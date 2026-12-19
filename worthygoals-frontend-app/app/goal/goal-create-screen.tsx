@@ -28,7 +28,10 @@ export default function GoalCreateScreen() {
   const inputRef = useRef<TextInput>(null);
   const [raw, setRaw] = useState('');
   const { mentor, onboarding } = useLocalSearchParams<{ mentor?: string; onboarding?: string }>();
-  useEffect(() => track('goal_wizard_started', { from_mentor: !!mentor }), []);
+  useEffect(
+    () => track('goal_wizard_started', { from_mentor: !!mentor, onboarding: onboarding === 'true' }),
+    [],
+  );
 
   const canProceed = raw.trim().length >= 5;
 

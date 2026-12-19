@@ -22,7 +22,7 @@ it('onboarding entry: goal_wizard_started fires once, Skip keeps the onboarding 
   rerender(<GoalCreateScreen />);
 
   expect(track).toHaveBeenCalledTimes(1);
-  expect(track).toHaveBeenCalledWith('goal_wizard_started', { from_mentor: true });
+  expect(track).toHaveBeenCalledWith('goal_wizard_started', { from_mentor: true, onboarding: true });
 
   fireEvent.press(screen.getByText('Skip — fill it in myself'));
   expect(mockNavigate.mock.calls[0][1]).toEqual(

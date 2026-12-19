@@ -51,12 +51,16 @@ export default function ConfirmScreen() {
   }, [persona, queryClient]);
 
   // PRD §7.1: the first session ends with one goal. Only a user known to have
-  // none is led into the wizard; one re-running onboarding with goals (or
-  // whose goals failed to load) lands on today as before. "Let's go" is held
-  // while the first fetch is in flight: tapping it then used to read the empty
-  // placeholder as "has goals unknown" and skip the wizard on slow networks.
-  const { goals, loading, error } = useGoals();
-  const needsFirstGoal = !loading && !error && goals.length === 0;
+  // goals skips the wizard; one re-running onboarding with goals lands on
+  // today as before. A failed fetch with nothing cached counts as "maybe no
+  // goals": the wizard opens over today with "Later" beside it, rather than a
+  // brand-new user landing on an empty today with neither. (A failed refetch
+  // over cached goals still has them, so it skips the wizard.) "Let's go" is
+  // held while the first fetch is in flight: tapping it then used to read the
+  // empty placeholder as "has goals unknown" and skip the wizard on slow
+  // networks.
+  const { goals, loading } = useGoals();
+  const needsFirstGoal = !loading && goals.length === 0;
 
   // replace() alone swapped only the journey route: the root stack kept
   // register-profile underneath, so Back from Home reopened the (already

@@ -8,13 +8,17 @@ import { track } from '@/services/observability';
  * same event-driven invalidation the completion/status mutations already use —
  * otherwise a new goal only appears after a manual app refresh.
  */
-export function useCreateGoal() {
+export function useCreateGoal({ onboarding = false }: { onboarding?: boolean } = {}) {
   const queryClient = useQueryClient();
 
   const mutation = useMutation({
     mutationFn: (payload: ApiCreateGoalPayload) => goalsApiService.create(payload),
     onSuccess: (_goal, payload) => {
-      track('goal_signed', { has_stake: !!payload.stakeAmount, has_deadline: !!payload.deadline });
+      track('goal_signed', {
+        has_stake: !!payload.stakeAmount,
+        has_deadline: !!payload.deadline,
+        onboarding,
+      });
       queryClient.invalidateQueries({ queryKey: ['goals'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     },
