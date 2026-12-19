@@ -53,9 +53,9 @@ export type FunnelEvents = {
   tone_deck_started: undefined;
   tone_deck_completed: { answered: number; hard_count: number; skipped: boolean };
   mentor_matched: { mentor_slug: PersonalitySlug; is_recommended: boolean };
-  goal_wizard_started: { from_mentor: boolean };
+  goal_wizard_started: { from_mentor: boolean; onboarding: boolean };
   goal_draft_received: undefined;
-  goal_signed: { has_stake: boolean; has_deadline: boolean };
+  goal_signed: { has_stake: boolean; has_deadline: boolean; onboarding: boolean };
   task_answered: { outcome: Outcome; is_first: boolean; miss_reason?: ExplanationReason };
   mentor_reaction_shown: { outcome: Outcome; latency_ms: number };
   status_posted: { has_photo: boolean };
@@ -68,9 +68,9 @@ export const ALLOWED_PROPS: { [E in FunnelEvent]: readonly (keyof NonNullable<Fu
   tone_deck_started: [],
   tone_deck_completed: ['answered', 'hard_count', 'skipped'],
   mentor_matched: ['mentor_slug', 'is_recommended'],
-  goal_wizard_started: ['from_mentor'],
+  goal_wizard_started: ['from_mentor', 'onboarding'],
   goal_draft_received: [],
-  goal_signed: ['has_stake', 'has_deadline'],
+  goal_signed: ['has_stake', 'has_deadline', 'onboarding'],
   task_answered: ['outcome', 'is_first', 'miss_reason'],
   mentor_reaction_shown: ['outcome', 'latency_ms'],
   status_posted: ['has_photo'],

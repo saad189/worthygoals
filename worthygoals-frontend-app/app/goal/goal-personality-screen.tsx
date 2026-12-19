@@ -82,7 +82,7 @@ export default function GoalPersonalityScreen() {
     personaBySlug(mentor)?.slug ?? null,
   );
   const selected: PersonalitySlug = picked ?? profileSlug ?? 'marcus';
-  const { createGoal, saving } = useCreateGoal();
+  const { createGoal, saving } = useCreateGoal({ onboarding: onboarding === 'true' });
   const { resolveMentorId } = useMentors();
 
   const selectedPersona = personaBySlug(selected)!;

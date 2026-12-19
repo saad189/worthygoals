@@ -21,8 +21,12 @@ jest.mock('@/hooks/useProfile', () => ({
 jest.mock('@/hooks/useMentors', () => ({
   useMentors: () => ({ resolveMentorId: jest.fn(async () => 7) }),
 }));
+const mockUseCreateGoal = jest.fn((_opts?: { onboarding?: boolean }) => ({
+  createGoal: jest.fn(),
+  saving: false,
+}));
 jest.mock('@/hooks/useCreateGoal', () => ({
-  useCreateGoal: () => ({ createGoal: jest.fn(), saving: false }),
+  useCreateGoal: (opts?: { onboarding?: boolean }) => mockUseCreateGoal(opts),
 }));
 
 const selectedName = () =>
@@ -67,6 +71,7 @@ describe('GoalPersonalityScreen landing after signing', () => {
     fireEvent.press(screen.getByText('Sign me up'));
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith('/(tabs)/goal-list-screen'));
     expect(router.dismissTo).not.toHaveBeenCalled();
+    expect(mockUseCreateGoal).toHaveBeenCalledWith({ onboarding: false });
   });
 
   it("onboarding's first goal pops back to today", async () => {
@@ -75,5 +80,7 @@ describe('GoalPersonalityScreen landing after signing', () => {
     fireEvent.press(screen.getByText('Sign me up'));
     await waitFor(() => expect(router.dismissTo).toHaveBeenCalledWith('/(tabs)/home-screen'));
     expect(router.replace).not.toHaveBeenCalled();
+    // goal_signed carries the flag (M7).
+    expect(mockUseCreateGoal).toHaveBeenCalledWith({ onboarding: true });
   });
 });
