@@ -32,7 +32,7 @@ with every problem listed at once (`abortEarly: false`).
 | Variable | Required | Default | Notes |
 |---|---|---|---|
 | `DB_HOST` | ✅ | — | e.g. `localhost` |
-| `DB_PORT` | ✅ | — | Postgres, so usually `5432` |
+| `DB_PORT` | ✅ | — | `5433` for the local `docker-compose.yml`; managed Postgres usually `5432` |
 | `DB_USERNAME` | ✅ | — | |
 | `DB_PASSWORD` | ✅ | — | |
 | `DB_NAME` | ✅ | — | e.g. `worthygoals` |
@@ -110,6 +110,8 @@ A single model call is capped at 45s so an abandoned request stops billing.
 |---|---|---|---|
 | `REDIS_URL` | prod: ✅ | `redis://localhost:6379` (non-prod) | BullMQ connection. Required in `prod`: the localhost default let a Redis-less instance boot and queue pushes into nothing. |
 | `EXPO_ACCESS_TOKEN` | — | — | Expo push. Graceful no-op when absent. |
+
+Locally, `docker compose up -d` publishes Redis on `6380`, so set `REDIS_URL=redis://localhost:6380`.
 
 ### Media storage (S3 / R2)
 
