@@ -1,20 +1,7 @@
 #!/usr/bin/env bash
 set -e
 
-ensure_container() {
-  local name=$1
-  local run_cmd=$2
-
-  if docker ps --filter "name=^${name}$" --filter "status=running" --format "{{.Names}}" | grep -q "^${name}$"; then
-    echo "  ✓ ${name} already running"
-  elif docker ps -a --filter "name=^${name}$" --format "{{.Names}}" | grep -q "^${name}$"; then
-    echo "  → starting stopped container: ${name}"
-    docker start "${name}"
-  else
-    echo "  → creating container: ${name}"
-    eval "${run_cmd}"
-  fi
-}
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
 echo ""
 echo "Worthy Goals — local dev"
@@ -25,15 +12,12 @@ if ! docker info > /dev/null 2>&1; then
   exit 1
 fi
 
-ensure_container "wg-pg" \
-  "docker run --name wg-pg -e POSTGRES_PASSWORD=postgres -p 5433:5432 -d pgvector/pgvector:pg16"
-
-ensure_container "worthygoals-redis" \
-  "docker run --name worthygoals-redis -p 6379:6379 -d redis:7-alpine"
+# Postgres and Redis, defined in docker-compose.yml.
+docker compose -f "$ROOT/docker-compose.yml" up -d --wait
 
 echo ""
 echo "  Starting backend (NODE_ENV=local)…"
 echo ""
 
-cd "$(dirname "$0")/../worthygoals-backend"
+cd "$ROOT/worthygoals-backend"
 npm run start:local
