@@ -82,7 +82,7 @@ export default function GoalPersonalityScreen() {
 
   const selectedPersona = personaBySlug(selected)!;
   // The contract is confirmed in the chosen mentor's own colour (§F).
-  const { accent } = useAppTheme(selected);
+  const { voice } = useAppTheme(selected);
 
   // Sending mentorId: undefined is accepted by the DTO and then silently
   // resolves to Marcus in the weekly review — for the life of the goal. A goal
@@ -202,11 +202,9 @@ export default function GoalPersonalityScreen() {
           }}
         >
           <MentorAvatar mentor={selected} size={26} decorative />
-          <Text variant="eyebrow" style={{ color: accent }}>
-            {selectedPersona.name}
-          </Text>
+          <Text variant="eyebrow">{selectedPersona.name}</Text>
         </View>
-        <Text variant="display" style={{ fontSize: 18, lineHeight: 24, color: accent }}>
+        <Text variant="display" style={[{ fontSize: 18, lineHeight: 24 }, voice]}>
           {`“${selectedPersona.sampleLine}”`}
         </Text>
       </Card>

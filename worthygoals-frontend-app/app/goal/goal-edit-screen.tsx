@@ -17,7 +17,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 
 import RepeatField, { repeatRule, toRepeat } from '@/components/RepeatField';
 import { Button, Card, Field, Header, MentorAvatar, Screen, Text } from '@/components/ui';
-import { DEAL_KEYS, DEAL_LABELS, DealKey } from '@/constants/Goals';
+import { DEAL_KEYS, DEAL_LABELS, DealKey, PUSH_MAX } from '@/constants/Goals';
 import { PERSONALITIES, PersonalitySlug, personaBySlug } from '@/constants/Personalities';
 import { queryClient } from '@/core/queryClient';
 import { useAppTheme } from '@/hooks/useAppTheme';
@@ -31,9 +31,6 @@ import { DeadlineField, StakeField, stakeOf, stakeProblem, TEXT_MAX } from './go
 type Params = { kind?: string; id?: string; goalId?: string };
 
 type TextKey = 'title' | 'description' | DealKey;
-
-/** The server's cap on "Push harder" (MAX_PUSH_LEVEL). */
-const PUSH_MAX = 3;
 
 const refreshEverywhere = () => {
   // Not awaited: neither is the screen Save goes back to, and the review's

@@ -3,7 +3,7 @@
  * ─────────────────────────────────────────────────────────────
  * One mentor's in-voice reply to a status, rendered in THEIR identity:
  *   Marcus — square avatar · sans · ink · accent left-bar
- *   Lyra   — round avatar  · serif italic · slate-blue
+ *   Lyra   — round avatar  · serif italic · slate-blue edge
  *   Goggs  — block avatar  · mono UPPERCASE · rust fill, sharp corners
  * This per-mentor type/colour/shape is the whole point of the polyphonic feed.
  * Tap to talk back 1:1 (opens the mentor's chat).
@@ -37,7 +37,8 @@ export default function StatusReactionCard({ reaction, onPress }: Props) {
         borderLeftColor: accent,
       };
 
-  const bodyColor = isGoggs ? colors.white : isLyra ? accent : colors.text;
+  // Lyra's blue is for the edge: as text on paper it is 3:1.
+  const bodyColor = isGoggs ? colors.white : colors.text;
 
   return (
     <Pressable
@@ -59,10 +60,7 @@ export default function StatusReactionCard({ reaction, onPress }: Props) {
           bubble,
         ]}
       >
-        <Text
-          variant="eyebrow"
-          style={isGoggs ? { color: colors.white } : { color: accent }}
-        >
+        <Text variant="eyebrow" style={isGoggs && { color: colors.white }}>
           {reaction.mentorName}
         </Text>
         <Text variant={isGoggs ? 'mono' : 'body'} style={[{ marginTop: space['2'], color: bodyColor }, voice]}>
