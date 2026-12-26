@@ -84,7 +84,7 @@ it('says only that the day could not load when offline with nothing saved', asyn
   getDashboard.mockRejectedValue(new Error('offline'));
   show();
   expect(await screen.findByText(/Couldn't load your day/)).toBeTruthy();
-  expect(screen.queryByText(/Nothing on the list/)).toBeNull();
+  expect(screen.queryByText(/Nothing on today's list/)).toBeNull();
   expect(screen.queryByText('0 of 7')).toBeNull();
 });
 
@@ -93,15 +93,15 @@ it('keeps a finished day when the refresh fails', async () => {
   getDashboard.mockRejectedValue(new Error('offline'));
   show();
   await waitFor(() => expect(client.getQueryState(['dashboard'])?.status).toBe('error'));
-  expect(screen.getByText(/All clear/)).toBeTruthy();
-  expect(screen.getByText(/Everything done/)).toBeTruthy();
+  expect(screen.getByText(/Today's list is done/)).toBeTruthy();
+  expect(screen.getByText(/Nothing left for today/)).toBeTruthy();
   expect(screen.queryByText(/Couldn't load your day/)).toBeNull();
 });
 
 it('names a mentor only once one was chosen', async () => {
   getDashboard.mockResolvedValue(EMPTY_DAY);
   const { rerender } = show();
-  await waitFor(() => expect(screen.getByText(/Nothing on the list/)).toBeTruthy());
+  await waitFor(() => expect(screen.getByText(/Nothing on today's list/)).toBeTruthy());
   expect(screen.queryByText('MARCUS')).toBeNull();
 
   mockMentor = personaBySlug('lyra');
@@ -112,6 +112,7 @@ it('names a mentor only once one was chosen', async () => {
   );
   expect(screen.getByText('LYRA')).toBeTruthy();
   // The name is written; the avatar beside it doesn't say it again. The one
+  expect(screen.getByText(/A quiet day counts too/)).toBeTruthy();
   // other "Lyra" is in the row of three listening.
   expect(screen.getAllByLabelText('Lyra')).toHaveLength(1);
 });
