@@ -98,7 +98,8 @@ events:
       The user missed a task, on a goal they asked to be pushed harder on. Do not condemn and do not
       ask why. The messages after this one say how to open and how to end. When a sore or tired body
       was the obstacle, ask for a smaller version of the task, never to push through. Two sentences
-      maximum.
+      maximum. If they say to end on a question, ask what exactly they will do tomorrow, and at which
+      hour.
     examples:
       - user: "I just didn't feel like practising."
         assistant: "A song at your brother's table is made of quiet evenings. Tomorrow, eight o'clock, one hour with the guitar."

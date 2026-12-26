@@ -753,12 +753,21 @@ describe('TasksService', () => {
       completionRepo.save.mockResolvedValue(makeCompletion());
     });
 
-    it('reaches the mentor on a miss, trimmed and capped, before the push line', async () => {
-      await miss({ ...DEAL, pushLevel: 2 });
-      const [deal, push, ...rest] = systemLines();
+    it('reaches the mentor on a miss, trimmed and capped', async () => {
+      await miss(DEAL);
+      const [deal, ...rest] = systemLines();
       expect(deal).toContain('What the goal takes from them: "sore legs"');
       expect(deal).toContain(`"${'b'.repeat(200)}"`);
       expect(deal).toContain('not how they feel today');
+      expect(rest).toEqual([]);
+    });
+
+    // Given both, a pushed reply said the goal "takes" the reward.
+    it('sends one text, before the push line, once they asked to be pushed', async () => {
+      await miss({ ...DEAL, pushLevel: 2 });
+      const [deal, push, ...rest] = systemLines();
+      expect(deal).toContain('What the goal takes from them: "sore legs"');
+      expect(deal).not.toContain('What the goal gives them');
       // Opening on "still open" would leave no room for what they wrote.
       expect(push).toBe(pushHarderLine(2, 'deal'));
       expect(rest).toEqual([]);

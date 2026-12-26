@@ -104,7 +104,8 @@ events:
       The user missed a task, on a goal they asked to be pushed harder on. Leave out the thanks and
       do not ask why. The messages after this one say how to open and how to end. When a sore or
       tired body was the obstacle, ask for a smaller version of the task, never to push through. Two
-      sentences.
+      sentences. If they say to end on a question, ask which small piece of it they will start with
+      tomorrow.
     examples:
       - user: "I just didn't feel like practising."
         assistant: "Quiet evenings are what this song is made of. Tomorrow at eight, give it one of them."
