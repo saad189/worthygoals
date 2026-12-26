@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { tasksService } from '@/services/tasks.service';
 import { ANSWER_QUEUED, enqueueExplain, isRetryable } from '@/helpers/taskOutbox';
 import { ExplainTaskPayload } from '@/models';
-import { markTaskStatus } from '@/hooks/useTasks';
+import { markTaskStatus, showTaskStatus } from '@/hooks/useTasks';
 import { useToast } from '@/hooks/useToastNotification';
 import { endOfPastDay } from '@/helpers/DateUtil';
 import { track, trackTaskAnswered } from '@/services/observability';
@@ -46,7 +46,11 @@ export function useExplainTask(
       // one), so the optimistic status is rolled back to the server's truth
       // instead of being queued (and re-sent) forever.
       if (isRetryable(err)) {
-        if (await enqueueExplain(taskId, payload, answeredAt)) showInfoMessage(ANSWER_QUEUED);
+        if (await enqueueExplain(taskId, payload, answeredAt)) {
+          // A first load of the day may have come in since, without this answer.
+          showTaskStatus(queryClient, taskId, 'skipped');
+          showInfoMessage(ANSWER_QUEUED);
+        }
       } else {
         queryClient.invalidateQueries({ queryKey: ['tasks'] });
         queryClient.invalidateQueries({ queryKey: ['dashboard'] });
