@@ -150,7 +150,9 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
     // The note is under the reasons, below the fold on a small phone and under
     // the keyboard once it's up: keep it and the button in view.
     const revealNote = () => {
-      if (reason && phase === 'pick') scrollRef.current?.scrollToEnd();
+      if (reason && phase === 'pick' && !showingReaction && !showingCrisis) {
+        scrollRef.current?.scrollToEnd();
+      }
     };
 
     const renderBackdrop = useCallback(

@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import ExplanationSheet, { ExplanationSheetHandle } from '../ExplanationSheet';
 
 const mockExpand = jest.fn();
+const mockScrollToEnd = jest.fn();
 jest.mock('@gorhom/bottom-sheet', () => {
   const R = require('react');
   const { ScrollView, TextInput } = require('react-native');
@@ -14,7 +15,10 @@ jest.mock('@gorhom/bottom-sheet', () => {
       R.useImperativeHandle(ref, () => ({ expand: mockExpand, close: jest.fn() }));
       return children;
     }),
-    BottomSheetScrollView: ScrollView,
+    BottomSheetScrollView: R.forwardRef((props: object, ref: unknown) => {
+      R.useImperativeHandle(ref, () => ({ scrollTo: jest.fn(), scrollToEnd: mockScrollToEnd }));
+      return R.createElement(ScrollView, { ...props, testID: 'scroll' });
+    }),
     BottomSheetBackdrop: () => null,
     BottomSheetTextInput: TextInput,
   };
@@ -44,7 +48,7 @@ const note = () => screen.queryByLabelText('Tell me why, optional');
 const write = (text: string) => fireEvent.changeText(note()!, text);
 const tap = (label: string) => fireEvent.press(screen.getByText(label));
 
-beforeEach(() => mockExpand.mockClear());
+beforeEach(() => jest.clearAllMocks());
 
 describe('the note', () => {
   it('comes with a reason, up to the server limit, and is optional', () => {
@@ -95,6 +99,22 @@ describe('the note', () => {
     pick('Forgot');
     expect(note()?.props.value).toBe('');
   });
+});
+
+// The note is scrolled into view; what comes after it is read from its top.
+it('starts the reaction and the resources at the top', () => {
+  const laidOut = () => fireEvent(screen.getByTestId('scroll'), 'contentSizeChange', 390, 900);
+  const { update } = show();
+  pick('Forgot');
+  laidOut();
+  expect(mockScrollToEnd).toHaveBeenCalledTimes(1);
+
+  tap("That's the truth");
+  update({ mentorReaction: 'Tomorrow, then.' });
+  laidOut();
+  update({ mentorReaction: 'Resources.', safetyFlag: true });
+  laidOut();
+  expect(mockScrollToEnd).toHaveBeenCalledTimes(1);
 });
 
 // Pause and Let it go close the sheet before the server has read the note.
