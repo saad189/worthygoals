@@ -61,7 +61,8 @@ export default function DeleteAccountScreen() {
         <Header
           eyebrow="account"
           title="Delete your account."
-          onBack={deleting ? undefined : () => router.back()}
+          onBack={() => router.back()}
+          backDisabled={deleting}
         />
 
         <Text variant="body">

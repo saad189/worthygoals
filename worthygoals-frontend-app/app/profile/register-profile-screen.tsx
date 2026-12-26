@@ -178,7 +178,7 @@ export default function RegisterProfileScreen() {
       if (!createdProfile) throw new Error("Profile creation failed");
 
       setUserProfile(createdProfile);
-      showInfoMessage("Profile Completed!");
+      showInfoMessage("Profile saved.");
 
       // A profile that already existed may have a mentor, and then there is
       // nothing left to set up. dismissTo: the tabs may already be underneath.

@@ -25,6 +25,18 @@ describe('Field accessibility', () => {
     expect(input.props['aria-invalid']).toBe(false);
   });
 
+  it('spell-checks everything but an email address', () => {
+    render(
+      <>
+        <Field label="Email" keyboardType="email-address" />
+        <Field label="Name" />
+      </>,
+    );
+
+    expect(screen.getByLabelText('Email').props.autoCorrect).toBe(false);
+    expect(screen.getByLabelText('Name').props.autoCorrect).toBeUndefined();
+  });
+
   it('announces the error without stealing focus', () => {
     render(<Field label="Email" errorText="Enter a valid email" />);
 

@@ -25,12 +25,12 @@ after changing `app.json`, a plugin or a native dependency, run `npm run ios:cle
 Native settings (Info.plist keys, entitlements, icons, splash) go in `app.json` or
 a config plugin — a hand edit under `ios/` is lost on the next prebuild.
 
-## EXPO_PUBLIC_API_URL — the "Could not connect to Server" gotcha
+## EXPO_PUBLIC_API_URL — the "Couldn't reach the server" gotcha
 
 `http://localhost:3000` only works on a **simulator/emulator**, which shares the
 host's loopback. On a **physical phone** running Expo Go or a dev build,
 `localhost` is the phone itself, so Chat/Mentors fail with
-*"Could not connect to Server"* (defect **E-2**).
+*"Couldn't reach the server"* (defect **E-2**).
 
 Fix: point the app at your dev machine's **LAN IP** (phone and machine on the
 same Wi-Fi):

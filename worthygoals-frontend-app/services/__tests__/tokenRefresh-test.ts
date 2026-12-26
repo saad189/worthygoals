@@ -53,6 +53,21 @@ it('discards the answer when the user signed out meanwhile', async () => {
   expect(mockStore.size).toBe(0);
 });
 
+it('leaves no tokens behind when the user signs out while they are being stored', async () => {
+  jest.spyOn(axios, 'post').mockImplementation(async () => {
+    // The check reads the refresh token just before sign-out removes it.
+    jest.mocked(Storage.getItem).mockImplementationOnce(async () => {
+      await clearTokens();
+      return 'old-refresh';
+    });
+    // The server sends the same refresh token back.
+    return { data: { ...answer.data, refreshToken: 'old-refresh' } };
+  });
+
+  await expect(refreshAccessToken()).resolves.toBeNull();
+  expect(mockStore.size).toBe(0);
+});
+
 it.each([
   ['the same user', 'old-refresh', 1],
   ['the next account', 'next-refresh', 0],

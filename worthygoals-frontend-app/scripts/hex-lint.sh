@@ -5,8 +5,8 @@
 set -euo pipefail
 
 DIRS="app components"
-# Exclude known non-colour files: HTML templates, not-found page, modal boilerplate
-EXCLUDES="app/\+html|app/\+not-found|app/modal\.tsx"
+# Exclude known non-colour files: HTML templates, not-found page
+EXCLUDES="app/\+html|app/\+not-found"
 
 matches=$(grep -rn --include="*.tsx" --include="*.ts" \
   '#[0-9a-fA-F]\{3,6\}' \

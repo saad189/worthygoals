@@ -15,7 +15,7 @@ import { authEmitter } from "@/core";
 const BASE_URL = config.apiUrl;
 
 // With no baseURL axios issues relative requests, which fail as generic network
-// errors — the app then reports "check Internet Connection" on working Wi-Fi.
+// errors — the app then reports "Check your connection" on working Wi-Fi.
 // EAS does not read .env*.local, so an EAS build with no `env` block in
 // eas.json lands here, and the misconfiguration is indistinguishable from a
 // real outage. Say which one it is.
@@ -108,10 +108,17 @@ const doRefreshAccessToken = async (): Promise<string | null> => {
     await Promise.all([
       Storage.setItem(ACCESS_TOKEN, newAccessToken),
       Storage.setItem(ID_TOKEN, idToken),
-      newRefreshToken
-        ? Storage.setItem(REFRESH_TOKEN, newRefreshToken)
-        : Promise.resolve(),
     ]);
+    // Signed out while they were being written: the next launch would open on
+    // them. The refresh token goes last, because writing it (the server sends
+    // the same one back) would hide that sign-out had just removed it.
+    if (!(await isCurrent())) {
+      await clearTokens();
+      return null;
+    }
+    if (newRefreshToken && newRefreshToken !== refreshToken) {
+      await Storage.setItem(REFRESH_TOKEN, newRefreshToken);
+    }
 
     return newAccessToken;
   } catch (error) {
@@ -148,6 +155,19 @@ apiClient.interceptors.request.use(
       }
 
       config.headers.Authorization = `Bearer ${accessToken}`;
+    } else if (!config.url?.startsWith("/auth/")) {
+      // Signed out: the server could only answer 401, so that is the answer.
+      // Sign-out empties the query cache while the last screen is still
+      // mounted, and its next render asked for the profile, goals and mentors.
+      return Promise.reject(
+        new AxiosError("Signed out", AxiosError.ERR_BAD_REQUEST, config, null, {
+          status: HttpStatusCode.Unauthorized,
+          statusText: "",
+          headers: {},
+          config,
+          data: undefined,
+        })
+      );
     }
     return config;
   },
@@ -180,7 +200,7 @@ apiClient.interceptors.response.use(
       if (__DEV__) console.log("Error response data:", error.response.data);
     } else if (error.request) {
       if (__DEV__) console.log("Error request:", error.request);
-      error.message = "Could not connect to Server, check Internet Connection!";
+      error.message = "Couldn't reach the server. Check your connection.";
     } else {
       if (__DEV__) console.log("Error message:", error.message);
       error.message = "Something went wrong";

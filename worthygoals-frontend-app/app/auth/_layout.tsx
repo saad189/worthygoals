@@ -47,7 +47,7 @@ export default function AuthLayout() {
         name={ROUTE_NAMES.AUTH.RESET_PASSWORD}
         options={{
           headerShown: true,
-          title: "Reset Password",
+          title: "Reset password",
           animationTypeForReplace: "push",
           animation: slide('slide_from_bottom'),
         }}
@@ -56,7 +56,7 @@ export default function AuthLayout() {
       <Stack.Screen
         name={ROUTE_NAMES.AUTH.VERIFY_EMAIL_SCREEN}
         options={{
-          title: "Verify Email",
+          title: "Confirm your email",
           headerShown: true,
           animationTypeForReplace: "push",
           animation: slide('slide_from_right'),
@@ -66,7 +66,7 @@ export default function AuthLayout() {
       <Stack.Screen
         name={ROUTE_NAMES.AUTH.NEW_PASSWORD_SCREEN}
         options={{
-          title: "Create New Password",
+          title: "New password",
           headerShown: true,
           animationTypeForReplace: "push",
           animation: slide('slide_from_right'),

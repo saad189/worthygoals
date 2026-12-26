@@ -175,7 +175,8 @@ export default function FeedScreen() {
     );
 
   return (
-    <Screen>
+    // The tab bar already covers the bottom safe area.
+    <Screen edges={['top']}>
       <FlatList
         testID="status-feed"
         data={posts}

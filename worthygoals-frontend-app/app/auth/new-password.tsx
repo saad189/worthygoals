@@ -4,7 +4,7 @@
  * the back affordance.
  */
 import React, { useReducer } from 'react';
-import { Keyboard, KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
+import { Keyboard, View } from 'react-native';
 import { ParamListBase, RouteProp, useRoute } from '@react-navigation/native';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { useNavigation } from 'expo-router';
@@ -71,7 +71,7 @@ export default function NewPasswordScreen() {
     const [formState, dispatch] = useReducer(formReducer, initialState);
 
     const onSubmitPressed = async () => {
-        const codeError = !formState.code.value ? 'Code cannot be empty!' : '';
+        const codeError = !formState.code.value ? 'Enter the code from the email.' : '';
         const passwordError = passwordValidator(formState.newPassword.value);
         const repeatedPasswordError = repeatPasswordValidator(
             formState.newPassword.value,
@@ -98,7 +98,7 @@ export default function NewPasswordScreen() {
             });
 
             if (isPasswordResetSuccessful) {
-                showSuccessMessage('Password updated successfully!');
+                showSuccessMessage('Password updated. Sign in with the new one.');
                 navigation.navigate(ROUTE_NAMES.AUTH.LOGIN, { email });
             }
         } catch (error: any) {
@@ -109,47 +109,38 @@ export default function NewPasswordScreen() {
     };
 
     return (
-        <Screen scroll edges={['bottom']}>
-            <KeyboardAvoidingView
-                behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-                style={styles.flex}
-            >
-                <View style={{ flex: 1, justifyContent: 'center' }}>
-                    <Header eyebrow="RESET" title="Pick a new one." />
+        <Screen scroll avoidKeyboard edges={['bottom']}>
+            <View style={{ flex: 1, justifyContent: 'center' }}>
+                <Header eyebrow="RESET" title="Pick a new one." />
 
-                    <Field
-                        label="Code"
-                        returnKeyType="next"
-                        value={formState.code.value}
-                        onChangeText={(text: string) => dispatch({ type: 'UPDATE_CODE', payload: text })}
-                        errorText={formState.code.error}
-                        keyboardType="number-pad"
-                        description={`If the provided email: ${email} is valid, you will have received the code`}
-                    />
-                    <Field
-                        label="New password"
-                        secure
-                        value={formState.newPassword.value}
-                        onChangeText={(text: string) => dispatch({ type: 'UPDATE_NEW_PASSWORD', payload: text })}
-                        errorText={formState.newPassword.error}
-                        onSubmitEditing={onSubmitPressed}
-                    />
-                    <Field
-                        label="Repeat new password"
-                        secure
-                        value={formState.repeatedPassword.value}
-                        onChangeText={(text: string) => dispatch({ type: 'UPDATE_REPEATED_PASSWORD', payload: text })}
-                        errorText={formState.repeatedPassword.error}
-                        onSubmitEditing={onSubmitPressed}
-                    />
+                <Field
+                    label="Code"
+                    returnKeyType="next"
+                    value={formState.code.value}
+                    onChangeText={(text: string) => dispatch({ type: 'UPDATE_CODE', payload: text })}
+                    errorText={formState.code.error}
+                    keyboardType="number-pad"
+                    description={`If ${email} has an account, the code is in its inbox.`}
+                />
+                <Field
+                    label="New password"
+                    secure
+                    value={formState.newPassword.value}
+                    onChangeText={(text: string) => dispatch({ type: 'UPDATE_NEW_PASSWORD', payload: text })}
+                    errorText={formState.newPassword.error}
+                    onSubmitEditing={onSubmitPressed}
+                />
+                <Field
+                    label="Repeat new password"
+                    secure
+                    value={formState.repeatedPassword.value}
+                    onChangeText={(text: string) => dispatch({ type: 'UPDATE_REPEATED_PASSWORD', payload: text })}
+                    errorText={formState.repeatedPassword.error}
+                    onSubmitEditing={onSubmitPressed}
+                />
 
-                    <Button label="Update password" onPress={onSubmitPressed} loading={isLoading} />
-                </View>
-            </KeyboardAvoidingView>
+                <Button label="Update password" onPress={onSubmitPressed} loading={isLoading} />
+            </View>
         </Screen>
     );
 }
-
-const styles = StyleSheet.create({
-    flex: { flex: 1 },
-});

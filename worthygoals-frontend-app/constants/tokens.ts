@@ -70,7 +70,6 @@ export const Palette = {
   transparent: 'transparent',
 
   // ── UI surface tones (used in dark-background screens) ──────
-  cardSurface:     '#1F2937',  // goal / activity card on dark bg
   badgeSurface:    '#4E3139',  // streak / count badge on dark bg
 
   // ── Goal category accent colours ───────────────────────────
@@ -84,7 +83,6 @@ export const Palette = {
   gradientTerminal:      '#1F1F21',  // dark terminal stop in gradients
 
   // ── Overlay / glass ─────────────────────────────────────────
-  surfaceGlass:  'rgba(168,168,168,0.20)',  // glass panel on dark bg
   overlayBlack:  'rgba(0,0,0,0.5)',         // fullscreen media overlay
 
   // ── Warm gold / chat gradients ────────────────────────────
