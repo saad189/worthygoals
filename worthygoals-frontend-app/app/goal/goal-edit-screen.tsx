@@ -23,11 +23,13 @@ import { tasksService } from '@/services/tasks.service';
 type Params = { kind?: string; id?: string; goalId?: string };
 
 const refreshEverywhere = () => {
-  // Not awaited: the review can be mounted under this screen, and its refetch
-  // waits on an AI reply per goal, which would hold up Save.
-  void queryClient.invalidateQueries({ queryKey: ['weekly-review'] });
+  // Not awaited: neither is the screen Save goes back to, and the review's
+  // refetch waits on an AI reply per goal, which would hold up Save.
+  for (const key of ['weekly-review', 'board']) {
+    void queryClient.invalidateQueries({ queryKey: [key] });
+  }
   return Promise.all(
-    ['goals', 'tasks', 'dashboard', 'board'].map((key) =>
+    ['goals', 'tasks', 'dashboard'].map((key) =>
       queryClient.invalidateQueries({ queryKey: [key] }),
     ),
   );
@@ -104,7 +106,7 @@ export default function GoalEditScreen() {
       isGoal
         ? 'Its tasks, streak and reflections go with it. This can’t be undone.'
         : repeats
-          ? 'Only this one goes. The habit carries on until you pause or delete the goal.'
+          ? 'Only this one goes, and it can’t be undone. The habit carries on until you pause or delete the goal.'
           : 'This can’t be undone.',
       [
         { text: 'Keep it', style: 'cancel' },

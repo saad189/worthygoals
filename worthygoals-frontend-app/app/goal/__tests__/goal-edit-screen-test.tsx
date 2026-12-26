@@ -109,9 +109,9 @@ describe('GoalEditScreen', () => {
     expect(refreshed()).toEqual(EVERY_VIEW);
   });
 
-  it('does not hold up Save on the weekly review, which waits on AI', async () => {
+  it.each(['weekly-review', 'board'])('does not hold up Save on a slow %s', async (slow) => {
     (queryClient.invalidateQueries as jest.Mock).mockImplementation(({ queryKey }) =>
-      queryKey[0] === 'weekly-review' ? new Promise(() => undefined) : Promise.resolve(),
+      queryKey[0] === slow ? new Promise(() => undefined) : Promise.resolve(),
     );
     mockParams = { kind: 'goal', id: 'g1' };
     render(<GoalEditScreen />);
@@ -123,7 +123,7 @@ describe('GoalEditScreen', () => {
     mockParams = { kind: 'task', id: 't2', goalId: 'g1' };
     render(<GoalEditScreen />);
     expect(await deleteAndConfirm()).toBe(
-      'Only this one goes. The habit carries on until you pause or delete the goal.',
+      'Only this one goes, and it can’t be undone. The habit carries on until you pause or delete the goal.',
     );
   });
 });
