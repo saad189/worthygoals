@@ -1,5 +1,8 @@
 import { NotFoundException } from '@nestjs/common';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { ConversationsService } from '../conversations.service';
+import { CreateConversationDto } from '../dto/create-conversation.dto';
 
 describe('ConversationsService.create', () => {
   const mentorRepo = { exist: jest.fn() };
@@ -26,6 +29,15 @@ describe('ConversationsService.create', () => {
       service.create({ sub: 's', dto: { mentorId: 99 } as any }),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(conversationRepo.save).not.toHaveBeenCalled();
+  });
+
+  // Outside the column's range the lookup itself raises: a 500.
+  it('refuses a mentorId the column cannot hold', async () => {
+    const errors = (mentorId: number) =>
+      validate(plainToInstance(CreateConversationDto, { mentorId }));
+    expect(await errors(2 ** 31)).toHaveLength(1);
+    expect(await errors(0)).toHaveLength(1);
+    expect(await errors(1)).toHaveLength(0);
   });
 
   it('creates a conversation with a listed mentor', async () => {
