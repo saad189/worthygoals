@@ -45,7 +45,8 @@ type Rhythm = Pick<Task, 'repeatFrequency' | 'repeatDays'>;
 export function rhythmOf(frequency: unknown, days?: unknown): Rhythm {
   const repeatFrequency =
     Object.values(TaskRepeatFrequency).find(
-      (f) => String(f) === String(frequency).toLowerCase(),
+      (f) =>
+        typeof frequency === 'string' && String(f) === frequency.toLowerCase(),
     ) ?? TaskRepeatFrequency.NONE;
   const chosen =
     repeatFrequency === TaskRepeatFrequency.WEEKLY && Array.isArray(days)

@@ -708,6 +708,7 @@ describe('toProposal', () => {
     [{ frequency: 'monthly' }, { frequency: 'monthly' }],
     [{ frequency: 'none' }, undefined],
     [{ frequency: 'sometimes' }, undefined],
+    [{ frequency: { toString: 0 } }, undefined], // String() throws on this
     [{}, undefined],
   ])('reads the repeat rule %j as %j', (repeatRule, expected) => {
     expect(toProposal({ title: 'Swim', repeatRule }, 'x').repeatRule).toEqual(
