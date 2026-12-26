@@ -10,7 +10,7 @@ import DidYouDoIt from '../DidYouDoIt';
 
 jest.mock('@gorhom/bottom-sheet', () => {
   const Open = ({ children }: { children: unknown }) => children;
-  return { __esModule: true, default: Open, BottomSheetView: Open, BottomSheetBackdrop: () => null };
+  return { __esModule: true, default: Open, BottomSheetScrollView: Open, BottomSheetBackdrop: () => null };
 });
 
 jest.mock('react-native-safe-area-context', () => require('react-native-safe-area-context/jest/mock').default);

@@ -14,6 +14,7 @@ import GoalListScreen from '../goal-list-screen';
 
 const mockOpenComplete = jest.fn();
 const mockOpenExplain = jest.fn();
+const mockCloseExplain = jest.fn();
 const mockExplanationProps: Record<string, any> = {};
 const mockCompletionProps: Record<string, any> = {};
 const mockExplain = jest.fn();
@@ -36,7 +37,7 @@ jest.mock('@/components/ExplanationSheet', () => {
     __esModule: true,
     default: R.forwardRef((p: object, ref: any) => {
       Object.assign(mockExplanationProps, p);
-      R.useImperativeHandle(ref, () => ({ open: mockOpenExplain, close: jest.fn() }));
+      R.useImperativeHandle(ref, () => ({ open: mockOpenExplain, close: mockCloseExplain }));
       return null;
     }),
   };
@@ -51,10 +52,16 @@ jest.mock('@/components/DidYouDoIt', () => ({
     return null;
   },
 }));
+let mockFocused = true;
 jest.mock('expo-router', () => ({
   router: { setParams: jest.fn() },
   useLocalSearchParams: () => ({}),
-  useNavigation: () => ({ navigate: jest.fn(), goBack: jest.fn(), setOptions: jest.fn() }),
+  useNavigation: () => ({
+    navigate: jest.fn(),
+    goBack: jest.fn(),
+    setOptions: jest.fn(),
+    isFocused: () => mockFocused,
+  }),
 }));
 
 const mockGoal = { id: 'g1', title: 'Run', status: 'active', mentorId: null };
@@ -84,7 +91,8 @@ const mockHook = () => ({
   clearReaction: jest.fn(),
 });
 let mockCrisis = {};
-jest.mock('@/hooks/useCompleteTask', () => ({ useCompleteTask: () => mockHook() }));
+let mockCompletionCrisis = {};
+jest.mock('@/hooks/useCompleteTask', () => ({ useCompleteTask: () => ({ ...mockHook(), ...mockCompletionCrisis }) }));
 jest.mock('@/hooks/useExplainTask', () => ({ useExplainTask: () => ({ ...mockHook(), ...mockCrisis }) }));
 
 describe('Did you do it? — answer race', () => {
@@ -153,14 +161,49 @@ describe("an answer for yesterday's task", () => {
   });
 });
 
-// Pause closes the sheet; the server may read the words after the user has gone
-// back to the list, where there is no sheet to show the resources in.
-it('shows the crisis resources when the goal was left before the answer came', () => {
-  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-  const { rerender } = render(<GoalListScreen />);
-  mockCrisis = { safetyFlag: true, mentorReaction: 'Call or text 988' };
-  rerender(<GoalListScreen />);
-  expect(alert.mock.calls).toEqual([['Resources', 'Call or text 988']]);
-  mockCrisis = {};
-  alert.mockRestore();
+// The server may read the words after the user has gone back to the list, where
+// there is no sheet to show the resources in, or to somewhere that covers it.
+describe.each(['Yes', 'Not today'])('crisis words in the "%s" sheet', (which) => {
+  let alert: jest.SpyInstance;
+  beforeEach(() => {
+    mockTasks = [mockTask];
+    mockCloseExplain.mockClear();
+    alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    mockCrisis = mockCompletionCrisis = {};
+    mockFocused = true;
+    alert.mockRestore();
+  });
+  const openGoal = () => fireEvent.press(screen.getByLabelText(`Open goal ${mockGoal.title}`));
+  const answerWhen = (away: () => void) => {
+    const { rerender } = render(<GoalListScreen />);
+    away();
+    const crisis = { safetyFlag: true, mentorReaction: 'Call or text 988' };
+    if (which === 'Yes') mockCompletionCrisis = crisis;
+    else mockCrisis = crisis;
+    rerender(<GoalListScreen />);
+  };
+
+  it.each<[string, () => void]>([
+    ['the goal was left', () => undefined],
+    ['the tab was changed', () => {
+      openGoal();
+      mockFocused = false;
+    }],
+    ['the next task is being asked about', () => {
+      openGoal();
+      fireEvent.press(screen.getByLabelText(`Answer for ${mockTask.title}`));
+    }],
+  ])('are answered with the resources when %s', (_when, away) => {
+    answerWhen(away);
+    expect(alert.mock.calls).toEqual([['Resources', 'Call or text 988']]);
+  });
+
+  it('leave it to the sheet on the goal itself', () => {
+    answerWhen(openGoal);
+    expect(alert).not.toHaveBeenCalled();
+    // The other sheet would lie over this one.
+    expect(mockCloseExplain).toHaveBeenCalledTimes(which === 'Yes' ? 1 : 0);
+  });
 });

@@ -257,14 +257,24 @@ export default function GoalListScreen() {
     }
   });
 
-  // Pause and Let it go close the sheet before the server has read the note. If
-  // it reads as a crisis the sheet comes back up, but not once the user has left
-  // the goal or the tab: then say it over whatever they are looking at.
+  // The sheet can be closed, and the goal or the tab left, before the server has
+  // read the words. If they read as a crisis the sheet comes back up by itself;
+  // where that can't be seen, say it over whatever they are looking at.
+  const showResources = (
+    text: string | null,
+    sheet: React.RefObject<CompletionSheetHandle | null>,
+    other: React.RefObject<CompletionSheetHandle | null>,
+  ) => {
+    other.current?.close();
+    const covered = askTask || answerTimer.current || !navigation.isFocused();
+    if (!sheet.current || covered) Alert.alert('Resources', text ?? undefined);
+  };
   useEffect(() => {
-    if (explanationSafety && (!explanationRef.current || !navigation.isFocused())) {
-      Alert.alert('Resources', explanationReaction ?? undefined);
-    }
+    if (explanationSafety) showResources(explanationReaction, explanationRef, completionRef);
   }, [explanationSafety]);
+  useEffect(() => {
+    if (completionSafety) showResources(completionReaction, completionRef, explanationRef);
+  }, [completionSafety]);
 
   // Reset state on OPEN, never on gorhom's onClose — that callback fires
   // spuriously (incl. several times on mount), so tying cleanup to it wiped the

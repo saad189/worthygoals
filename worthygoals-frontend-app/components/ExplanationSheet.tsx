@@ -1,20 +1,9 @@
-import React, { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Keyboard,
-  StyleSheet,
-  TouchableOpacity,
-  View,
-} from 'react-native';
-import BottomSheet, {
-  BottomSheetBackdrop,
-  BottomSheetScrollView,
-  BottomSheetScrollViewMethods,
-  BottomSheetTextInput,
-  BottomSheetBackdropProps,
-} from '@gorhom/bottom-sheet';
+import React, { forwardRef, useRef, useState } from 'react';
+import { StyleSheet, TouchableOpacity, View } from 'react-native';
+import { BottomSheetTextInput } from '@gorhom/bottom-sheet';
 import { MotiView } from 'moti';
-import { initialWindowMetrics } from 'react-native-safe-area-context';
 import { parseISO, startOfWeek } from 'date-fns';
+import AnswerSheet, { AnswerSheetHandle } from '@/components/AnswerSheet';
 import { Button, MentorAvatar, Text } from '@/components/ui';
 import { MAX_SCALE } from '@/components/ui/Text';
 import { useAppTheme } from '@/hooks/useAppTheme';
@@ -86,10 +75,7 @@ interface Props {
   onClose: () => void;
 }
 
-export interface ExplanationSheetHandle {
-  open: () => void;
-  close: () => void;
-}
+export type ExplanationSheetHandle = AnswerSheetHandle;
 
 type Phase = 'pick' | 'serious';
 
@@ -105,7 +91,7 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
       mentorReaction,
       safetyFlag,
       missCountThisWeek = 0,
-      bottomInset = 0,
+      bottomInset,
       onSubmit,
       onGoalAction,
       onClose,
@@ -113,13 +99,10 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
     ref,
   ) => {
     const { colors, space, radius, voice, fonts, fontSizes } = useAppTheme(personalityId ?? undefined);
-    const sheetRef = useRef<BottomSheet>(null);
-    const scrollRef = useRef<BottomSheetScrollViewMethods>(null);
+    const sheetRef = useRef<AnswerSheetHandle>(null);
     const [reason, setReason] = useState<ExplanationReason | null>(null);
     const [note, setNote] = useState('');
     const [phase, setPhase] = useState<Phase>('pick');
-
-    const snapPoints = useMemo(() => ['72%'], []);
 
     const persona = personaBySlug(personalityId ?? undefined);
     const mentorName = persona?.name ?? 'Your mentor';
@@ -134,34 +117,13 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
         setReason(null);
         setNote('');
         setPhase('pick');
-        scrollRef.current?.scrollTo({ y: 0, animated: false });
-        sheetRef.current?.expand();
+        sheetRef.current?.open();
       },
       close: () => sheetRef.current?.close(),
     }));
 
-    // Pause and Let it go close the sheet before the answer is back, and it
-    // can be swiped away meanwhile. When the user's words read as a crisis the
-    // resources still have to be seen, so the sheet comes back up with them.
-    useEffect(() => {
-      if (safetyFlag) sheetRef.current?.expand();
-    }, [safetyFlag]);
-
-    // The note is under the reasons, below the fold on a small phone and under
-    // the keyboard once it's up: keep it and the button in view. Only there: the
-    // reaction and the resources are read from their top.
-    const revealNote = () => {
-      if (reason && phase === 'pick' && !showingReaction && !showingCrisis) {
-        scrollRef.current?.scrollToEnd();
-      }
-    };
-
-    const renderBackdrop = useCallback(
-      (props: BottomSheetBackdropProps) => (
-        <BottomSheetBackdrop {...props} disappearsOnIndex={-1} appearsOnIndex={0} />
-      ),
-      [],
-    );
+    const view =
+      showingReaction || showingCrisis ? 'result' : showingSerious ? 'serious' : 'pick';
 
     const handleReasonSelect = (value: ExplanationReason) => {
       triggerSelectionHaptic();
@@ -219,7 +181,6 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
     ].filter(([, words]) => !!words?.trim());
 
     const s = StyleSheet.create({
-      content: { flex: 1, backgroundColor: colors.surface },
       pick: { padding: space['5'], paddingBottom: space['6'] },
       taskEyebrow: { marginTop: space['1'], marginBottom: space['5'] },
       ownWords: { marginBottom: space['5'], gap: space['1'] },
@@ -332,128 +293,100 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
     );
 
     return (
-      <BottomSheet
+      <AnswerSheet
         ref={sheetRef}
-        index={-1}
-        snapPoints={snapPoints}
-        // v5 defaults enableDynamicSizing to true, which adds a content-height
-        // detent and measures the content. This sheet sizes from its snap point
-        // and its content is flex: 1 — keep the v4 behaviour.
-        enableDynamicSizing={false}
-        enablePanDownToClose
-        // The keyboard can push the sheet to full height: stop below the clock.
-        topInset={initialWindowMetrics?.insets.top ?? 0}
-        // gorhom defaults the sheet to one accessible element ("Bottom Sheet"),
-        // which hid every option from VoiceOver (and from the E2E flows).
-        accessible={false}
-        backdropComponent={renderBackdrop}
+        height="72%"
+        view={view}
+        // The note is under the reasons. Only there: the reaction and the
+        // resources are read from their top.
+        keepEnd={!!reason && view === 'pick'}
+        safetyFlag={safetyFlag}
+        bottomInset={bottomInset}
         onClose={onClose}
-        // However it closes, the keyboard goes with it.
-        onAnimate={(_from, to) => {
-          if (to === -1) Keyboard.dismiss();
-        }}
-        keyboardBlurBehavior="restore"
-        handleIndicatorStyle={{ backgroundColor: colors.border }}
-        backgroundStyle={{ backgroundColor: colors.surface }}
       >
-        {/* The sheet's container is the whole window, so on a tab screen its
-            bottom strip sits under the tab bar: pad the content clear of it.
-            gorhom's scroll view, because its plain BottomSheetView takes the
-            content's full height and a ScrollView inside that never scrolls.
-            Keyed, so each view starts at its top. */}
-        <BottomSheetScrollView
-          key={showingReaction || showingCrisis ? 'result' : showingSerious ? 'serious' : 'pick'}
-          ref={scrollRef}
-          style={s.content}
-          contentContainerStyle={{ paddingBottom: bottomInset }}
-          keyboardShouldPersistTaps="handled"
-          onContentSizeChange={revealNote}
-          onLayout={revealNote}
-        >
-          {showingReaction || showingCrisis ? (
-            renderReactionView()
-          ) : showingSerious ? (
-            renderSeriousView()
-          ) : (
-            <View style={s.pick}>
-              <Text variant="display">Which one is it?</Text>
-              <Text variant="eyebrow" style={s.taskEyebrow} numberOfLines={1}>
-                {(taskTitle ?? 'Task').toUpperCase()} ·{' '}
-                {pastDay ? `NOT ON ${pastDay.toUpperCase()}` : 'NOT TODAY'}
+        {view === 'result' ? (
+          renderReactionView()
+        ) : view === 'serious' ? (
+          renderSeriousView()
+        ) : (
+          <View style={s.pick}>
+            <Text variant="display">Which one is it?</Text>
+            <Text variant="eyebrow" style={s.taskEyebrow} numberOfLines={1}>
+              {(taskTitle ?? 'Task').toUpperCase()} ·{' '}
+              {pastDay ? `NOT ON ${pastDay.toUpperCase()}` : 'NOT TODAY'}
+            </Text>
+
+            {ownWords.length > 0 ? (
+              <View style={s.ownWords}>
+                {ownWords.map(([label, words]) => (
+                  <Text key={label} variant="muted" numberOfLines={2}>
+                    {label}: {words?.trim()}
+                  </Text>
+                ))}
+              </View>
+            ) : null}
+
+            {REASONS.map(({ value, label, note: line, lateNote, accent }) => {
+              const selected = reason === value;
+              const ring = accent ? colors.primary : colors.text;
+              return (
+                <TouchableOpacity
+                  key={value}
+                  style={[
+                    s.option,
+                    {
+                      borderColor: selected ? ring : colors.border,
+                      backgroundColor: selected ? colors.canvas : colors.surface,
+                    },
+                  ]}
+                  onPress={() => handleReasonSelect(value)}
+                  accessibilityLabel={label}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                >
+                  <Text variant="title" color={accent ? 'primary' : 'text'}>
+                    {label}
+                  </Text>
+                  <Text variant="muted" style={{ marginTop: 2 }}>
+                    {pastDay ? (lateNote ?? line) : line}
+                  </Text>
+                </TouchableOpacity>
+              );
+            })}
+
+            {reason ? (
+              <View>
+                <Text variant="eyebrow">Tell me why · optional</Text>
+                {/* gorhom's own input: the sheet rises above the keyboard only
+                    for this one. Same growth limit as ui/TextInput. */}
+                <BottomSheetTextInput
+                  style={s.note}
+                  accessibilityLabel="Tell me why, optional"
+                  maxFontSizeMultiplier={MAX_SCALE.body}
+                  value={note}
+                  onChangeText={setNote}
+                  editable={!submitting}
+                  multiline
+                  maxLength={NOTE_MAX}
+                />
+              </View>
+            ) : null}
+
+            <Button
+              label="That's the truth"
+              onPress={handleSubmit}
+              loading={submitting}
+              disabled={!reason || submitting}
+              style={{ marginTop: space['2'] }}
+            />
+            {reason ? null : (
+              <Text variant="muted" style={s.hint}>
+                no shortcuts here · pick one
               </Text>
-
-              {ownWords.length > 0 ? (
-                <View style={s.ownWords}>
-                  {ownWords.map(([label, words]) => (
-                    <Text key={label} variant="muted" numberOfLines={2}>
-                      {label}: {words?.trim()}
-                    </Text>
-                  ))}
-                </View>
-              ) : null}
-
-              {REASONS.map(({ value, label, note: line, lateNote, accent }) => {
-                const selected = reason === value;
-                const ring = accent ? colors.primary : colors.text;
-                return (
-                  <TouchableOpacity
-                    key={value}
-                    style={[
-                      s.option,
-                      {
-                        borderColor: selected ? ring : colors.border,
-                        backgroundColor: selected ? colors.canvas : colors.surface,
-                      },
-                    ]}
-                    onPress={() => handleReasonSelect(value)}
-                    accessibilityLabel={label}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                  >
-                    <Text variant="title" color={accent ? 'primary' : 'text'}>
-                      {label}
-                    </Text>
-                    <Text variant="muted" style={{ marginTop: 2 }}>
-                      {pastDay ? (lateNote ?? line) : line}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-
-              {reason ? (
-                <View>
-                  <Text variant="eyebrow">Tell me why · optional</Text>
-                  {/* gorhom's own input: the sheet rises above the keyboard only
-                      for this one. Same growth limit as ui/TextInput. */}
-                  <BottomSheetTextInput
-                    style={s.note}
-                    accessibilityLabel="Tell me why, optional"
-                    maxFontSizeMultiplier={MAX_SCALE.body}
-                    value={note}
-                    onChangeText={setNote}
-                    editable={!submitting}
-                    multiline
-                    maxLength={NOTE_MAX}
-                  />
-                </View>
-              ) : null}
-
-              <Button
-                label="That's the truth"
-                onPress={handleSubmit}
-                loading={submitting}
-                disabled={!reason || submitting}
-                style={{ marginTop: space['2'] }}
-              />
-              {reason ? null : (
-                <Text variant="muted" style={s.hint}>
-                  no shortcuts here · pick one
-                </Text>
-              )}
-            </View>
-          )}
-        </BottomSheetScrollView>
-      </BottomSheet>
+            )}
+          </View>
+        )}
+      </AnswerSheet>
     );
   },
 );
