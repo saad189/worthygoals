@@ -115,7 +115,7 @@ function GoalReviewRow({ row }: { row: GoalWeekRow }) {
         <Text
           variant="label"
           style={[styles.rowTitle, row.safetyFlag ? { marginLeft: 0 } : null]}
-          numberOfLines={1}
+          numberOfLines={2}
         >
           {row.title}
         </Text>
@@ -248,5 +248,5 @@ const styles = StyleSheet.create({
   header: { marginTop: 8, marginBottom: 20 },
   row: { marginBottom: 10 },
   rowTop: { flexDirection: "row", alignItems: "center" },
-  rowTitle: { flex: 1, marginLeft: 10 },
+  rowTitle: { flex: 1, marginHorizontal: 10 },
 });

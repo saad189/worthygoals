@@ -30,6 +30,10 @@ jest.mock('@/core/queryClient', () => ({
   queryClient: { invalidateQueries: jest.fn().mockResolvedValue(undefined) },
 }));
 jest.mock('@react-native-community/datetimepicker', () => () => null);
+const mockToast = jest.fn();
+jest.mock('@/hooks/useToastNotification', () => ({
+  useToast: () => ({ showErrorMessage: mockToast }),
+}));
 
 const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
 const answer = (text: string) =>
@@ -142,6 +146,19 @@ it('does not close another page when a slow save ends after the swipe back', asy
   await act(async () => saved());
   expect(app.getPathname()).toBe('/goal/goal-edit-screen');
   expect(alert).not.toHaveBeenCalled();
+});
+
+it('says so on the page they are on now when a slow save fails', async () => {
+  let fail = () => {};
+  jest.mocked(goalsApiService.update).mockReturnValueOnce(
+    new Promise<never>((_, reject) => (fail = () => reject({ response: { status: 500 } }))),
+  );
+  await onEdit();
+  type('Detail', 'by June');
+  await act(async () => void fireEvent.press(screen.getByRole('button', { name: 'Save' })));
+  await act(async () => router.back());
+  await act(async () => fail());
+  expect(mockToast).toHaveBeenCalledWith("Run a 5k: Couldn't save. Try again.");
 });
 
 it('leaves by itself after Delete', async () => {

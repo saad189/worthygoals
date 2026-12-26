@@ -76,6 +76,11 @@ const monthEnds = (today: string): string =>
     addMonthsClamped(`${today.slice(0, 8)}31`, i),
   ).join(', ');
 
+// ponytail: the common names only. A currency not listed here loses its sign in
+// the draft and keeps its number; add its name when someone misses it.
+const CURRENCY =
+  /\p{Sc}|\b(dollars?|bucks?|euros?|pounds?|quid|rupees?|rs|yen|usd|eur|gbp|inr|pkr)\b/iu;
+
 const buildProposalPrompt = (today: string) =>
   `You are a goal-structuring assistant. Today is ${WEEKDAYS[isoWeekday(today) - 1]}, ${today}. The user gives you a free-form ambition. Return a JSON object with exactly these fields — omit a field only if you genuinely cannot infer it:
 - title: string (concise, action-oriented, ≤60 chars)
@@ -83,7 +88,7 @@ const buildProposalPrompt = (today: string) =>
 - costText: string (what the user will have to give up or endure)
 - benefitText: string (the concrete reward when achieved)
 - failureText: string (what is lost if they quit)
-- deadline: ISO 8601 date string (YYYY-MM-DD), always in the future relative to today's date, if a timeframe is implied. A month or a day of the year means the next one still to come, next year's if this year's has passed. The coming months end on ${monthEnds(today)}. When they started, or how long they have been trying, is not a deadline: omit it
+- deadline: ISO 8601 date string (YYYY-MM-DD), always in the future relative to today's date, if a timeframe is implied. A month or a day of the year means the next one still to come, next year's if this year's has passed. A month with no day means its last day, never its 1st: "by October" is the end of October. The coming months end on ${monthEnds(today)}. When they started, or how long they have been trying, is not a deadline: omit it
 - repeatRule: how often they will do it, if regularity is implied: {"frequency":"daily"}, {"frequency":"weekly","days":[...]} or, only if they say it is monthly, {"frequency":"monthly"}. days are ISO weekdays: ${WEEKDAYS.map((d, i) => `${i + 1} = ${d}`).join(', ')}. If the user names the days, use exactly those. If the user gives only a number of times a week, or no number and you pick one, use exactly these days: ${TIMES_A_WEEK.map((t, i) => `${t} a week ${spreadDays(today, i + 1)}`).join('; ')}
 - category: one of ${Object.values(GoalCategory).join(' | ')} (knowledge: reading, studying, learning a skill; spiritual: faith, prayer, meditation, gratitude; power: body, health, and anything that is neither of those, such as habits, money, work or people)
 
@@ -200,9 +205,14 @@ export class GoalsService {
       ],
     });
 
+    // Told never to add a currency, the model still does about once in ten.
+    const text = CURRENCY.test(dto.raw)
+      ? response.text
+      : response.text.replace(/\p{Sc}\s?(?=\d)/gu, '');
+
     let raw: unknown;
     try {
-      raw = JSON.parse(extractJsonObject(response.text));
+      raw = JSON.parse(extractJsonObject(text));
     } catch {
       this.logger.warn(
         'Goal proposal JSON parse failed, returning minimal proposal',

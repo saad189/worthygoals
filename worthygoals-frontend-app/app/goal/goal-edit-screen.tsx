@@ -24,6 +24,7 @@ import { useAppTheme } from '@/hooks/useAppTheme';
 import { useGoals } from '@/hooks/useGoals';
 import { useMentors } from '@/hooks/useMentors';
 import { useTasks } from '@/hooks/useTasks';
+import { useToast } from '@/hooks/useToastNotification';
 import { goalsApiService } from '@/services/goals.service';
 import { tasksService } from '@/services/tasks.service';
 import {
@@ -58,6 +59,7 @@ const reason = (e: any, fallback: string): string => (!e?.response && e?.message
 export default function GoalEditScreen() {
   const { space } = useAppTheme();
   const navigation = useNavigation();
+  const { showErrorMessage } = useToast();
   const { kind, id, goalId } = useLocalSearchParams<Params>();
   const isGoal = kind === 'goal';
 
@@ -148,6 +150,9 @@ export default function GoalEditScreen() {
 
   // After a swipe back in the meantime, back would close the page they are on now.
   const done = () => (navigation.isFocused() ? router.back() : setBusy(false));
+  // And a line on this page would not be seen.
+  const failed = (message: string) =>
+    navigation.isFocused() ? setError(message) : showErrorMessage(`${title}: ${message}`);
 
   const save = async () => {
     setError('');
@@ -191,7 +196,7 @@ export default function GoalEditScreen() {
       await refreshEverywhere();
       done();
     } catch (e: any) {
-      setError(reason(e, "Couldn't save. Try again."));
+      failed(reason(e, "Couldn't save. Try again."));
       // It may be there all the same: show it to someone who goes back instead.
       if (adding) {
         for (const key of ['tasks', 'dashboard']) {
@@ -212,7 +217,7 @@ export default function GoalEditScreen() {
       await refreshEverywhere();
       done();
     } catch (e: any) {
-      setError(reason(e, "Couldn't delete. Try again."));
+      failed(reason(e, "Couldn't delete. Try again."));
       setBusy(false);
     }
   };

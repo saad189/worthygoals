@@ -211,6 +211,8 @@ export function DeadlineField({ value, onChange }: { value: string; onChange: (v
             style={{
               fontFamily: fonts.sans,
               fontSize: fontSizes.base,
+              // The font's own, as in the fields beside it.
+              lineHeight: undefined,
               color: value ? colors.text : colors.textMuted,
             }}
           >

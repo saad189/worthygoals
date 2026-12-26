@@ -261,6 +261,21 @@ describe('GoalsService', () => {
       );
     });
 
+    it('takes out a currency the user did not write, and keeps one they did', async () => {
+      gateway.chat.mockResolvedValue({
+        text: JSON.stringify({ title: 'Save $10,000', costText: '€ 5 a day' }),
+      });
+      const draft = (raw: string) => service.propose(USER_SUB, { raw });
+
+      expect(await draft('save ten thousand')).toMatchObject({
+        title: 'Save 10,000',
+        costText: '5 a day',
+      });
+      for (const raw of ['save $10000', 'save 10000 dollars']) {
+        expect((await draft(raw)).title).toBe('Save $10,000');
+      }
+    });
+
     it('strips a past or malformed deadline', async () => {
       gateway.chat
         .mockResolvedValueOnce({

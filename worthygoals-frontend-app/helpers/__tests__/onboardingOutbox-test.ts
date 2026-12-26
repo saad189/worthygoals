@@ -11,6 +11,8 @@ import { AxiosError, AxiosHeaders, HttpStatusCode } from 'axios';
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import ApiService from '@/services/api.service';
+import { onboardingService } from '@/services/onboarding.service';
+import * as stored from '../UserInStorageUtil';
 import { drainOutbox, enqueueOnboarding } from '../taskOutbox';
 
 jest.mock('@/services/tasks.service', () => ({ tasksService: {} }));
@@ -37,6 +39,18 @@ describe('onboarding outbox', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     await AsyncStorage.clear();
+  });
+
+  // Offline the app shows the stored profile: me said "No mentor yet" to someone
+  // who had just picked one.
+  it('puts the choice in the stored profile when it could not be sent', async () => {
+    jest.spyOn(stored, 'getUserInStorage').mockResolvedValue({ id: 7, tone: null } as never);
+    const keep = jest.spyOn(stored, 'setUserInStorage').mockResolvedValue(undefined);
+    mockApi.put.mockRejectedValue(offline());
+
+    await onboardingService.save({ tone: 'firm', mentorSlug: 'goggs' });
+
+    expect(keep).toHaveBeenCalledWith({ id: 7, ...CHOICE });
   });
 
   it('retries a queued onboarding sync on the next drain', async () => {

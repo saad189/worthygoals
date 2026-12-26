@@ -15,6 +15,9 @@ import GoalEditScreen from '../goal-edit-screen';
 
 let mockParams: Record<string, string> = {};
 
+jest.mock('@/hooks/useToastNotification', () => ({
+  useToast: () => ({ showErrorMessage: jest.fn() }),
+}));
 jest.mock('expo-router', () => ({
   router: { back: jest.fn() },
   useLocalSearchParams: () => mockParams,
