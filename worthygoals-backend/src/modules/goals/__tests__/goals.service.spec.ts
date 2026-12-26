@@ -334,6 +334,40 @@ describe('GoalsService', () => {
     });
   });
 
+  // "Today" is the user's, not the server's: UTC is still on Oct 17 at 02:00 in
+  // Karachi, and already on Oct 18 at 17:00 in Los Angeles.
+  describe("propose on the user's day", () => {
+    afterEach(() => jest.useRealTimers());
+
+    it.each([
+      ['Asia/Karachi', '2026-10-17T21:00:00Z', '2026-10-18', '2026-10-17'],
+      [
+        'America/Los_Angeles',
+        '2026-10-18T00:00:00Z',
+        '2026-10-17',
+        '2026-10-16',
+      ],
+    ])('%s', async (timezone, now, today, yesterday) => {
+      jest.useFakeTimers().setSystemTime(new Date(now));
+      usersService.findByAccountSub.mockResolvedValue({
+        id: USER_ID,
+        timezone,
+      });
+      const deadlineFor = async (deadline: string) => {
+        gateway.chat.mockResolvedValue({
+          text: JSON.stringify({ title: 'Run', deadline }),
+        });
+        return (await service.propose(USER_SUB, { raw: 'run' })).deadline;
+      };
+
+      expect(await deadlineFor(today)).toBe(today);
+      expect(await deadlineFor(yesterday)).toBeUndefined();
+      expect(gateway.chat.mock.calls[0][0].messages[0].content).toContain(
+        `Today's date is ${today}.`,
+      );
+    });
+  });
+
   describe('update', () => {
     it('merges and saves updated goal', async () => {
       const goal = makeGoal();

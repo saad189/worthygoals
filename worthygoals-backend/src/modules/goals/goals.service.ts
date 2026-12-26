@@ -112,7 +112,7 @@ export class GoalsService {
     const user = await this.usersService.findByAccountSub(sub);
     if (!user) throw new NotFoundException('User not found');
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDay(user.timezone);
     const response = await this.gateway.chat({
       userId: user.id,
       feature: 'goal_propose',
