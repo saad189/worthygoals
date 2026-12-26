@@ -4,10 +4,14 @@ import { tasksService } from '@/services/tasks.service';
 import type { DashboardData } from '@/services/dashboard.service';
 import { TaskItem, TaskStatus } from '@/models';
 
+export const tasksQuery = (goalId: string | null) => ({
+  queryKey: ['tasks', goalId],
+  queryFn: () => tasksService.list(goalId!),
+});
+
 export function useTasks(goalId: string | null) {
   const query = useQuery({
-    queryKey: ['tasks', goalId],
-    queryFn: () => tasksService.list(goalId!),
+    ...tasksQuery(goalId),
     enabled: !!goalId,
     // placeholderData, not initialData — initialData counts as fresh cache
     // and suppresses the first fetch for the whole staleTime window.

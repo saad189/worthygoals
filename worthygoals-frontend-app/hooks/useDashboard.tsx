@@ -1,6 +1,8 @@
-import { useQuery } from '@tanstack/react-query';
+import { QueryClient, useQuery } from '@tanstack/react-query';
 import { isToday as onToday } from 'date-fns';
 import DashboardService, { DashboardData } from '@/services/dashboard.service';
+import { TaskItem } from '@/models';
+import { tasksQuery } from './useTasks';
 
 interface UseDashboardResult {
   data: DashboardData | null;
@@ -9,12 +11,36 @@ interface UseDashboardResult {
   refresh: () => Promise<unknown>;
 }
 
+/**
+ * A tap on a task on today is answered on its goal's page, from that goal's
+ * list. Fetched as soon as the day comes in, so the tap still works with the
+ * network gone.
+ * ponytail: one request per goal with an open task, a handful in practice.
+ */
+function prefetchOpenTasks(client: QueryClient, day: DashboardData) {
+  const open = [
+    ...day.todaysTasks.filter((t) => t.status !== 'completed'),
+    ...(day.yesterdaysTasks ?? []),
+  ];
+  new Set(open.map((t) => t.goalId)).forEach((goalId) => {
+    const query = tasksQuery(goalId);
+    const saved = client.getQueryData<TaskItem[]>(query.queryKey) ?? [];
+    const isMissing = open.some((t) => t.goalId === goalId && !saved.some((s) => s.id === t.id));
+    // Fetched just before midnight it is still fresh, without today's task.
+    void client.prefetchQuery({ ...query, ...(isMissing && { staleTime: 0 }) });
+  });
+}
+
 export default function useDashboard(): UseDashboardResult {
   // isFetching is read on every render, not only where it matters below: that
   // makes the refetch of a new day (useTimezoneSync) redraw the date as it starts.
   const { data, dataUpdatedAt, isFetching, isError, refetch } = useQuery({
     queryKey: ['dashboard'],
-    queryFn: () => DashboardService.getDashboard(),
+    queryFn: async ({ client }) => {
+      const day = await DashboardService.getDashboard();
+      prefetchOpenTasks(client, day);
+      return day;
+    },
     // Saved at 23:58 it is still fresh at 00:01: with nothing fetching it, the
     // screen stayed on "Loading your day…".
     refetchOnMount: ({ state }) => onToday(state.dataUpdatedAt) || 'always',
