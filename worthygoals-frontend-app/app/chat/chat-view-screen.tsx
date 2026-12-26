@@ -4,7 +4,6 @@ import {
   Text,
   StyleSheet,
   FlatList,
-  TextInput,
   TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
@@ -26,7 +25,7 @@ import { personaByName } from "@/constants/Personalities";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppTheme } from "@/hooks/useAppTheme";
-import { MentorAvatar, Text as UIText } from "@/components/ui";
+import { MentorAvatar, Text as UIText, TextInput } from "@/components/ui";
 import TypingIndicator from "@/components/Common/TypingIndicator";
 import Skeleton from "@/components/Common/Skeleton";
 
@@ -45,21 +44,21 @@ export default function ChatViewScreen() {
   const [chatDetail, setChatDetail] = useState<ConversationDetail>(chatData);
   const [inputText, setInputText] = useState<string>("");
   const chatListRef = useRef<FlatList<ConversationMessage>>(null);
-  const shouldScrollToBottomRef = useRef(false);
+  // From sending until the list is dragged: keep the newest in view.
+  const followingRef = useRef(false);
 
   const {
     messages: apiMessages,
     sendText,
     loading: messagesLoading,
+    loaded: messagesLoaded,
     isMentorTyping,
     error: chatError,
   } = useMessages(chatDetail?.id);
   const [sendError, setSendError] = useState<string | null>(null);
-  // The input bar is absolutely positioned; the list pads by its real height
-  // so an error banner or a multi-line message never covers the last bubble.
-  const [inputBarHeight, setInputBarHeight] = useState(60);
 
-  const messages: ConversationMessage[] = (apiMessages ?? []).map((m) => ({
+  // Newest first: the list is inverted, so it opens on the newest message.
+  const messages = (apiMessages ?? []).map((m): ConversationMessage => ({
     id: m.id,
     type: "text",
     content: m.text ?? "",
@@ -67,28 +66,20 @@ export default function ChatViewScreen() {
     isRead: true,
     senderId: m.role === "user" ? "user" : "coach",
     recepientType: m.role === "user" ? "mentor" : "user",
-  }));
+  })).reverse();
 
-  const scrollToBottom = (animated = true) => {
-    chatListRef.current?.scrollToEnd({ animated });
-  };
-
-  // Keep incoming messages (mentor replies in particular) and the typing
-  // indicator in view — onContentSizeChange does the actual scroll.
-  const lastMessageId = apiMessages?.length
-    ? apiMessages[apiMessages.length - 1].id
-    : null;
-  useEffect(() => {
-    if (lastMessageId) shouldScrollToBottomRef.current = true;
-  }, [lastMessageId]);
+  const lastMessageId = messages[0]?.id ?? null;
   // On screen = read, including a reply that lands while it's open. Best
   // effort: a failure only leaves the dot until the next visit.
   useEffect(() => {
     if (chatDetail?.id) conversationsService.markRead(chatDetail.id).catch(() => {});
   }, [chatDetail?.id, lastMessageId]);
+  // The sent message, the typing dots and the reply (a crisis reply at once)
+  // can land mid-scroll. The list then takes the sender for somebody reading
+  // further up and stops, with the reply out of sight below.
   useEffect(() => {
-    if (isMentorTyping) shouldScrollToBottomRef.current = true;
-  }, [isMentorTyping]);
+    if (followingRef.current) chatListRef.current?.scrollToOffset({ offset: 0 });
+  }, [lastMessageId, isMentorTyping]);
 
   const updateChat = () => {
     setChatDetail((prev) => prev);
@@ -97,6 +88,7 @@ export default function ChatViewScreen() {
     updateChat();
   }, []);
 
+  const insets = useSafeAreaInsets();
   const dynamicStyles = useMemo(() => StyleSheet.create({
     header: {
       height: height * 0.08,
@@ -162,17 +154,14 @@ export default function ChatViewScreen() {
       marginBottom: 4,
     },
     inputContainer: {
-      position: "absolute",
-      bottom: 0,
-      left: 0,
-      right: 0,
       backgroundColor: colors.surface,
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: colors.border,
-      marginLeft: 8,
-      paddingHorizontal: 8,
+      // Not a margin: the line above would start further in than it ends.
+      paddingLeft: 16,
+      paddingRight: 8,
       paddingVertical: 6,
-      paddingBottom: Platform.OS === "ios" ? height * 0.05 : 20,
+      paddingBottom: 6 + insets.bottom,
     },
     input: {
       flex: 1,
@@ -194,7 +183,7 @@ export default function ChatViewScreen() {
       justifyContent: "center",
       alignSelf: "flex-end",
     },
-  }), [colors, accent, bubbleRadius]);
+  }), [colors, accent, bubbleRadius, insets.bottom]);
 
   const renderMessage = ({
     item,
@@ -204,10 +193,10 @@ export default function ChatViewScreen() {
     index: number;
   }) => {
     const isCurrentUser = item.senderId === "user";
-    const isLastMessage = index === messages.length - 1;
+    const isLastMessage = index === 0;
 
     let shouldAddMargin =
-      !isLastMessage && messages[index + 1].senderId !== item.senderId;
+      !isLastMessage && messages[index - 1].senderId !== item.senderId;
 
     const isMedia = ["image", "audio", "video"].includes(item.type);
 
@@ -288,7 +277,8 @@ export default function ChatViewScreen() {
 
     setInputText("");
     setSendError(null);
-    shouldScrollToBottomRef.current = true;
+    followingRef.current = true;
+    chatListRef.current?.scrollToOffset({ offset: 0, animated: false });
 
     try {
       await sendText(text);
@@ -301,12 +291,12 @@ export default function ChatViewScreen() {
   };
   const bannerMessage = sendError ?? chatError;
 
-  const insets = useSafeAreaInsets();
   return (
     <KeyboardAvoidingView
       style={[staticStyles.keyboardAvoiding, { paddingTop: insets.top, backgroundColor: colors.background }]}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
-      keyboardVerticalOffset={Platform.OS === "ios" ? 64 : 0}
+      // The bar's home-indicator padding slides under the open keyboard.
+      keyboardVerticalOffset={-insets.bottom}
     >
       <StatusBar style={isDark ? "light" : "dark"} />
       <View style={dynamicStyles.header}>
@@ -333,9 +323,7 @@ export default function ChatViewScreen() {
           <MentorAvatar mentor={persona.slug} size={38} style={{ marginHorizontal: 8 }} />
           <View>
             <UIText variant="label">{chatDetail.name}</UIText>
-            <UIText variant="eyebrow" style={{ color: accent }}>
-              {persona.role}
-            </UIText>
+            <UIText variant="eyebrow">{persona.role}</UIText>
           </View>
         </TouchableOpacity>
 
@@ -357,23 +345,29 @@ export default function ChatViewScreen() {
           keyExtractor={(item) => item.id}
           renderItem={renderMessage}
           style={staticStyles.chatList}
-          contentContainerStyle={[staticStyles.chatContentContainer, { paddingBottom: inputBarHeight }]}
-          onContentSizeChange={() => {
-            if (!shouldScrollToBottomRef.current) return;
-            shouldScrollToBottomRef.current = false;
-            requestAnimationFrame(() => scrollToBottom(true));
+          contentContainerStyle={staticStyles.chatContentContainer}
+          inverted
+          // At the newest message a new one scrolls in; further up, the
+          // messages being read stay where they are. Not while empty: iOS would
+          // hold the place of the empty line, and the first message jumped.
+          maintainVisibleContentPosition={
+            messages.length ? { minIndexForVisible: 0, autoscrollToTopThreshold: 100 } : undefined
+          }
+          onScrollBeginDrag={() => {
+            followingRef.current = false;
           }}
-          ListFooterComponent={isMentorTyping ? <TypingIndicator color={accent} /> : null}
+          // Inverted: the header is the end below the newest message.
+          ListHeaderComponent={isMentorTyping ? <TypingIndicator color={accent} /> : null}
+          ListEmptyComponent={
+            messagesLoaded ? (
+              <UIText variant="muted" style={staticStyles.emptyChat}>
+                {`Say something to ${chatDetail?.name ?? "your mentor"}.`}
+              </UIText>
+            ) : null
+          }
         />
       )}
-      <View style={{ marginBottom: 30 }} />
-      <View
-        style={dynamicStyles.inputContainer}
-        onLayout={(e) => setInputBarHeight(e.nativeEvent.layout.height)}
-      >
-        {/* Inside the input bar, not above it: the bar is absolutely
-            positioned, so a banner in the normal flow sat underneath it and
-            the quota / send errors were set but never visible. */}
+      <View style={dynamicStyles.inputContainer}>
         {bannerMessage ? (
           <UIText
             variant="muted"
@@ -392,12 +386,13 @@ export default function ChatViewScreen() {
           onChangeText={setInputText}
           placeholder={`message ${(chatDetail?.name ?? "your mentor").toLowerCase()}…`}
           placeholderTextColor={colors.textFaint}
+          accessibilityLabel={`Message ${chatDetail?.name ?? "your mentor"}`}
           multiline={true}
           textAlignVertical="top"
           returnKeyType="default"
         />
         <TouchableOpacity
-          style={dynamicStyles.sendButton}
+          style={[dynamicStyles.sendButton, !inputText.trim() && staticStyles.disabled]}
           onPress={handleSend}
           accessibilityLabel="Send message"
           accessibilityRole="button"
@@ -440,9 +435,14 @@ const staticStyles = StyleSheet.create({
   chatContentContainer: {
     paddingHorizontal: 8,
     paddingVertical: 10,
-    paddingBottom: 60,
-    justifyContent: "flex-end",
     flexGrow: 1,
+  },
+  emptyChat: {
+    margin: "auto",
+    textAlign: "center",
+  },
+  disabled: {
+    opacity: 0.45,
   },
   messageContainer: {
     maxWidth: "80%",

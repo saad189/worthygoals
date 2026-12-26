@@ -4,8 +4,10 @@
  * keeps the user here with the error shown.
  */
 import React from 'react';
+import { Keyboard } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
+import { router } from 'expo-router';
 import userService from '@/services/UserService';
 import DeleteAccountScreen from '../delete-account-screen';
 
@@ -36,6 +38,18 @@ describe('DeleteAccountScreen', () => {
     expect(mockDelete).not.toHaveBeenCalled();
   });
 
+  // It covers both buttons, so there was nothing on screen to choose with.
+  it('puts the keyboard away once "delete" is typed', () => {
+    const dismiss = jest.spyOn(Keyboard, 'dismiss');
+    render(<DeleteAccountScreen />);
+    typeConfirm('delet');
+    expect(dismiss).not.toHaveBeenCalled();
+    typeConfirm('delete');
+    typeConfirm('delete ');
+    expect(dismiss).toHaveBeenCalledTimes(1);
+    dismiss.mockRestore();
+  });
+
   it('deletes, then signs out as account-deleted', async () => {
     mockDelete.mockResolvedValue(undefined);
     render(<DeleteAccountScreen />);
@@ -43,6 +57,17 @@ describe('DeleteAccountScreen', () => {
     await pressDelete();
     expect(mockDelete).toHaveBeenCalledTimes(1);
     expect(mockLogout).toHaveBeenCalledWith({ accountDeleted: true });
+  });
+
+  it('keeps BACK in its place, but dead, while deleting', async () => {
+    let finish!: () => void;
+    mockDelete.mockReturnValue(new Promise<void>((r) => (finish = r)));
+    render(<DeleteAccountScreen />);
+    typeConfirm('delete');
+    await pressDelete();
+    fireEvent.press(screen.getByRole('button', { name: 'Go back' }));
+    expect(router.back).not.toHaveBeenCalled();
+    await act(async () => finish());
   });
 
   it('stays signed in and shows the error when deletion fails', async () => {

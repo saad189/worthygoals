@@ -27,6 +27,8 @@ export class GoalProposalDto {
     type: 'object',
     additionalProperties: true,
     example: { frequency: 'weekly', days: [1, 3, 6] },
+    description:
+      'frequency: daily, weekly or monthly. With weekly, days: the weekdays it falls on, 1 = Monday to 7 = Sunday',
   })
   repeatRule?: Record<string, unknown>;
 
@@ -38,4 +40,15 @@ export class GoalProposalDto {
       'Maintain a weekly schedule of long-run, tempo, and recovery runs.',
   })
   description?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Set when what the user typed reads as a crisis. Nothing was drafted.',
+  })
+  safetyFlag?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'The safe response with crisis resources, when safetyFlag.',
+  })
+  crisisResponse?: string;
 }

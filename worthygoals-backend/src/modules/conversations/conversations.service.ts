@@ -101,6 +101,14 @@ export class ConversationsService {
     include?: string | string[];
     limit?: string;
   }): Promise<Conversation[]> {
+    const { mentorId } = params;
+    // A word is NaN here, and past the column's range Postgres raises.
+    if (
+      mentorId !== undefined &&
+      !(Number.isInteger(mentorId) && mentorId >= 1 && mentorId < 2 ** 31)
+    ) {
+      throw new BadRequestException('mentorId must be a mentor id');
+    }
     try {
       const user = await this.usersService.findByAccountSub(params.sub);
       if (!user) {
@@ -112,7 +120,7 @@ export class ConversationsService {
       const conversations = await this.conversationRepository.find({
         where: {
           userId: user.id,
-          ...(params.mentorId ? { mentorId: params.mentorId } : {}),
+          ...(mentorId ? { mentorId } : {}),
         },
         relations: this.buildRelations(params.include),
         order: {
@@ -313,7 +321,9 @@ export class ConversationsService {
       // Scoped by userId in the WHERE, so another user's id matches nothing.
       const { affected } = await this.conversationRepository.update(
         { id: params.id, userId: user.id },
-        { lastReadAt: new Date() },
+        // The database's clock, which dates the messages this is compared with:
+        // by a server running behind it, a chat just read kept its unread dot.
+        { lastReadAt: () => 'now()' },
       );
       if (!affected) {
         throw new NotFoundException(

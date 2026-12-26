@@ -5,6 +5,7 @@
  *   · header        — mono date eyebrow over the "today" display line
  *   · narration     — a mentor paces the day (the pacing layer §G) + progress ring
  *   · up next       — today's tasks, the day's queue
+ *   · yesterday     — repeating tasks nobody answered, until the day is out
  *   · this week     — 7-day trend strip ("X of 7", continuity not streak)
  *   · listening      — the roster is here, tap through to the feed
  */
@@ -17,13 +18,15 @@ import { Screen, Text, Card, MentorAvatar, UserAvatar, ProgressRing } from "@/co
 import { useAppTheme } from "@/hooks/useAppTheme";
 import useDashboard from "@/hooks/useDashboard";
 import { useProfile } from "@/hooks/useProfile";
+import { usePull } from "@/hooks/usePull";
+import { formatHour } from "@/helpers/DateUtil";
 import { ROUTE_NAMES } from "@/constants/Routes";
-import { personaBySlug } from "@/constants/Personalities";
+import type { PersonalitySlug } from "@/constants/Personalities";
 import type { TaskSummary, GoalSummary } from "@/services/dashboard.service";
 import type { MentorId } from "@/components/ui";
 
 // weekCompletions is indexed Mon=0 … Sun=6 (backend contract).
-const DAY_LABELS = ["M", "T", "W", "T", "F", "S", "S"];
+const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const ROSTER: MentorId[] = ["marcus", "lyra", "goggs"];
 
 /** JS getDay() (Sun=0) → Mon=0 … Sun=6 to match weekCompletions. */
@@ -41,38 +44,74 @@ function formatDueTime(iso?: string | null): string | null {
   if (!iso) return null;
   const d = new Date(iso);
   if (isNaN(d.getTime())) return null;
-  return d
-    .toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
-    .toUpperCase();
+  // The server stores a task that has only a day as that day's midnight.
+  // ponytail: read in the phone's zone, so after a change of zone an old task
+  // shows its old midnight ("5:00 AM") until its next occurrence. A flag from
+  // the server is the exact answer, once a task can be given a time in the app.
+  if (d.getHours() === 0 && d.getMinutes() === 0) return null;
+  return formatHour(d.getHours(), d.getMinutes()).toUpperCase();
 }
 
+type DayLines = { empty: string; done: string; one: string; several: (n: number) => string };
+
 /**
- * Client-derived pacing line. Voice stand-in until the backend exposes a real
- * per-mentor narration field (handoff) — kept mentor-neutral so it reads fine
- * under whichever mentor the user matched with.
+ * The line under the mentor's name, in that mentor's voice (the personas are in
+ * the backend's personalities/data). Each speaks of today only: yesterday's
+ * tasks can still be open below, and `empty` is also the day whose every task
+ * was answered "Not today".
  */
-function narrationLine(remaining: number, total: number): string {
-  if (total === 0) return "Nothing on the list. A quiet day — or a head start on tomorrow.";
-  if (remaining === 0) return "All clear. You showed up today — that's the whole game.";
-  if (remaining === 1) return "One left. Finish it before the day finishes you.";
-  return `${remaining} on the list. One at a time, in order. Don't flip it.`;
+const MENTOR_LINES: Record<PersonalitySlug, DayLines> = {
+  marcus: {
+    empty: "Nothing on today's list. Rest, or choose one thing.",
+    done: "What today asked of you is done. Leave it there.",
+    one: "One thing remains today. Give it your full attention.",
+    several: (n) => `${n} things remain today. Begin with the first.`,
+  },
+  lyra: {
+    empty: "Nothing on today's list. A quiet day counts too.",
+    done: "That's all of today, done. Let it be enough.",
+    one: "One left today. Take your time with it.",
+    several: (n) => `${n} left today. Start with whichever feels lightest.`,
+  },
+  goggs: {
+    empty: "NOTHING ON TODAY'S LIST. REST, OR ADD ONE.",
+    done: "TODAY'S LIST IS DONE. THAT'S THE STANDARD. REST.",
+    one: "ONE LEFT TODAY. GO DO IT.",
+    several: (n) => `${n} LEFT TODAY. TOP OF THE LIST. GO.`,
+  },
+};
+
+/** For a user without a mentor. */
+const PLAIN_LINES: DayLines = {
+  empty: "Nothing on today's list. A quiet day, or a head start on tomorrow.",
+  done: "Today's list is done. You showed up.",
+  one: "One left today.",
+  several: (n) => `${n} left today. One at a time.`,
+};
+
+function narrationLine(remaining: number, total: number, mentor?: PersonalitySlug): string {
+  const lines = mentor ? MENTOR_LINES[mentor] : PLAIN_LINES;
+  if (total === 0) return lines.empty;
+  if (remaining === 0) return lines.done;
+  return remaining === 1 ? lines.one : lines.several(remaining);
 }
 
 const DashboardScreen = () => {
-  const { colors, space } = useAppTheme();
-  const { data, loading, refreshing, refresh, error } = useDashboard();
+  const { data, loading, refresh, error } = useDashboard();
+  const { pulling, pull } = usePull(refresh);
 
   // The mentor pacing the day comes from the global profile (derived from the
   // user's goals), so it's the real matched mentor and survives a reinstall.
-  // Falls back to Marcus only until the profile/goals load.
-  const { mentorSlug, user } = useProfile();
-  const mentor = (mentorSlug ?? "marcus") as MentorId;
+  // Null until it loads, and for a user who hasn't picked one: nobody is named.
+  const { mentor, user } = useProfile();
+  const { colors, space, voice } = useAppTheme(mentor?.slug);
   const userName =
     [user?.firstName, user?.lastName].filter(Boolean).join(" ") || user?.email || "";
-  const mentorName = personaBySlug(mentor)?.name ?? "Marcus";
 
   const goals: GoalSummary[] = data?.goals ?? [];
   const tasks: TaskSummary[] = data?.todaysTasks ?? [];
+  // Not part of today: the ring and the counts above don't include them.
+  const yesterday: TaskSummary[] = data?.yesterdaysTasks ?? [];
   const weekCompletions = data?.weekCompletions ?? Array(7).fill(0);
   const todayProgress = data?.todayProgress ?? { completed: 0, total: 0 };
 
@@ -90,13 +129,27 @@ const DashboardScreen = () => {
   const progress =
     todayProgress.total === 0 ? 0 : todayProgress.completed / todayProgress.total;
   const remaining = Math.max(0, todayProgress.total - todayProgress.completed);
+  // Nothing to show for the day. A saved day with everything done isn't that:
+  // "Couldn't load your day" under "Today's list is done" said both at once. Nor
+  // is a saved day that none of the goals falls on, or whose tasks were skipped.
+  const failed = !!error && todayProgress.total === 0 && goals.length === 0;
+  // While loading or failed the zeros aren't the user's day, and "Nothing on
+  // the list" would be a guess.
+  const dayKnown = !loading && !failed;
+  const weekKnown = !!data && !loading;
   const daysActive = weekCompletions.filter((c) => c > 0).length;
   const todayIdx = mondayIndex();
 
-  const renderTask = (task: TaskSummary) => {
+  // navigate, not push: a double tap opened two wizards.
+  const openGoalWizard = () =>
+    router.navigate(`/${ROUTE_NAMES.GOAL.self}/${ROUTE_NAMES.GOAL.GOAL_CREATE_SCREEN}` as never);
+
+  const renderTask = (task: TaskSummary, day?: "yesterday") => {
     const due = formatDueTime(task.dueDate);
     const goalTitle = goalTitleById.get(task.goalId);
-    const meta = [due, goalTitle].filter(Boolean).join(" · ");
+    // A task is often named like its goal; the second line then says nothing.
+    const sameTitle = goalTitle?.trim().toLowerCase() === task.title.trim().toLowerCase();
+    const meta = [due, sameTitle ? null : goalTitle].filter(Boolean);
     return (
       <Card
         key={task.id}
@@ -108,7 +161,7 @@ const DashboardScreen = () => {
             params: { goalId: task.goalId, taskId: task.id },
           } as never)
         }
-        accessibilityLabel={`Answer for ${task.title}`}
+        accessibilityLabel={[`Answer for ${task.title}`, day, ...meta].filter(Boolean).join(", ")}
       >
         <View style={styles.taskRow}>
           <View style={[styles.taskTick, { borderColor: colors.border }]} />
@@ -116,9 +169,9 @@ const DashboardScreen = () => {
             <Text variant="label" numberOfLines={2}>
               {task.title}
             </Text>
-            {meta ? (
-              <Text variant="eyebrow" style={{ marginTop: space["1"] }}>
-                {meta}
+            {meta.length > 0 ? (
+              <Text variant="eyebrow" numberOfLines={1} style={{ marginTop: space["1"] }}>
+                {meta.join(" · ")}
               </Text>
             ) : null}
           </View>
@@ -136,18 +189,19 @@ const DashboardScreen = () => {
     <Screen
       scroll
       padded={false}
+      // The tab bar already covers the bottom safe area.
+      edges={["top"]}
       refreshControl={
         <RefreshControl
-          refreshing={refreshing}
-          onRefresh={refresh}
+          refreshing={pulling}
+          onRefresh={pull}
           tintColor={colors.primary}
         />
       }
     >
       <View style={{ paddingHorizontal: space["5"] }}>
-        {/* App-bar — date + title on the left, bell + avatar on the right
-            (Hi-Fi screen 07). The avatar drills into the profile/settings tab;
-            the bell is the notifications affordance (surface not yet built). */}
+        {/* App-bar — date + title on the left, avatar on the right (Hi-Fi
+            screen 07). The avatar drills into the profile/settings tab. */}
         <View style={styles.header}>
           <View style={styles.headerText}>
             <Text variant="eyebrow">{formatDateEyebrow()}</Text>
@@ -155,52 +209,45 @@ const DashboardScreen = () => {
               today
             </Text>
           </View>
-          <View style={styles.appBarControls}>
-            <View
-              style={[styles.bellButton, { borderColor: colors.border }]}
-              accessibilityElementsHidden
-              importantForAccessibility="no-hide-descendants"
-            >
-              <Svg width={15} height={15} viewBox="0 0 14 14">
-                <Path
-                  d="M7 1.5a4 4 0 014 4v3l1.5 2H1.5L3 8.5v-3a4 4 0 014-4z"
-                  stroke={colors.text}
-                  strokeWidth={1.2}
-                  fill="none"
-                  strokeLinejoin="round"
-                />
-              </Svg>
-            </View>
-            <Pressable
-              onPress={() => router.navigate(`/${ROUTE_NAMES.TABS.self}/${ROUTE_NAMES.TABS.ME_SCREEN}` as never)}
-              accessibilityRole="button"
-              accessibilityLabel="Open your profile"
-              style={({ pressed }) => pressed && { opacity: 0.7 }}
-            >
-              <UserAvatar name={userName} size={32} />
-            </Pressable>
-          </View>
+          <Pressable
+            onPress={() => router.navigate(`/${ROUTE_NAMES.TABS.self}/${ROUTE_NAMES.TABS.ME_SCREEN}` as never)}
+            accessibilityRole="button"
+            accessibilityLabel="Open your profile"
+            style={({ pressed }) => pressed && { opacity: 0.7 }}
+          >
+            <UserAvatar name={userName} size={32} />
+          </Pressable>
         </View>
 
         {/* Narration + progress ring */}
-        <Card style={styles.narrationCard}>
-          <View style={styles.narrationTop}>
-            <MentorAvatar mentor={mentor} size={36} />
-            <Text variant="eyebrow" style={{ marginLeft: space["2"] }}>
-              {mentorName.toUpperCase()}
-            </Text>
-          </View>
-          <View style={styles.narrationBody}>
-            <Text variant="display" style={styles.quote}>
-              {narrationLine(remaining, todayProgress.total)}
-            </Text>
-            <ProgressRing progress={progress} size={68} style={{ marginLeft: space["4"] }}>
-              {/* Fixed 68pt ring: scaling would push the label into the stroke. */}
-              <Text variant="title" maxFontSizeMultiplier={1}>{todayProgress.completed}</Text>
-              <Text variant="eyebrow" maxFontSizeMultiplier={1}>of {todayProgress.total}</Text>
-            </ProgressRing>
-          </View>
-        </Card>
+        {dayKnown ? (
+          <Card style={styles.narrationCard}>
+            {mentor ? (
+              <View style={styles.narrationTop}>
+                <MentorAvatar mentor={mentor.slug} size={36} decorative />
+                <Text variant="eyebrow" style={{ marginLeft: space["2"] }}>
+                  {mentor.name.toUpperCase()}
+                </Text>
+              </View>
+            ) : null}
+            <View style={styles.narrationBody}>
+              <Text
+                variant="display"
+                // "STANDARD." beside the ring on a 320 pt screen: any larger and
+                // its full stop starts the next line.
+                maxFontSizeMultiplier={1.25}
+                style={[styles.quote, mentor && voice]}
+              >
+                {narrationLine(remaining, todayProgress.total, mentor?.slug)}
+              </Text>
+              <ProgressRing progress={progress} size={68} style={{ marginLeft: space["4"] }}>
+                {/* Fixed 68pt ring: scaling would push the label into the stroke. */}
+                <Text variant="title" maxFontSizeMultiplier={1}>{todayProgress.completed}</Text>
+                <Text variant="eyebrow" maxFontSizeMultiplier={1}>of {todayProgress.total}</Text>
+              </ProgressRing>
+            </View>
+          </Card>
+        ) : null}
 
         {/* Up next */}
         <Text variant="eyebrow" style={styles.sectionLabel}>
@@ -210,24 +257,43 @@ const DashboardScreen = () => {
           <Card style={styles.taskCard}>
             <Text variant="muted">Loading your day…</Text>
           </Card>
-        ) : error && upNext.length === 0 ? (
+        ) : failed ? (
           // A failed fetch used to read as "Nothing scheduled".
           <Card style={styles.taskCard}>
             <Pressable onPress={refresh} accessibilityRole="button">
               <Text variant="muted">Couldn't load your day. Tap to retry.</Text>
             </Pressable>
           </Card>
-        ) : upNext.length === 0 ? (
+        ) : todayProgress.total === 0 && goals.length > 0 ? (
+          // Goals on chosen weekdays leave days free: none is missing.
           <Card style={styles.taskCard}>
+            <Text variant="muted">Nothing to do today.</Text>
+          </Card>
+        ) : upNext.length === 0 ? (
+          <Card
+            style={styles.taskCard}
+            onPress={todayProgress.total === 0 ? openGoalWizard : undefined}
+          >
             <Text variant="muted">
               {todayProgress.total === 0
                 ? "Nothing scheduled. Add a goal to fill the day."
-                : "Everything done. Rest is part of the work."}
+                : "Nothing left for today. Rest is part of the work."}
             </Text>
           </Card>
         ) : (
-          upNext.map(renderTask)
+          upNext.map((task) => renderTask(task))
         )}
+
+        {/* Below today: a repeating task left open yesterday, before its next
+            one replaced it for good. */}
+        {yesterday.length > 0 ? (
+          <>
+            <Text variant="eyebrow" style={styles.sectionLabel}>
+              YESTERDAY · STILL OPEN
+            </Text>
+            {yesterday.map((task) => renderTask(task, "yesterday"))}
+          </>
+        ) : null}
 
         {/* This week — continuity, not a streak (design flow ③). Each day is a
             tall cell: filled ink + check when active, bordered + bottom dot for
@@ -236,13 +302,20 @@ const DashboardScreen = () => {
           onPress={() => router.push(`/${ROUTE_NAMES.REVIEW.self}/${ROUTE_NAMES.REVIEW.REVIEW_SCREEN}` as never)}
           style={({ pressed }) => [styles.weekHeader, pressed && { opacity: 0.7 }]}
           accessibilityRole="button"
-          accessibilityLabel="Open the weekly review"
+          accessibilityLabel={[
+            "Open the weekly review",
+            weekKnown && `${daysActive} of 7 days done`,
+          ]
+            .filter(Boolean)
+            .join(", ")}
         >
           <Text variant="eyebrow">THIS WEEK</Text>
           <View style={styles.weekHeaderRight}>
-            <Text variant="muted" style={styles.weekCount}>
-              {daysActive} of 7
-            </Text>
+            {weekKnown ? (
+              <Text variant="muted" style={styles.weekCount}>
+                {daysActive} of 7
+              </Text>
+            ) : null}
             <Text variant="eyebrow">REVIEW ›</Text>
           </View>
         </Pressable>
@@ -251,10 +324,24 @@ const DashboardScreen = () => {
             {weekCompletions.map((count, idx) => {
               const done = count > 0;
               const isToday = idx === todayIdx;
+              // A day still to come is only named: "not done" would count it as missed.
+              const isMissing = !done && weekKnown && idx <= todayIdx;
               return (
-                <View key={idx} style={styles.weekCol}>
+                <View
+                  key={idx}
+                  style={styles.weekCol}
+                  accessible
+                  accessibilityLabel={[
+                    DAYS[idx],
+                    isToday && "today",
+                    done && "done",
+                    isMissing && "not done",
+                  ]
+                    .filter(Boolean)
+                    .join(", ")}
+                >
                   <Text variant="eyebrow" color={isToday ? "text" : undefined}>
-                    {DAY_LABELS[idx]}
+                    {DAYS[idx][0]}
                   </Text>
                   <View
                     style={[
@@ -310,7 +397,7 @@ const DashboardScreen = () => {
           </Pressable>
         </Card>
 
-        <View style={{ height: space["20"] }} />
+        <View style={{ height: space["6"] }} />
       </View>
     </Screen>
   );
@@ -327,15 +414,6 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   headerText: { flex: 1, minWidth: 0 },
-  appBarControls: { flexDirection: "row", alignItems: "center", gap: 8 },
-  bellButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    borderWidth: StyleSheet.hairlineWidth,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   narrationCard: { marginBottom: 24 },
   narrationTop: { flexDirection: "row", alignItems: "center", marginBottom: 12 },
   narrationBody: { flexDirection: "row", alignItems: "center" },

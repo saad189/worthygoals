@@ -1,0 +1,449 @@
+import { Logger } from '@nestjs/common';
+import {
+  GoalStatus,
+  TaskRepeatFrequency,
+  TaskStatus,
+} from 'src/common/constants';
+import { Goal, Task } from 'src/database/models';
+import { SafetyService } from 'src/core/safety/safety.service';
+import { addDays, isoWeekday, localDay } from 'src/common/timezone';
+import { UpdateGoalDto } from '../../goals/dto/update-goal.dto';
+import { GoalsService } from '../../goals/goals.service';
+import { TasksService } from '../tasks.service';
+
+/**
+ * The habit as the user sees it, across everything that adds, moves or deletes
+ * its occurrences: the real services over an in-memory task table.
+ */
+describe('a repeating habit', () => {
+  let TZ: string;
+  const DAY_1 = '2026-10-01';
+  const { DAILY, NONE } = TaskRepeatFrequency;
+
+  let rows: Task[];
+  let goal: Goal;
+  let seq: number;
+  let sql: string[];
+  let tasks: TasksService;
+  let goals: GoalsService;
+
+  const add = (row: Partial<Task>) => {
+    const task = {
+      id: String(++seq).padStart(36, '0'),
+      goalId: 'g',
+      title: goal.title,
+      status: TaskStatus.PENDING,
+      repeatFrequency: DAILY,
+      occurrenceIndex: 0,
+      createdAt: new Date(0),
+      ...row,
+    } as Task;
+    rows.push(task);
+    return task;
+  };
+  const matches = (row: Task, where: Record<string, any>) =>
+    Object.entries(where).every(([key, want]) =>
+      want?.value
+        ? want.value.includes(row[key as keyof Task])
+        : row[key as keyof Task] === want,
+    );
+
+  beforeEach(() => {
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(); // no AI here
+    jest.useFakeTimers();
+    TZ = 'America/New_York';
+    rows = [];
+    sql = [];
+    seq = 0;
+    goal = {
+      id: 'g',
+      userId: 1,
+      title: 'Run',
+      status: GoalStatus.ACTIVE,
+    } as Goal;
+    // Reads hand out copies, as a database does.
+    const find = (where: Record<string, any>) =>
+      rows
+        .filter((r) => matches(r, where))
+        .sort((a, b) => b.occurrenceIndex - a.occurrenceIndex)
+        .map((r) => ({ ...r }));
+    const save = (row: Task) => {
+      const old = rows.find((r) => r.id === row.id);
+      return old ? Object.assign(old, row) : 'goalId' in row ? add(row) : row;
+    };
+    const remove = (gone: Task | Task[]) => {
+      const ids = [gone].flat().map((t) => t.id);
+      rows = rows.filter((r) => !ids.includes(r.id));
+    };
+    const update = (where: Record<string, any>, set: Partial<Task>) => {
+      const hit = rows.filter((r) => matches(r, where));
+      hit.forEach((r) => Object.assign(r, set));
+      return { affected: hit.length };
+    };
+    // Only the predicate that decides which occurrence rolls forward.
+    const query = (text: string) => {
+      sql.push(text);
+      if (!text.includes('FROM tasks p')) return [];
+      return rows
+        .filter(
+          (p) =>
+            p.repeatFrequency !== NONE &&
+            goal.status === GoalStatus.ACTIVE &&
+            !rows.some((c) => c.parentTaskId === p.id),
+        )
+        .map((p) => ({ ...p, timezone: TZ }));
+    };
+    const repo: any = {
+      find: ({ where }: any) => find(where),
+      findOne: ({ where }: any) => find(where)[0] ?? null,
+      existsBy: (where: any) => find(where).length > 0,
+      create: (row: Task) => row,
+      save: (row: Task) => save(row),
+      insert: (list: Task[]) => list.forEach(add),
+      update: (where: any, set: any) => update(where, set),
+      remove: (gone: any) => remove(gone),
+      query: (text: string) => query(text),
+    };
+    const em = {
+      ...repo,
+      withRepository: (r: unknown) => r,
+      create: (_: unknown, row: Task) => row,
+      find: (_: unknown, opts: any) => repo.find(opts),
+      update: (_: unknown, where: any, set: any) => update(where, set),
+    };
+    repo.manager = { transaction: (cb: any) => cb(em) };
+    const answers: any = {
+      create: (a: unknown) => a,
+      save: (a: unknown) => a,
+    };
+    const goalRepo: any = {
+      manager: repo.manager,
+      findOne: () => ({ ...goal }),
+      merge: (g: Goal, dto: Partial<Goal>) => Object.assign(g, dto),
+    };
+    const users: any = {
+      findByAccountSub: () => ({ id: 1, timezone: TZ }),
+    };
+    tasks = new TasksService(
+      repo,
+      answers,
+      answers,
+      goalRepo,
+      users,
+      new SafetyService(),
+    );
+    goals = new GoalsService(goalRepo, repo, users, {} as any, {} as any);
+  });
+  afterEach(() => jest.useRealTimers());
+
+  const goTo = (day: string) =>
+    jest.setSystemTime(new Date(`${day}T16:00:00Z`));
+  const hourly = async () => {
+    // Three runs: enough for a fork to show itself.
+    for (let i = 0; i < 3; i++) await tasks.materializeRecurringTasks();
+  };
+  const setGoal = async (dto: Partial<Goal>) => {
+    await goals.update('g', 'sub', dto as UpdateGoalDto);
+    Object.assign(goal, dto);
+  };
+  const on = (day: string) => rows.find((r) => r.dueOn === day)!;
+  const complete = (day: string) =>
+    tasks.complete('sub', on(day).id, { moodScore: 3 });
+  const dueDays = () => rows.map((r) => r.dueOn).sort();
+
+  it('resumes to one task a day after a completed and a missed day', async () => {
+    goTo(DAY_1);
+    add({ dueOn: DAY_1 });
+    await hourly();
+    await complete(DAY_1);
+    goTo('2026-10-02'); // missed
+    await hourly();
+    goTo('2026-10-03');
+    await hourly();
+    await setGoal({ status: GoalStatus.PAUSED });
+    await setGoal({ status: GoalStatus.ACTIVE });
+    await hourly();
+    goTo('2026-10-04');
+    await hourly();
+
+    expect(dueDays()).toEqual([
+      DAY_1,
+      '2026-10-03',
+      '2026-10-04',
+      '2026-10-05',
+    ]);
+  });
+
+  it('resumed the day it was answered, waits for tomorrow', async () => {
+    goTo(DAY_1);
+    add({ dueOn: DAY_1 });
+    await complete(DAY_1);
+    await setGoal({ status: GoalStatus.PAUSED });
+    await setGoal({ status: GoalStatus.ACTIVE });
+    await hourly();
+    expect(dueDays()).toEqual([DAY_1, '2026-10-02']);
+  });
+
+  it("resumes each of a goal's habits, not just the newest", async () => {
+    goTo('2026-10-05');
+    goal.status = GoalStatus.PAUSED;
+    add({ title: 'Run', dueOn: DAY_1 });
+    add({ title: 'Stretch', dueOn: '2026-10-02' });
+    await setGoal({ status: GoalStatus.ACTIVE });
+    expect(dueDays()).toEqual(['2026-10-05', '2026-10-05']);
+  });
+
+  it('a deleted day stays deleted and the habit goes on', async () => {
+    goTo(DAY_1);
+    add({ dueOn: DAY_1 });
+    await hourly();
+    goTo('2026-10-02');
+    await hourly(); // the 3rd already exists
+    await tasks.remove('sub', on('2026-10-02').id);
+    await hourly();
+    expect(dueDays()).toEqual([DAY_1, '2026-10-03']);
+    goTo('2026-10-03');
+    await hourly();
+    expect(dueDays()).toEqual([DAY_1, '2026-10-03', '2026-10-04']);
+  });
+
+  it('deleting the newest day skips to the one after', async () => {
+    goTo(DAY_1);
+    add({ dueOn: DAY_1 });
+    await hourly();
+    await tasks.remove('sub', on('2026-10-02').id);
+    await hourly();
+    expect(dueDays()).toEqual([DAY_1, '2026-10-03']);
+  });
+
+  it("deleting a goal's only task leaves tomorrow's", async () => {
+    goTo(DAY_1);
+    add({ dueOn: DAY_1 });
+    await tasks.remove('sub', on(DAY_1).id);
+    expect(dueDays()).toEqual(['2026-10-02']);
+  });
+
+  it('a skipped day can still be completed, a completed one not skipped', async () => {
+    goTo(DAY_1);
+    add({ dueOn: DAY_1 });
+    const explain = () =>
+      tasks.explain('sub', on(DAY_1).id, { reason: 'forgot' as any });
+    await explain();
+    await complete(DAY_1);
+    expect(on(DAY_1).status).toBe(TaskStatus.COMPLETED);
+    await expect(explain()).rejects.toThrow('Task already answered');
+    expect(on(DAY_1).status).toBe(TaskStatus.COMPLETED);
+  });
+
+  it('deleting a one-off just deletes it', async () => {
+    goTo(DAY_1);
+    add({ dueOn: DAY_1, repeatFrequency: NONE });
+    await tasks.remove('sub', on(DAY_1).id);
+    expect(rows).toEqual([]);
+  });
+
+  it.each([
+    ['delete', () => tasks.remove('sub', rows[0].id)],
+    ['resume', () => setGoal({ status: GoalStatus.ACTIVE })],
+    ['rename', () => setGoal({ title: 'Jog' })],
+    ['the hourly job', () => tasks.materializeRecurringTasks()],
+  ])('%s takes the chain lock before anything else', async (name, act) => {
+    goTo(DAY_1);
+    if (name === 'resume') goal.status = GoalStatus.PAUSED;
+    add({ dueOn: DAY_1 });
+    await act();
+    expect(sql[0]).toContain('pg_advisory_xact_lock');
+  });
+
+  describe('renaming the goal', () => {
+    it('renames what is still to do under the old name, nothing else', async () => {
+      goTo('2026-10-03');
+      const missed = add({ dueOn: DAY_1 });
+      const done = add({
+        parentTaskId: missed.id,
+        status: TaskStatus.COMPLETED,
+      });
+      const today = add({ parentTaskId: done.id });
+      const custom = add({ title: 'Buy shoes', repeatFrequency: NONE });
+      await setGoal({ title: 'Jog' });
+      const title = (t: Task) => rows.find((r) => r.id === t.id)!.title;
+      expect([missed, done, today, custom].map(title)).toEqual([
+        'Jog',
+        'Run',
+        'Jog',
+        'Buy shoes',
+      ]);
+    });
+
+    it('reaches the next day when today is already answered', async () => {
+      goTo(DAY_1);
+      add({ dueOn: DAY_1 });
+      await complete(DAY_1);
+      await setGoal({ title: 'Jog' });
+      await hourly();
+      expect(rows.map((r) => [r.dueOn, r.title])).toEqual([
+        [DAY_1, 'Run'],
+        ['2026-10-02', 'Jog'],
+      ]);
+    });
+  });
+
+  // Oct 1 2026 is a Thursday.
+  describe('on chosen weekdays', () => {
+    const TUE_THU = {
+      repeatFrequency: TaskRepeatFrequency.WEEKLY,
+      repeatDays: [2, 4],
+    };
+
+    it('comes twice a week for a month, through a missed run, a skip and a delete', async () => {
+      goTo(DAY_1);
+      add({ dueOn: DAY_1, ...TUE_THU });
+      for (let day = DAY_1; day <= '2026-11-05'; day = addDays(day, 1)) {
+        goTo(day);
+        // The API is down from the 7th to the 14th: the 13th is never made.
+        if (day >= '2026-10-07' && day <= '2026-10-14') continue;
+        await hourly();
+        if (day === '2026-10-20')
+          await tasks.explain('sub', on(day).id, { reason: 'forgot' as any });
+        if (day === '2026-10-22') await tasks.remove('sub', on(day).id);
+      }
+      expect(dueDays()).toEqual([
+        DAY_1,
+        '2026-10-06',
+        '2026-10-08',
+        '2026-10-15',
+        '2026-10-20',
+        // the 22nd was deleted, after the 27th was there
+        '2026-10-27',
+        '2026-10-29',
+        '2026-11-03',
+        '2026-11-05',
+        '2026-11-10',
+      ]);
+      expect(rows.every((r) => r.repeatDays === TUE_THU.repeatDays)).toBe(true);
+      // Each at its own midnight: New York went from -4 to -5 on Nov 1.
+      expect(on('2026-10-29').dueDate).toEqual(new Date('2026-10-29T04:00Z'));
+      expect(on('2026-11-03').dueDate).toEqual(new Date('2026-11-03T05:00Z'));
+    });
+
+    it('deleting the newest skips to the chosen day after it', async () => {
+      goTo(DAY_1);
+      add({ dueOn: DAY_1, ...TUE_THU });
+      await tasks.remove('sub', on(DAY_1).id);
+      expect(dueDays()).toEqual(['2026-10-06']);
+      await tasks.remove('sub', on('2026-10-06').id);
+      expect(dueDays()).toEqual(['2026-10-08']);
+    });
+
+    it.each([
+      ['a Friday', '2026-10-16', '2026-10-20'],
+      ['a Tuesday', '2026-10-20', '2026-10-20'],
+    ])(
+      'resumed on %s, waits for the next chosen day',
+      async (_day, resumed, due) => {
+        goTo(DAY_1);
+        add({ dueOn: DAY_1, ...TUE_THU });
+        add({ title: 'Stretch', dueOn: DAY_1, ...TUE_THU });
+        await complete(DAY_1);
+        await setGoal({ status: GoalStatus.PAUSED });
+        goTo(resumed);
+        await hourly();
+        expect(rows).toHaveLength(2); // paused: nothing grows
+        await setGoal({ status: GoalStatus.ACTIVE });
+        // One answered, so its next one is made; one not, so it is moved.
+        expect(dueDays()).toEqual([DAY_1, due, due]);
+      },
+    );
+
+    it('keeps its days when the goal is renamed', async () => {
+      goTo(DAY_1);
+      add({ dueOn: DAY_1, ...TUE_THU });
+      await complete(DAY_1);
+      await setGoal({ title: 'Swim' });
+      expect(on('2026-10-06')).toMatchObject({ title: 'Swim', ...TUE_THU });
+    });
+
+    // Auckland's clocks go forward on Sep 27 2026, New York's back on Nov 1.
+    it.each([
+      ['Pacific/Auckland', '2026-09-22', '2026-10-08'],
+      ['Pacific/Honolulu', '2026-09-22', '2026-10-08'],
+      ['America/New_York', '2026-10-27', '2026-11-12'],
+    ])(
+      'has one task on each chosen day of the user, run every hour in %s',
+      async (zone, first, last) => {
+        TZ = zone;
+        add({ dueOn: first, ...TUE_THU });
+        for (
+          let at = Date.parse(`${first}T12:00:00Z`);
+          localDay(TZ, new Date(at)) <= last;
+          at += 3_600_000
+        ) {
+          jest.setSystemTime(at);
+          await hourly();
+          const today = localDay(TZ);
+          expect(rows.filter((r) => r.dueOn === today)).toHaveLength(
+            TUE_THU.repeatDays.includes(isoWeekday(today)) ? 1 : 0,
+          );
+        }
+        expect(new Set(dueDays()).size).toBe(rows.length);
+        for (const { dueOn, dueDate } of rows.slice(1))
+          expect(
+            dueDate!.toLocaleString('sv-SE', { timeZone: TZ }), // YYYY-MM-DD HH:mm:ss
+          ).toBe(`${dueOn} 00:00:00`);
+      },
+    );
+
+    it('neither doubles nor loses a day when the user flies a day back', async () => {
+      TZ = 'Pacific/Auckland';
+      jest.setSystemTime(new Date('2026-10-05T20:00:00Z')); // Tue there
+      add({ dueOn: '2026-10-06', ...TUE_THU });
+      await hourly();
+      TZ = 'Pacific/Honolulu'; // Mon there
+      for (let i = 0; i < 4; i++) {
+        await hourly();
+        jest.setSystemTime(Date.now() + 86_400_000);
+      }
+      expect(dueDays()).toEqual(['2026-10-06', '2026-10-08', '2026-10-13']);
+    });
+  });
+
+  it.each([
+    ['daily', { repeatFrequency: DAILY }],
+    [
+      'Tue and Thu',
+      { repeatFrequency: TaskRepeatFrequency.WEEKLY, repeatDays: [2, 4] },
+    ],
+  ])(
+    '%s: never two tasks on a day, or none to come, whatever the order',
+    async (_name, rhythm) => {
+      let state = 7;
+      const pick = (n: number) => (state = (state * 48271) % 2147483647) % n; // seeded, so it repeats
+      for (let run = 0; run < 40; run++) {
+        rows = [];
+        goal.status = GoalStatus.ACTIVE;
+        let day = DAY_1;
+        goTo(day);
+        add({ dueOn: day, ...rhythm });
+        for (let step = 0; step < 40; step++) {
+          const task = rows[pick(rows.length)];
+          const open = task.status === TaskStatus.PENDING;
+          const move = pick(7);
+          if (move === 0) goTo((day = addDays(day, 1 + pick(3))));
+          if (move === 1 && open)
+            await tasks.complete('sub', task.id, { moodScore: 3 });
+          if (move === 2 && open)
+            await tasks.explain('sub', task.id, { reason: 'forgot' as any });
+          if (move === 3) await tasks.remove('sub', task.id);
+          if (move === 4) await setGoal({ status: GoalStatus.PAUSED });
+          if (move === 5) await setGoal({ status: GoalStatus.ACTIVE });
+          if (move === 6) await hourly();
+          expect(new Set(dueDays()).size).toBe(rows.length);
+        }
+        await setGoal({ status: GoalStatus.ACTIVE });
+        await hourly();
+        expect(new Set(dueDays()).size).toBe(rows.length);
+        expect(dueDays().at(-1)! > localDay(TZ)).toBe(true);
+      }
+    },
+  );
+});

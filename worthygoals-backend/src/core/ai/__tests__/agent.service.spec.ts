@@ -49,7 +49,7 @@ describe('AgentService', () => {
   let conversationRepo: Record<string, jest.Mock>;
   let messageRepo: Record<string, jest.Mock>;
   let summaryRepo: Record<string, jest.Mock>;
-  let gateway: { chat: jest.Mock };
+  let gateway: { chat: jest.Mock; chatStream: jest.Mock };
   let personalityService: {
     hasPersonality: jest.Mock;
     getRoutingConfig: jest.Mock;
@@ -83,6 +83,7 @@ describe('AgentService', () => {
         tokensIn: 20,
         tokensOut: 10,
       }),
+      chatStream: jest.fn().mockResolvedValue({ text: 'Great work!' }),
     };
 
     personalityService = {
@@ -201,6 +202,20 @@ describe('AgentService', () => {
       ]);
       expect(req).not.toHaveProperty('model');
       expect(req).toMatchObject({ personalityId: 'goggs', event: 'chat' });
+    });
+
+    // Goggs's 120 cut "to sustain your energy levels and prevent".
+    it('gives chat more room than the persona has, streamed or not', async () => {
+      const ask = { conversationId: CONV_ID, userId: USER_ID };
+      await service.generateMentorReply(ask);
+      await service.generateMentorReply({ ...ask, onChunk: jest.fn() });
+      expect(gateway.chat.mock.calls[0][0].maxTokens).toBe(400);
+      expect(gateway.chatStream.mock.calls[0][0].maxTokens).toBe(400);
+
+      // A legacy mentor never had a limit.
+      mentorRepo.findOne.mockResolvedValue(makeMentor({ personalityId: null }));
+      await service.generateMentorReply(ask);
+      expect(gateway.chat.mock.calls[1][0].maxTokens).toBeUndefined();
     });
 
     it('sends the DB instructions for a legacy mentor with no personality', async () => {

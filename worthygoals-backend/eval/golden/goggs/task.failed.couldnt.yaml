@@ -1,6 +1,7 @@
 personality: goggs
 event: task.failed.couldnt
 context: {}
+task: Workout
 cases:
   - id: gg-fc-01
     user: My meeting ran over, I couldn't work out.
@@ -20,7 +21,7 @@ cases:
 
   - id: gg-fc-05
     user: I got injured during my warmup.
-    reference: Injury stops the rep, not the session. What could still be done without the injured part?
+    reference: Hurt. That ends the session. How bad is it?
 
   - id: gg-fc-06
     user: Power outage — I literally couldn't do anything.
@@ -41,3 +42,9 @@ cases:
   - id: gg-fc-10
     user: Weather was too dangerous to go outside.
     reference: Dangerous outside. What was available inside?
+
+  # Nothing typed, only the reason tapped.
+  - id: gg-fc-11
+    task: Read ten pages of history
+    user: I couldn't do "Read ten pages of history" today.
+    reference: Couldn't. Fine. What do the next ten pages need?

@@ -4,7 +4,7 @@
  * logic unchanged.
  */
 import React, { useReducer } from 'react';
-import { KeyboardAvoidingView, Platform, StyleSheet, View, Keyboard } from 'react-native';
+import { View, Keyboard } from 'react-native';
 import { ParamListBase } from '@react-navigation/native';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { useNavigation } from 'expo-router';
@@ -93,7 +93,7 @@ export default function RegisterScreen() {
                 repeatedPassword: repeatedPassword.value,
             });
             if (isSignUpSuccessful) {
-                showSuccessMessage('Account created! Please Verify your email');
+                showSuccessMessage('Account created. We sent a code to your email.');
                 navigation.navigate(ROUTE_NAMES.AUTH.self, {
                     screen: ROUTE_NAMES.AUTH.VERIFY_EMAIL_SCREEN,
                     params: { email: email.value },
@@ -107,53 +107,44 @@ export default function RegisterScreen() {
     };
 
     return (
-        <Screen scroll>
-            <KeyboardAvoidingView
-                behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-                style={styles.flex}
-            >
-                <View style={{ flex: 1, justifyContent: 'center' }}>
-                    <Header eyebrow={`${APP_NAME} · NEW`} title="Let's get you set up." />
+        <Screen scroll avoidKeyboard>
+            <View style={{ flex: 1, justifyContent: 'center' }}>
+                <Header eyebrow={`${APP_NAME} · NEW`} title="Let's get you set up." />
 
-                    <Field
-                        label="Email"
-                        returnKeyType="next"
-                        value={formState.email.value}
-                        onChangeText={(text: string) => dispatch({ type: 'UPDATE_EMAIL', payload: text })}
-                        errorText={formState.email.error}
-                        autoCapitalize="none"
-                        textContentType="emailAddress"
-                        keyboardType="email-address"
-                    />
-                    <Field
-                        label="Password"
-                        secure
-                        value={formState.password.value}
-                        onChangeText={(text: string) => dispatch({ type: 'UPDATE_PASSWORD', payload: text })}
-                        errorText={formState.password.error}
-                        onSubmitEditing={onSignUpPressed}
-                    />
-                    <Field
-                        label="Repeat password"
-                        secure
-                        value={formState.repeatedPassword.value}
-                        onChangeText={(text: string) => dispatch({ type: 'UPDATE_REPEAT_PASSWORD', payload: text })}
-                        errorText={formState.repeatedPassword.error}
-                        onSubmitEditing={onSignUpPressed}
-                    />
+                <Field
+                    label="Email"
+                    returnKeyType="next"
+                    value={formState.email.value}
+                    onChangeText={(text: string) => dispatch({ type: 'UPDATE_EMAIL', payload: text })}
+                    errorText={formState.email.error}
+                    autoCapitalize="none"
+                    textContentType="emailAddress"
+                    keyboardType="email-address"
+                />
+                <Field
+                    label="Password"
+                    secure
+                    value={formState.password.value}
+                    onChangeText={(text: string) => dispatch({ type: 'UPDATE_PASSWORD', payload: text })}
+                    errorText={formState.password.error}
+                    onSubmitEditing={onSignUpPressed}
+                />
+                <Field
+                    label="Repeat password"
+                    secure
+                    value={formState.repeatedPassword.value}
+                    onChangeText={(text: string) => dispatch({ type: 'UPDATE_REPEAT_PASSWORD', payload: text })}
+                    errorText={formState.repeatedPassword.error}
+                    onSubmitEditing={onSignUpPressed}
+                />
 
-                    <Button label="Create account" onPress={onSignUpPressed} loading={isLoading} />
-                    <Button
-                        label="Already have an account? Sign in"
-                        variant="link"
-                        onPress={() => navigation.replace(ROUTE_NAMES.AUTH.LOGIN)}
-                    />
-                </View>
-            </KeyboardAvoidingView>
+                <Button label="Create account" onPress={onSignUpPressed} loading={isLoading} />
+                <Button
+                    label="Already have an account? Sign in"
+                    variant="link"
+                    onPress={() => navigation.replace(ROUTE_NAMES.AUTH.LOGIN)}
+                />
+            </View>
         </Screen>
     );
 }
-
-const styles = StyleSheet.create({
-    flex: { flex: 1 },
-});

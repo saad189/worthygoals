@@ -24,5 +24,5 @@ npm run e2e:ios
 ```
 
 Selectors are VoiceOver labels (`accessibilityLabel`), not visible text, where
-they differ — e.g. tabs are `"goals, tab, 2 of 6"`, task rows `"Answer for …"`.
+they differ — e.g. tabs are `"goals, tab, 2 of 5"`, task rows `"Answer for …"`.
 If a flow can't find something, `maestro hierarchy` shows what the app exposes.

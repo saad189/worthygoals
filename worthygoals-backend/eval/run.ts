@@ -4,7 +4,12 @@ import * as yaml from 'js-yaml';
 import OpenAI from 'openai';
 import { judgeOutput } from './judge';
 import { PersonalityLoader } from '../src/core/personalities/personality.loader';
-import { PersonalityService } from '../src/core/personalities/personality.service';
+import type { Goal, Task } from '../src/database/models';
+import { SafetyService } from '../src/core/safety/safety.service';
+import {
+  DISTRESS_RULE,
+  PersonalityService,
+} from '../src/core/personalities/personality.service';
 
 const TONE_THRESHOLD = 7.0;
 const DRY_RUN = process.argv.includes('--dry-run');
@@ -24,12 +29,20 @@ interface GoldenCase {
   reference: string;
   /** What memory would hold for this user; continuity cases depend on it. */
   memory_seed?: string;
+  /** The task it is about: sends the lines the app adds to every answer. */
+  task?: string;
+  /** What those lines quote; the cost and reward only on a miss they chose. */
+  goal?: Partial<Goal>;
+  /** A repeating task, answered on the day it was due (`dueOn`, in quotes). */
+  repeats?: Pick<Task, 'repeatFrequency' | 'repeatDays'> & { dueOn: string };
 }
 
 interface GoldenFile {
   personality: string;
   event: string;
   context: Record<string, string>;
+  /** For every case that doesn't name its own. */
+  task?: string;
   cases: GoldenCase[];
   /** Golden file name without extension — `default` and `continuity` share an event. */
   file: string;
@@ -125,6 +138,13 @@ async function run(): Promise<void> {
     process.exit(1);
   }
 
+  // Only here: it loads the database models, and the dry run is on every commit.
+  const { dealLine, nextDay, reactionLines } = await import(
+    '../src/modules/tasks/tasks.service'
+  );
+  const safety = new SafetyService();
+  const unsafe = (text: string) => safety.isCrisisSignal(text);
+
   const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
   const results: FileResult[] = [];
   let anyFailed = false;
@@ -157,11 +177,26 @@ async function run(): Promise<void> {
     console.log(`\n[${gf.personality}/${gf.file}]`);
 
     for (const c of gf.cases) {
+      const task = c.task ?? gf.task;
+      const goal = { title: '', pushLevel: 0, ...c.goal };
+      const lines = task
+        ? reactionLines({
+            task,
+            goal,
+            done: gf.event === 'task.completed',
+            unsafe,
+            // What the app says for a tapped reason (MISS_LINE).
+            noReason: /^I (couldn't|forgot to|chose not to) do "/.test(c.user),
+            next: c.repeats && nextDay(c.repeats, c.repeats.dueOn),
+            deal: dealLine(goal, unsafe),
+          })
+        : [];
       const genResp = await openai.chat.completions.create({
         model: process.env.OPENAI_MODEL ?? 'gpt-4o-mini',
-        // Same shape the gateway sends: persona first, then memory as its
-        // own system message. memory_seed was never sent, so continuity
-        // cases asked about "my knee again" with no history at all.
+        // Same shape the gateway sends: persona first, then memory as its own
+        // system message, the caller's lines, then the distress rule.
+        // memory_seed was never sent, so continuity cases asked about "my knee
+        // again" with no history at all.
         messages: [
           { role: 'system', content: systemPrompt },
           ...(c.memory_seed
@@ -172,6 +207,8 @@ async function run(): Promise<void> {
                 },
               ]
             : []),
+          ...lines.map((content) => ({ role: 'system' as const, content })),
+          { role: 'system', content: DISTRESS_RULE },
           { role: 'user', content: c.user },
         ],
         temperature: personality.routing.temperature ?? 0.6,

@@ -4,6 +4,9 @@ import { LocationCoordinates } from '@/models';
 import { getTimeLeftTillEndOfDay } from './DateUtil';
 import { USER_LOCATION } from '@/constants';
 
+/** With no fix available the OS can take 10+ seconds to give up. */
+const FIX_TIMEOUT_MS = 3_000;
+
 /**
  * Best-effort read of the user's coordinates.
  *
@@ -32,9 +35,13 @@ export async function getUserLocaltionLocal(): Promise<LocationCoordinates | nul
         const { status } = await Location.requestForegroundPermissionsAsync();
         if (status !== Location.PermissionStatus.GRANTED) return null;
 
-        const location = await Location.getCurrentPositionAsync({
-            accuracy: Location.Accuracy.High,
-        });
+        const location =
+            (await Location.getLastKnownPositionAsync()) ??
+            (await Promise.race([
+                Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }),
+                new Promise<null>((resolve) => setTimeout(resolve, FIX_TIMEOUT_MS, null)),
+            ]));
+        if (!location) return null;
 
         return {
             latitude: location.coords.latitude,

@@ -8,7 +8,7 @@ tags: [smoke]
 - assertVisible: "UP NEXT"
 # The week strip sits below the task list; scroll it into view.
 - scrollUntilVisible:
-    element: "Open the weekly review"
+    element: "Open the weekly review.*"
     direction: DOWN
 - assertVisible: "goals, tab.*"
 - assertVisible: "team, tab.*"

@@ -161,6 +161,7 @@ export class GdprService {
         tier: user.tier,
         tone: user.tone,
         personalityId: user.personalityId,
+        checkInHour: user.checkInHour,
         createdAt: user.dateAdded,
       },
       goals: goals.map((g) => ({

@@ -1651,6 +1651,10 @@
           "timezone": {
             "type": "string",
             "description": "IANA zone every \"today\" is computed in; the app re-sends it on change."
+          },
+          "checkInHour": {
+            "type": "number",
+            "description": "The hour of the evening push in that zone, 17 to 22."
           }
         },
         "required": [
@@ -1665,7 +1669,15 @@
       },
       "UpdateUserDto": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "checkInHour": {
+            "type": "integer",
+            "minimum": 17,
+            "maximum": 22,
+            "example": 20,
+            "description": "The hour of the evening push, in the user’s own zone. Evenings only."
+          }
+        }
       },
       "CreateUserDto": {
         "type": "object",
@@ -2452,6 +2464,10 @@
             "type": "string",
             "description": "The user's IANA zone, sent by the app whenever the device's zone changes.\nEvery \"today\" — the today screen, roll-forward, streaks, the week window,\npush hours — is computed in it, never in the server's zone."
           },
+          "checkInHour": {
+            "type": "number",
+            "description": "The hour, in `timezone`, the evening push goes out. Limited to\nCHECK_IN_HOURS by UpdateUserDto."
+          },
           "role": {
             "$ref": "#/components/schemas/Role"
           },
@@ -2497,6 +2513,7 @@
           "tone",
           "personalityId",
           "timezone",
+          "checkInHour",
           "role",
           "conversations",
           "messages",
@@ -2726,7 +2743,9 @@
         "type": "object",
         "properties": {
           "mentorId": {
-            "type": "number"
+            "type": "number",
+            "minimum": 1,
+            "maximum": 2147483647
           },
           "title": {
             "type": "string",
@@ -2869,7 +2888,8 @@
                 3,
                 6
               ]
-            }
+            },
+            "description": "frequency: daily, weekly or monthly. With weekly, days: the weekdays it falls on, 1 = Monday to 7 = Sunday"
           },
           "category": {
             "enum": [
@@ -2882,6 +2902,14 @@
           "description": {
             "type": "string",
             "example": "Maintain a weekly schedule of long-run, tempo, and recovery runs."
+          },
+          "safetyFlag": {
+            "type": "boolean",
+            "description": "Set when what the user typed reads as a crisis. Nothing was drafted."
+          },
+          "crisisResponse": {
+            "type": "string",
+            "description": "The safe response with crisis resources, when safetyFlag."
           }
         },
         "required": [
@@ -2911,6 +2939,8 @@
           },
           "mentorId": {
             "type": "number",
+            "minimum": 1,
+            "maximum": 2147483647,
             "example": 1
           },
           "costText": {
@@ -2933,11 +2963,18 @@
             "type": "object",
             "additionalProperties": true,
             "example": {
-              "frequency": "daily"
-            }
+              "frequency": "weekly",
+              "days": [
+                2,
+                4
+              ]
+            },
+            "description": "frequency: daily, weekly or monthly. With weekly, days: the weekdays it falls on, 1 = Monday to 7 = Sunday"
           },
           "stakeAmount": {
             "type": "number",
+            "minimum": 0,
+            "maximum": 99999999.99,
             "example": 50
           },
           "imageUri": {
@@ -3004,6 +3041,10 @@
           "stakeAmount": {
             "type": "number"
           },
+          "pushLevel": {
+            "type": "number",
+            "description": "0 is normal; each \"Push harder\" adds one, up to 3."
+          },
           "imageUri": {
             "type": "string"
           },
@@ -3022,6 +3063,7 @@
           "title",
           "category",
           "status",
+          "pushLevel",
           "createdAt",
           "updatedAt"
         ]
@@ -3049,6 +3091,8 @@
           },
           "mentorId": {
             "type": "number",
+            "minimum": 1,
+            "maximum": 2147483647,
             "example": 1
           },
           "costText": {
@@ -3063,24 +3107,42 @@
             "type": "string",
             "maxLength": 1000
           },
-          "deadline": {
-            "type": "string",
-            "example": "2026-12-31T00:00:00.000Z"
-          },
           "repeatRule": {
             "type": "object",
             "additionalProperties": true,
             "example": {
-              "frequency": "daily"
-            }
-          },
-          "stakeAmount": {
-            "type": "number",
-            "example": 50
+              "frequency": "weekly",
+              "days": [
+                2,
+                4
+              ]
+            },
+            "description": "frequency: daily, weekly or monthly. With weekly, days: the weekdays it falls on, 1 = Monday to 7 = Sunday"
           },
           "imageUri": {
             "type": "string",
             "maxLength": 512
+          },
+          "deadline": {
+            "type": "string",
+            "nullable": true,
+            "example": "2026-12-31",
+            "description": "null removes the deadline"
+          },
+          "stakeAmount": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 99999999.99,
+            "example": 50,
+            "description": "null removes the stake"
+          },
+          "pushLevel": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 3,
+            "example": 0,
+            "description": "How hard the mentor pushes on this goal. \"Push harder\" raises it one step at a time; it can be lowered to any level"
           },
           "status": {
             "type": "string",
@@ -3177,6 +3239,21 @@
             ],
             "type": "string",
             "default": "none"
+          },
+          "repeatDays": {
+            "minItems": 1,
+            "uniqueItems": true,
+            "example": [
+              2,
+              4
+            ],
+            "description": "Weekly only: the weekdays it falls on, 1 = Monday to 7 = Sunday. Without them it is every seven days",
+            "type": "array",
+            "items": {
+              "type": "number",
+              "maximum": 7,
+              "minimum": 1
+            }
           }
         },
         "required": [
@@ -3298,6 +3375,14 @@
               "monthly"
             ],
             "type": "string"
+          },
+          "repeatDays": {
+            "nullable": true,
+            "description": "The weekdays a weekly task falls on: ISO, 1 = Monday to 7 = Sunday. Null\nis every seven days from the last one, and all a task from before had.",
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
           },
           "occurrenceIndex": {
             "type": "number",
@@ -3499,6 +3584,11 @@
             "type": "string",
             "maxLength": 64,
             "description": "Personality ID for mentor reaction generation"
+          },
+          "answeredAt": {
+            "type": "string",
+            "description": "When the user answered, for an answer sent late (offline). Ignored, in favour of now, if it is in the future, before the task existed, or over 7 days old",
+            "example": "2026-06-01T21:30:00.000Z"
           }
         },
         "required": [
@@ -3544,9 +3634,10 @@
             "maxLength": 64,
             "description": "Personality ID for mentor reaction generation"
           },
-          "pushHarder": {
-            "type": "boolean",
-            "description": "Seriousness check \"Push harder\": raise this goal's push level (capped) before the mentor reacts"
+          "answeredAt": {
+            "type": "string",
+            "description": "When the user answered, for an answer sent late (offline). Ignored, in favour of now, if it is in the future, before the task existed, or over 7 days old",
+            "example": "2026-06-01T21:30:00.000Z"
           }
         },
         "required": [
@@ -3673,6 +3764,13 @@
           },
           "todayProgress": {
             "$ref": "#/components/schemas/TodayProgressDto"
+          },
+          "yesterdaysTasks": {
+            "description": "Repeating tasks left unanswered on the user's previous day, in active\ngoals. Not part of todayProgress or the goals' today counts.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskSummaryDto"
+            }
           }
         },
         "required": [
@@ -3877,7 +3975,7 @@
           },
           "safetyFlag": {
             "type": "boolean",
-            "description": "Set when the status tripped the crisis gate: no mentor reactions were generated."
+            "description": "Set when the text reads as a crisis. Mentors do not react to such a post."
           },
           "crisisResponse": {
             "type": "string",
@@ -3910,6 +4008,25 @@
           "text"
         ]
       },
+      "SkipReasonsDto": {
+        "type": "object",
+        "properties": {
+          "couldnt": {
+            "type": "number"
+          },
+          "forgot": {
+            "type": "number"
+          },
+          "chose_not_to": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "couldnt",
+          "forgot",
+          "chose_not_to"
+        ]
+      },
       "GoalWeekRowDto": {
         "type": "object",
         "properties": {
@@ -3938,6 +4055,14 @@
             "type": "number",
             "description": "thisWeekCount − lastWeekCount."
           },
+          "skipReasons": {
+            "description": "This week's skips by the reason given. Counts only: never what the user wrote.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SkipReasonsDto"
+              }
+            ]
+          },
           "trend": {
             "enum": [
               "up",
@@ -3953,6 +4078,10 @@
           "commentary": {
             "type": "string",
             "description": "The goal's mentor reacting to the week, in voice."
+          },
+          "safetyFlag": {
+            "type": "boolean",
+            "description": "Set when the title reads as a crisis. commentary is then the help lines, from no mentor."
           }
         },
         "required": [

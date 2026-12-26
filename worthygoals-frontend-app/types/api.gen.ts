@@ -572,8 +572,16 @@ export interface components {
             personalityId?: string | null;
             /** @description IANA zone every "today" is computed in; the app re-sends it on change. */
             timezone?: string;
+            /** @description The hour of the evening push in that zone, 17 to 22. */
+            checkInHour?: number;
         };
-        UpdateUserDto: Record<string, never>;
+        UpdateUserDto: {
+            /**
+             * @description The hour of the evening push, in the user’s own zone. Evenings only.
+             * @example 20
+             */
+            checkInHour?: number;
+        };
         CreateUserDto: {
             /**
              * Format: email
@@ -888,6 +896,11 @@ export interface components {
              *     push hours — is computed in it, never in the server's zone.
              */
             timezone: string;
+            /**
+             * @description The hour, in `timezone`, the evening push goes out. Limited to
+             *     CHECK_IN_HOURS by UpdateUserDto.
+             */
+            checkInHour: number;
             role: components["schemas"]["Role"];
             conversations: components["schemas"]["Conversation"][];
             messages: components["schemas"]["Message"][];
@@ -1008,6 +1021,7 @@ export interface components {
             /** @example 2026-10-01T00:00:00.000Z */
             deadline?: string;
             /**
+             * @description frequency: daily, weekly or monthly. With weekly, days: the weekdays it falls on, 1 = Monday to 7 = Sunday
              * @example {
              *       "frequency": "weekly",
              *       "days": [
@@ -1024,6 +1038,10 @@ export interface components {
             category?: "power" | "knowledge" | "spiritual";
             /** @example Maintain a weekly schedule of long-run, tempo, and recovery runs. */
             description?: string;
+            /** @description Set when what the user typed reads as a crisis. Nothing was drafted. */
+            safetyFlag?: boolean;
+            /** @description The safe response with crisis resources, when safetyFlag. */
+            crisisResponse?: string;
         };
         CreateGoalDto: {
             /** @example 20-minute morning run */
@@ -1042,8 +1060,13 @@ export interface components {
             /** @example 2026-12-31T00:00:00.000Z */
             deadline?: string;
             /**
+             * @description frequency: daily, weekly or monthly. With weekly, days: the weekdays it falls on, 1 = Monday to 7 = Sunday
              * @example {
-             *       "frequency": "daily"
+             *       "frequency": "weekly",
+             *       "days": [
+             *         2,
+             *         4
+             *       ]
              *     }
              */
             repeatRule?: {
@@ -1072,6 +1095,8 @@ export interface components {
                 [key: string]: unknown;
             };
             stakeAmount?: number;
+            /** @description 0 is normal; each "Push harder" adds one, up to 3. */
+            pushLevel: number;
             imageUri?: string;
             /** Format: date-time */
             createdAt: string;
@@ -1092,19 +1117,35 @@ export interface components {
             costText?: string;
             benefitText?: string;
             failureText?: string;
-            /** @example 2026-12-31T00:00:00.000Z */
-            deadline?: string;
             /**
+             * @description frequency: daily, weekly or monthly. With weekly, days: the weekdays it falls on, 1 = Monday to 7 = Sunday
              * @example {
-             *       "frequency": "daily"
+             *       "frequency": "weekly",
+             *       "days": [
+             *         2,
+             *         4
+             *       ]
              *     }
              */
             repeatRule?: {
                 [key: string]: unknown;
             };
-            /** @example 50 */
-            stakeAmount?: number;
             imageUri?: string;
+            /**
+             * @description null removes the deadline
+             * @example 2026-12-31
+             */
+            deadline?: string | null;
+            /**
+             * @description null removes the stake
+             * @example 50
+             */
+            stakeAmount?: number | null;
+            /**
+             * @description How hard the mentor pushes on this goal. "Push harder" raises it one step at a time; it can be lowered to any level
+             * @example 0
+             */
+            pushLevel?: number;
             /** @enum {string} */
             status?: "active" | "paused" | "completed" | "archived";
         };
@@ -1138,6 +1179,14 @@ export interface components {
              * @enum {string}
              */
             repeatFrequency?: "none" | "daily" | "weekly" | "monthly";
+            /**
+             * @description Weekly only: the weekdays it falls on, 1 = Monday to 7 = Sunday. Without them it is every seven days
+             * @example [
+             *       2,
+             *       4
+             *     ]
+             */
+            repeatDays?: number[];
         };
         TaskCompletion: {
             id: string;
@@ -1180,6 +1229,11 @@ export interface components {
             dueOn?: string;
             /** @enum {string} */
             repeatFrequency: "none" | "daily" | "weekly" | "monthly";
+            /**
+             * @description The weekdays a weekly task falls on: ISO, 1 = Monday to 7 = Sunday. Null
+             *     is every seven days from the last one, and all a task from before had.
+             */
+            repeatDays?: number[] | null;
             /** @description Populated for recurring instances: which occurrence # is this */
             occurrenceIndex: number;
             /** @description UUID of the parent recurring task (null for originals) */
@@ -1249,6 +1303,11 @@ export interface components {
             memoryPictureId?: string;
             /** @description Personality ID for mentor reaction generation */
             personalityId?: string;
+            /**
+             * @description When the user answered, for an answer sent late (offline). Ignored, in favour of now, if it is in the future, before the task existed, or over 7 days old
+             * @example 2026-06-01T21:30:00.000Z
+             */
+            answeredAt?: string;
         };
         TaskCompletionResponseDto: {
             data: components["schemas"]["TaskCompletion"];
@@ -1263,8 +1322,11 @@ export interface components {
             freeText?: string;
             /** @description Personality ID for mentor reaction generation */
             personalityId?: string;
-            /** @description Seriousness check "Push harder": raise this goal's push level (capped) before the mentor reacts */
-            pushHarder?: boolean;
+            /**
+             * @description When the user answered, for an answer sent late (offline). Ignored, in favour of now, if it is in the future, before the task existed, or over 7 days old
+             * @example 2026-06-01T21:30:00.000Z
+             */
+            answeredAt?: string;
         };
         TaskExplanationResponseDto: {
             data: components["schemas"]["TaskExplanation"];
@@ -1300,6 +1362,11 @@ export interface components {
             weekCompletions: number[];
             goals: components["schemas"]["GoalSummaryDto"][];
             todayProgress: components["schemas"]["TodayProgressDto"];
+            /**
+             * @description Repeating tasks left unanswered on the user's previous day, in active
+             *     goals. Not part of todayProgress or the goals' today counts.
+             */
+            yesterdaysTasks?: components["schemas"]["TaskSummaryDto"][];
         };
         RegisterTokenDto: {
             /** @example ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx] */
@@ -1365,7 +1432,7 @@ export interface components {
             /** @description Presigned GET url for the attached photo, if any. */
             imageUrl?: string | null;
             reactions: components["schemas"]["StatusReactionDto"][];
-            /** @description Set when the status tripped the crisis gate: no mentor reactions were generated. */
+            /** @description Set when the text reads as a crisis. Mentors do not react to such a post. */
             safetyFlag?: boolean;
             /** @description The safe response with crisis resources, when safetyFlag. */
             crisisResponse?: string;
@@ -1382,6 +1449,11 @@ export interface components {
              */
             mediaId?: string;
         };
+        SkipReasonsDto: {
+            couldnt: number;
+            forgot: number;
+            chose_not_to: number;
+        };
         GoalWeekRowDto: {
             goalId: string;
             title: string;
@@ -1394,12 +1466,16 @@ export interface components {
             lastWeekCount: number;
             /** @description thisWeekCount − lastWeekCount. */
             delta: number;
+            /** @description This week's skips by the reason given. Counts only: never what the user wrote. */
+            skipReasons?: components["schemas"]["SkipReasonsDto"];
             /** @enum {string} */
             trend: "up" | "flat" | "down";
             /** @description No completions this week — the row to talk about. */
             danger: boolean;
             /** @description The goal's mentor reacting to the week, in voice. */
             commentary: string;
+            /** @description Set when the title reads as a crisis. commentary is then the help lines, from no mentor. */
+            safetyFlag?: boolean;
         };
         WeeklyReviewDto: {
             /** @description Monday 00:00 of the week under review (ISO). */

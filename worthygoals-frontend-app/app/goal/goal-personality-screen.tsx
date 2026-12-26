@@ -6,9 +6,10 @@
  * renders on-brand even before the backend mentor table is reseeded; the real
  * backend mentorId is merged in by slug when available (U2 handoff). U5 reskin.
  */
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, View } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
+import { usePreventRemove } from '@react-navigation/native';
 import type { ApiCreateGoalPayload } from '@/types/api';
 
 import { Button, Card, Header, MentorAvatar, Screen, StepDots, Text } from '@/components/ui';
@@ -81,7 +82,7 @@ export default function GoalPersonalityScreen() {
 
   const selectedPersona = personaBySlug(selected)!;
   // The contract is confirmed in the chosen mentor's own colour (§F).
-  const { accent } = useAppTheme(selected);
+  const { voice } = useAppTheme(selected);
 
   // Sending mentorId: undefined is accepted by the DTO and then silently
   // resolves to Marcus in the weekly review — for the life of the goal. A goal
@@ -103,6 +104,22 @@ export default function GoalPersonalityScreen() {
       setSubmitting(false);
     }
   };
+
+  // Left while it is being signed, the goal could be signed again from step 2.
+  // This is for a swipe and Android's back; signing itself leaves by another action.
+  const busy = saving || submitting;
+  const navigation = useNavigation();
+  usePreventRemove(busy, ({ data: { action } }) => {
+    if (action.type === 'GO_BACK' || action.type === 'POP') return;
+    navigation.dispatch({ source: undefined, ...action }); // as step 2 does
+  });
+  // Blocked, the swipe still slid the page away and back. The stack around the
+  // wizard takes a swipe this one refuses, so both are told.
+  useEffect(() => {
+    for (const nav of [navigation, navigation.getParent()]) {
+      nav?.setOptions({ gestureEnabled: !busy });
+    }
+  }, [navigation, busy]);
 
   const signGoal = async () => {
     if (!parsedGoal) {
@@ -150,11 +167,20 @@ export default function GoalPersonalityScreen() {
         <StepDots total={3} active={2} />
         <Text variant="mono">3 / 3</Text>
       </View>
-      <Header title="Who's going to hold you to this?" />
+      <Header
+        title="Who's going to hold you to this?"
+        onBack={() => router.back()}
+        backDisabled={busy}
+      />
 
       <View style={{ gap: space['4'] }}>
         {PERSONALITIES.map((p) => (
-          <Card key={p.slug} selected={p.slug === selected} onPress={() => setPicked(p.slug)}>
+          <Card
+            key={p.slug}
+            selected={p.slug === selected}
+            onPress={() => setPicked(p.slug)}
+            accessibilityLabel={`${p.name}, ${p.role}`}
+          >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space['4'] }}>
               <MentorAvatar mentor={p.slug} size={48} />
               <View style={{ flex: 1 }}>
@@ -175,21 +201,21 @@ export default function GoalPersonalityScreen() {
             marginBottom: space['3'],
           }}
         >
-          <MentorAvatar mentor={selected} size={26} />
-          <Text variant="eyebrow" style={{ color: accent }}>
-            {selectedPersona.name}
-          </Text>
-          <Text variant="eyebrow" style={{ marginLeft: 'auto' }}>
-            WILL CONFIRM
-          </Text>
+          <MentorAvatar mentor={selected} size={26} decorative />
+          <Text variant="eyebrow">{selectedPersona.name}</Text>
         </View>
-        <Text variant="display" style={{ fontSize: 18, lineHeight: 24, color: accent }}>
+        {/* As far as reading copy: at a headline's limit it ended up smaller than "the steady one". */}
+        <Text
+          variant="display"
+          maxFontSizeMultiplier={1.6}
+          style={[{ fontSize: 18, lineHeight: 24 }, voice]}
+        >
           {`“${selectedPersona.sampleLine}”`}
         </Text>
       </Card>
 
       <View style={{ marginTop: space['8'], paddingBottom: space['4'], gap: space['1'] }}>
-        <Button label="Sign me up" onPress={handleSign} loading={saving || submitting} disabled={saving || submitting} />
+        <Button label="Sign me up" onPress={handleSign} loading={busy} disabled={busy} />
         <Text variant="muted" style={{ textAlign: 'center' }}>
           One tap = a verbal contract.
         </Text>

@@ -4,7 +4,7 @@
  * the back affordance.
  */
 import React, { useReducer, useState } from 'react';
-import { Keyboard, KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
+import { Keyboard, View } from 'react-native';
 import {
     ParamListBase,
     RouteProp,
@@ -54,7 +54,7 @@ export default function VerifyEmailScreen() {
 
     const onSubmitPressed = async () => {
         if (!formState.code.value) {
-            dispatch({ type: 'SET_ERROR', payload: 'Code cannot be empty!' });
+            dispatch({ type: 'SET_ERROR', payload: 'Enter the code from the email.' });
             return;
         }
 
@@ -64,8 +64,8 @@ export default function VerifyEmailScreen() {
 
             await authService.verifyEmail({ email, code: formState.code.value });
 
-            showSuccessMessage('Email Verified!');
-            navigation.navigate(ROUTE_NAMES.AUTH.LOGIN);
+            showSuccessMessage('Email confirmed. Now sign in.');
+            navigation.navigate(ROUTE_NAMES.AUTH.LOGIN, { email });
         } catch (error: any) {
             showErrorMessage(error.message);
         } finally {
@@ -89,44 +89,35 @@ export default function VerifyEmailScreen() {
     };
 
     return (
-        <Screen scroll edges={['bottom']}>
-            <KeyboardAvoidingView
-                behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-                style={styles.flex}
-            >
-                <View style={{ flex: 1, justifyContent: 'center' }}>
-                    <Header eyebrow="ONE-TIME CODE" title="Check your inbox." />
+        <Screen scroll avoidKeyboard edges={['bottom']}>
+            <View style={{ flex: 1, justifyContent: 'center' }}>
+                <Header eyebrow="ONE-TIME CODE" title="Check your inbox." />
 
-                    <Field
-                        label="Code"
-                        returnKeyType="done"
-                        value={formState.code.value}
-                        onChangeText={(text: string) => dispatch({ type: 'UPDATE_CODE', payload: text })}
-                        onSubmitEditing={onSubmitPressed}
-                        errorText={formState.code.error}
-                        keyboardType="number-pad"
-                        description={`Please enter the code received on ${email}`}
-                    />
+                <Field
+                    label="Code"
+                    returnKeyType="done"
+                    value={formState.code.value}
+                    onChangeText={(text: string) => dispatch({ type: 'UPDATE_CODE', payload: text })}
+                    onSubmitEditing={onSubmitPressed}
+                    errorText={formState.code.error}
+                    keyboardType="number-pad"
+                    description={`Enter the code we sent to ${email}.`}
+                />
 
-                    <Button
-                        label="Verify"
-                        onPress={onSubmitPressed}
-                        loading={isLoading}
-                        disabled={isLoading}
-                    />
-                    <Button
-                        label="Resend code"
-                        variant="link"
-                        onPress={onResendPressed}
-                        loading={resending}
-                        disabled={resending}
-                    />
-                </View>
-            </KeyboardAvoidingView>
+                <Button
+                    label="Verify"
+                    onPress={onSubmitPressed}
+                    loading={isLoading}
+                    disabled={isLoading}
+                />
+                <Button
+                    label="Resend code"
+                    variant="link"
+                    onPress={onResendPressed}
+                    loading={resending}
+                    disabled={resending}
+                />
+            </View>
         </Screen>
     );
 }
-
-const styles = StyleSheet.create({
-    flex: { flex: 1 },
-});

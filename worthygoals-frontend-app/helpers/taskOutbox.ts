@@ -1,3 +1,4 @@
+import { Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import axios from 'axios';
 import { tasksService } from '@/services/tasks.service';
@@ -5,6 +6,9 @@ import userService from '@/services/UserService';
 import { CompleteTaskPayload, ExplainTaskPayload } from '@/models';
 
 const OUTBOX_KEY = 'wg_task_outbox';
+
+/** What the user is told when their answer goes in the queue, online or not. */
+export const ANSWER_QUEUED = "Your answer is saved on this phone. It'll be sent as soon as it can be.";
 
 type OutboxEntry =
   | { type: 'complete'; taskId: string; payload: CompleteTaskPayload; queuedAt: number }
@@ -19,19 +23,25 @@ type OutboxEntry =
     };
 
 /**
- * Worth queueing for later: the request never got an answer, or the server
- * failed. A 4xx is an answer — replaying it can only get the same one, and
- * used to sit in the queue forever, re-sent on every foreground.
+ * Refused because of the session or the rate limit, not the entry, so every
+ * other entry would be refused too. A 401 gets here when the token refresh
+ * itself failed on the network or a 5xx; a session that is really over signs
+ * the user out, which clears the queue.
+ */
+function isRefusedForNow(err: unknown): boolean {
+  return axios.isAxiosError(err) && [401, 429].includes(err.response?.status ?? 0);
+}
+
+/**
+ * Worth queueing for later: the request never got an answer, the server
+ * failed or timed out, or it said "not now". Any other 4xx is an answer —
+ * replaying it can only get the same one, and used to sit in the queue
+ * forever, re-sent on every foreground.
  */
 export function isRetryable(err: unknown): boolean {
   if (!axios.isAxiosError(err)) return false;
   const status = err.response?.status;
-  return status === undefined || status >= 500;
-}
-
-/** 409 "already completed/explained today": the server has it. */
-export function isAlreadyDone(err: unknown): boolean {
-  return axios.isAxiosError(err) && err.response?.status === 409;
+  return status === undefined || status >= 500 || status === 408 || isRefusedForNow(err);
 }
 
 // Every read-modify-write of the queue runs through this chain. drainOutbox
@@ -44,9 +54,16 @@ function withLock<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
+/**
+ * When the queue was last cleared. A request still in flight at sign-out can
+ * fail afterwards; its answer belongs to the user who left, so it isn't queued.
+ */
+let clearedAt = 0;
+
 /** Called on sign-out: the queue holds the previous user's reflections and
  * onboarding choice, and would otherwise replay them under the next user. */
 export function clearOutbox(): Promise<void> {
+  clearedAt = Date.now();
   return withLock(() => AsyncStorage.removeItem(OUTBOX_KEY));
 }
 
@@ -63,26 +80,48 @@ async function writeQueue(queue: OutboxEntry[]): Promise<void> {
   await AsyncStorage.setItem(OUTBOX_KEY, JSON.stringify(queue));
 }
 
+/**
+ * `answeredAt` is when the user tapped, not when the request gave up. False when
+ * the user has signed out since, and nothing was kept.
+ */
 export function enqueueComplete(
   taskId: string,
   payload: CompleteTaskPayload,
-): Promise<void> {
+  answeredAt = Date.now(),
+): Promise<boolean> {
   return withLock(async () => {
+    if (answeredAt < clearedAt) return false;
     const queue = await readQueue();
-    queue.push({ type: 'complete', taskId, payload, queuedAt: Date.now() });
+    queue.push({ type: 'complete', taskId, payload, queuedAt: answeredAt });
     await writeQueue(queue);
+    return true;
   });
 }
 
 export function enqueueExplain(
   taskId: string,
   payload: ExplainTaskPayload,
-): Promise<void> {
+  answeredAt = Date.now(),
+): Promise<boolean> {
   return withLock(async () => {
+    if (answeredAt < clearedAt) return false;
     const queue = await readQueue();
-    queue.push({ type: 'explain', taskId, payload, queuedAt: Date.now() });
+    queue.push({ type: 'explain', taskId, payload, queuedAt: answeredAt });
     await writeQueue(queue);
+    return true;
   });
+}
+
+/**
+ * What each answer in the queue makes of its task. Not behind the lock: a drain
+ * holds that for as long as the mentors take to reply.
+ */
+export async function queuedAnswers() {
+  return (await readQueue()).flatMap((e) =>
+    e.type === 'onboarding'
+      ? []
+      : [{ taskId: e.taskId, status: e.type === 'complete' ? ('completed' as const) : ('skipped' as const) }],
+  );
 }
 
 /**
@@ -111,8 +150,8 @@ export function enqueueOnboarding(choice: {
 
 /**
  * Drains the outbox — wired to app start + foreground via useOutboxDrain.
- * Returns the number of entries successfully synced so callers can
- * invalidate stale queries only when something actually changed.
+ * Returns the number of entries the server settled, so callers refetch only
+ * when something changed. One it refused counts: its tick has to go.
  */
 export async function drainOutbox(): Promise<number> {
   // Held for the whole drain: enqueues wait for it rather than racing it.
@@ -121,24 +160,41 @@ export async function drainOutbox(): Promise<number> {
     if (!queue.length) return 0;
 
     const remaining: OutboxEntry[] = [];
-    let synced = 0;
-    for (const entry of queue) {
+    let settled = 0;
+    let resources: string | undefined;
+    for (const [i, entry] of queue.entries()) {
+      // The day the user answered is the day it counts for, not the day the
+      // phone got back online. Live requests leave it to the server's clock.
+      // A payload that names its own time (a task from an earlier day) keeps it.
+      const answeredAt = new Date(entry.queuedAt).toISOString();
       try {
         if (entry.type === 'complete') {
-          await tasksService.complete(entry.taskId, entry.payload);
+          const reply = await tasksService.complete(entry.taskId, { answeredAt, ...entry.payload });
+          if (reply?.safetyFlag) resources = reply.mentorReaction;
         } else if (entry.type === 'explain') {
-          await tasksService.explain(entry.taskId, entry.payload);
+          const reply = await tasksService.explain(entry.taskId, { answeredAt, ...entry.payload });
+          if (reply?.safetyFlag) resources = reply.mentorReaction;
         } else {
           await userService.updateOnboarding(entry.choice);
         }
-        synced += 1;
+        settled += 1;
       } catch (err) {
-        if (isAlreadyDone(err)) synced += 1;
-        else if (isRetryable(err)) remaining.push(entry);
-        // any other 4xx: the server rejected it for good — drop it
+        if (isRefusedForNow(err)) {
+          // Asking for the rest now is pointless: keep them for the next drain.
+          remaining.push(...queue.slice(i));
+          break;
+        } else if (isRetryable(err)) {
+          remaining.push(entry);
+        } else {
+          // A 409: the server has it. Any other 4xx: rejected for good. Drop it.
+          settled += 1;
+        }
       }
     }
     await writeQueue(remaining);
-    return synced;
+    // The mentor's reaction to a late answer is dropped, but not this: the sheet
+    // it was written in closed offline, before anyone had read the words.
+    if (resources) Alert.alert('You matter more than any goal', resources);
+    return settled;
   });
 }

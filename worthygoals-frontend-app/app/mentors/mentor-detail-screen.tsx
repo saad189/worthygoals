@@ -21,7 +21,7 @@ import {
 import { StackNavigationProp } from "@react-navigation/stack";
 
 import { Button, Card, MentorAvatar, Screen, Text } from "@/components/ui";
-import { useAppTheme } from "@/hooks/useAppTheme";
+import { mentorVoice, useAppTheme } from "@/hooks/useAppTheme";
 import { ROUTE_NAMES } from "@/constants";
 import mentorService from "@/services/mentor.service";
 import conversationsService from "@/services/conversations.service";
@@ -101,7 +101,7 @@ export default function MentorDetailScreen() {
       </Pressable>
 
       <View style={styles.identity}>
-        <MentorAvatar mentor={mentor?.slug ?? persona?.slug} size={88} />
+        <MentorAvatar mentor={mentor?.slug ?? persona?.slug} size={88} decorative />
         <Text variant="display" style={{ marginTop: space["4"] }}>
           {name}
         </Text>
@@ -117,7 +117,7 @@ export default function MentorDetailScreen() {
           <Text variant="eyebrow" style={{ marginBottom: space["2"] }}>
             {name}
           </Text>
-          <Text variant="display" style={styles.voice}>
+          <Text variant="display" style={[styles.voice, persona && mentorVoice(persona.slug)]}>
             {`"${voice}"`}
           </Text>
         </Card>

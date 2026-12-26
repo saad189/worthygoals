@@ -23,9 +23,6 @@ export function useWeeklyReview() {
     review: query.data ?? null,
     loading: query.isLoading,
     error: query.isError ? 'Failed to load the weekly review' : null,
-    refetch: () => {
-      query.refetch();
-    },
-    refreshing: query.isRefetching,
+    refetch: () => query.refetch(),
   };
 }

@@ -11,6 +11,7 @@
  * completes onboarding.
  */
 import Storage from '@/helpers/StorageUtilAsync';
+import { getUserInStorage, setUserInStorage } from '@/helpers/UserInStorageUtil';
 import userService from '@/services/UserService';
 import { enqueueOnboarding } from '@/helpers/taskOutbox';
 import {
@@ -49,6 +50,9 @@ export const onboardingService = {
       // time the profile is updated" — updateOnboarding's only caller was this
       // line, so nothing ever re-synced it.
       await enqueueOnboarding(sync);
+      // Offline the app shows this copy: without the choice, me said "No mentor yet".
+      const cached = await getUserInStorage().catch(() => null);
+      if (cached) await setUserInStorage({ ...cached, ...sync }).catch(() => undefined);
     }
   },
 

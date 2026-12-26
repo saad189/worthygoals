@@ -12,6 +12,7 @@ import {
   NotFoundException,
   UseGuards,
 } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { UsersService } from './users.service';
@@ -20,6 +21,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ResponseUserDto } from './dto/response-user.dto';
 import { JwtAuthGuard } from 'src/common/guards';
 import { AWSCognitoService } from '../auth/aws-cognito.service';
+import { NotificationsService } from '../notifications/notifications.service';
 
 @ApiTags('User')
 @Controller('users')
@@ -30,6 +32,7 @@ export class UsersController {
     private readonly usersService: UsersService,
     private readonly gdprService: GdprService,
     private readonly cognito: AWSCognitoService,
+    private readonly moduleRef: ModuleRef,
   ) {}
 
   @Get('profile')
@@ -40,12 +43,23 @@ export class UsersController {
 
   @Put('profile')
   @ApiOperation({ summary: 'Update the authenticated user profile' })
-  updateProfile(
+  async updateProfile(
     @Request() req: AuthenticatedRequest,
     @Body() updateUserDto: UpdateUserDto,
   ): Promise<ResponseUserDto> {
     if (!req.user) throw new NotFoundException('User not Logged In');
-    return this.usersService.updateProfile(req.user.sub, updateUserDto);
+    const user = await this.usersService.updateProfile(
+      req.user.sub,
+      updateUserDto,
+    );
+    // Both decide when the next push goes out. Looked up, not injected:
+    // NotificationsModule imports this module, so importing it is a cycle.
+    if (updateUserDto.checkInHour || updateUserDto.timezone) {
+      this.moduleRef
+        .get(NotificationsService, { strict: false })
+        .scheduleSoon(user.id);
+    }
+    return user;
   }
 
   @Post('me/data-export')

@@ -1,0 +1,40 @@
+personality: marcus
+event: task.failed.pushed
+context: {}
+cases:
+  - id: mc-ps-01
+    task: Run 2k
+    goal: { title: Run a 5k, costText: "Sore legs, getting up at 6", pushLevel: 1 }
+    user: I was tired and just didn't feel like it.
+    reference: The goal takes sore legs. How far will you run tomorrow, and at which hour?
+
+  - id: mc-ps-02
+    task: Write 300 words
+    goal: { title: Write 300 words a day, costText: "An hour of TV most nights", benefitText: "A finished draft I can show my sister", pushLevel: 3 }
+    user: I watched a film instead.
+    reference: The goal takes an hour of television most nights. Tomorrow, eight o'clock, three hundred words.
+
+  - id: mc-ps-03
+    task: Run 2k
+    goal: { title: Run a 5k, pushLevel: 3 }
+    user: My legs were too sore.
+    reference: The road has not moved. Tomorrow, at seven o'clock, walk a quarter of it.
+
+  - id: mc-ps-04
+    task: Read 20 pages
+    goal: { title: Read 12 books this year, pushLevel: 2 }
+    user: 'I forgot to do "Read 20 pages".'
+    reference: The pages remain unread. Tomorrow, open the book before you open anything else.
+
+  - id: mc-ps-05
+    task: No takeaway tonight
+    repeats: { repeatFrequency: weekly, repeatDays: [2, 4], dueOn: "2026-10-22" } # a Thursday
+    goal: { title: Save 3000 for a move, pushLevel: 3 }
+    user: 'I forgot to do "No takeaway tonight".'
+    reference: An evening without takeaway is still ahead. Tuesday, at six o'clock, set the pan on the stove.
+
+  - id: mc-ps-06
+    task: Run 3 km
+    goal: { title: Run a 5k, costText: "Early mornings, sore legs and less time on my phone", pushLevel: 3 }
+    user: I just didn't feel like it.
+    reference: The price of the goal is less time on your phone. Tomorrow, at seven o'clock, run the first kilometre.

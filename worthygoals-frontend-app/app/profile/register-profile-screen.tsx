@@ -7,7 +7,6 @@
  */
 import React, { useReducer, useState } from "react";
 import {
-  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -17,9 +16,7 @@ import {
   Keyboard,
 } from "react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";
-import { useNavigation } from "expo-router";
-import { ParamListBase } from "@react-navigation/native";
-import { StackNavigationProp } from "@react-navigation/stack";
+import { router } from "expo-router";
 
 import { Button, Card, Field, Header, Screen, Text } from "@/components/ui";
 import { ROUTE_NAMES } from "@/constants/Routes";
@@ -27,6 +24,7 @@ import { calculateAge, getUserLocationAsync, nameValidator } from "@/helpers";
 import { useAuth, useLoader, useToast } from "@/hooks";
 import userService from "@/services/UserService";
 import { useAppTheme } from "@/hooks/useAppTheme";
+import { deviceTimeZone } from "@/hooks/useTimezoneSync";
 
 const GENDER_OPTIONS = [
   { label: "Male", value: "m" },
@@ -87,7 +85,6 @@ function formReducer(state: FormState, action: FormAction): FormState {
 }
 
 export default function RegisterProfileScreen() {
-  const navigation = useNavigation<StackNavigationProp<ParamListBase>>();
   const { colors, space } = useAppTheme();
   const { isLoading, setLoading } = useLoader();
   const { showErrorMessage, showInfoMessage } = useToast();
@@ -172,19 +169,25 @@ export default function RegisterProfileScreen() {
         // A calendar date, not an instant: the local-midnight Date serialised
         // to UTC, which is the previous day for anyone east of UTC.
         dateOfBirth: toLocalYmd(dateOfBirth.value as Date) as unknown as Date,
+        // Without it the account is on UTC until useTimezoneSync gets through.
+        timezone: deviceTimeZone(),
         ...(coords ?? {}),
       });
 
       if (!createdProfile) throw new Error("Profile creation failed");
 
       setUserProfile(createdProfile);
-      showInfoMessage("Profile Completed!");
+      showInfoMessage("Profile saved.");
 
-      // New user → run the personality-match funnel (U4). The funnel's confirm
-      // screen resets into the tabs once a mentor + tone are chosen.
-      navigation.navigate(ROUTE_NAMES.JOURNEY.self, {
-        screen: ROUTE_NAMES.JOURNEY.INTRO_SCREEN,
-      });
+      // A profile that already existed may have a mentor, and then there is
+      // nothing left to set up. dismissTo: the tabs may already be underneath.
+      if (createdProfile.personalityId) {
+        router.dismissTo(`/${ROUTE_NAMES.TABS.self}/${ROUTE_NAMES.TABS.HOME_SCREEN}` as never);
+        return;
+      }
+      // New user → run the personality-match funnel (U4). Replaced, not pushed:
+      // a submitted form must not be one swipe back.
+      router.replace(`/${ROUTE_NAMES.JOURNEY.self}/${ROUTE_NAMES.JOURNEY.INTRO_SCREEN}` as never);
     } catch (error: any) {
       showErrorMessage(error.message);
     } finally {
@@ -193,143 +196,138 @@ export default function RegisterProfileScreen() {
   };
 
   return (
-    <Screen scroll>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={staticStyles.flex}
+    <Screen scroll avoidKeyboard>
+      <Header
+        eyebrow="BEFORE WE START"
+        title="Who's doing this?"
+        style={{ marginTop: space["4"] }}
+      />
+      <Text variant="muted" style={{ marginBottom: space["6"] }}>
+        So your mentors know who they're talking to.
+      </Text>
+
+      <Field
+        label="First name"
+        returnKeyType="next"
+        value={formState.firstName.value}
+        onChangeText={(text: string) =>
+          dispatch({ type: "UPDATE_FIRST_NAME", payload: text })
+        }
+        errorText={formState.firstName.error}
+      />
+      <Field
+        label="Last name"
+        returnKeyType="next"
+        value={formState.lastName.value}
+        onChangeText={(text: string) =>
+          dispatch({ type: "UPDATE_LAST_NAME", payload: text })
+        }
+        errorText={formState.lastName.error}
+      />
+      <Field
+        label="Email"
+        value={userProfile?.email || ""}
+        autoCapitalize="none"
+        textContentType="emailAddress"
+        keyboardType="email-address"
+        disabled
+      />
+
+      <Text variant="eyebrow" style={{ marginBottom: space["2"] }}>
+        Gender
+      </Text>
+      {/* Above what it is about, as in Field. */}
+      {formState.gender.error ? (
+        <Text variant="muted" color="dangerColor" style={{ marginBottom: space["2"] }}>
+          {formState.gender.error}
+        </Text>
+      ) : null}
+      <View style={[staticStyles.genderRow, { gap: space["3"] }]}>
+        {GENDER_OPTIONS.map((option) => (
+          <Card
+            key={option.value}
+            selected={formState.gender.value === option.value}
+            onPress={() =>
+              dispatch({ type: "UPDATE_GENDER", payload: option.value })
+            }
+            style={staticStyles.genderCard}
+          >
+            <Text variant="label" style={staticStyles.genderLabel}>
+              {option.label}
+            </Text>
+          </Card>
+        ))}
+      </View>
+
+      <Pressable
+        onPress={openDOBPicker}
+        accessibilityRole="button"
+        accessibilityLabel="Date of birth"
+        style={{ marginTop: space["4"] }}
       >
-        <Header
-          eyebrow="BEFORE WE START"
-          title="Who's doing this?"
-          style={{ marginTop: space["4"] }}
-        />
-        <Text variant="muted" style={{ marginBottom: space["6"] }}>
-          So your mentors know who they're talking to.
-        </Text>
-
-        <Field
-          label="First name"
-          returnKeyType="next"
-          value={formState.firstName.value}
-          onChangeText={(text: string) =>
-            dispatch({ type: "UPDATE_FIRST_NAME", payload: text })
-          }
-          errorText={formState.firstName.error}
-        />
-        <Field
-          label="Last name"
-          returnKeyType="next"
-          value={formState.lastName.value}
-          onChangeText={(text: string) =>
-            dispatch({ type: "UPDATE_LAST_NAME", payload: text })
-          }
-          errorText={formState.lastName.error}
-        />
-        <Field
-          label="Email"
-          value={userProfile?.email || ""}
-          autoCapitalize="none"
-          textContentType="emailAddress"
-          keyboardType="email-address"
-          disabled
-        />
-
-        <Text variant="eyebrow" style={{ marginBottom: space["2"] }}>
-          Gender
-        </Text>
-        <View style={[staticStyles.genderRow, { gap: space["3"] }]}>
-          {GENDER_OPTIONS.map((option) => (
-            <Card
-              key={option.value}
-              selected={formState.gender.value === option.value}
-              onPress={() =>
-                dispatch({ type: "UPDATE_GENDER", payload: option.value })
-              }
-              style={staticStyles.genderCard}
-            >
-              <Text variant="label" style={staticStyles.genderLabel}>
-                {option.label}
-              </Text>
-            </Card>
-          ))}
-        </View>
-        {formState.gender.error ? (
-          <Text variant="muted" color="dangerColor" style={{ marginTop: space["2"] }}>
-            {formState.gender.error}
-          </Text>
-        ) : null}
-
-        <Pressable
-          onPress={openDOBPicker}
-          accessibilityRole="button"
-          accessibilityLabel="Date of birth"
-          style={{ marginTop: space["4"] }}
-        >
-          <View pointerEvents="none">
-            <Field
-              label="Date of birth"
-              value={formState.dateOfBirth.value?.toDateString() || ""}
-              placeholder="Tap to pick a date"
-              errorText={formState.dateOfBirth.error}
-              description={
-                formState.dateOfBirth.value
-                  ? "You are " +
-                    calculateAge(formState.dateOfBirth.value.toDateString()) +
-                    " years old"
-                  : ""
-              }
-              editable={false}
-            />
-          </View>
-        </Pressable>
-
-        {showDatePicker && Platform.OS === "android" && (
-          <DateTimePicker
-            value={formState.dateOfBirth.value || new Date(2000, 0, 1)}
-            mode="date"
-            display="spinner"
-            onChange={onChangeDate}
-            maximumDate={new Date()}
+        <View pointerEvents="none">
+          <Field
+            label="Date of birth"
+            value={formState.dateOfBirth.value?.toDateString() || ""}
+            placeholder="Tap to pick a date"
+            errorText={formState.dateOfBirth.error}
+            description={
+              formState.dateOfBirth.value
+                ? "You are " +
+                  calculateAge(formState.dateOfBirth.value.toDateString()) +
+                  " years old"
+                : ""
+            }
+            editable={false}
           />
-        )}
+        </View>
+      </Pressable>
 
-        {showDatePicker && Platform.OS === "ios" && (
-          <Modal transparent animationType="fade">
-            <View style={[staticStyles.datePickerModalOverlay, { backgroundColor: colors.overlayBlack }]}>
-              <View style={[staticStyles.datePickerModalContent, { backgroundColor: colors.surface }]}>
-                <DateTimePicker
-                  value={tempDate || formState.dateOfBirth.value || new Date(2000, 0, 1)}
-                  mode="date"
-                  display="spinner"
-                  onChange={onChangeDate}
-                  maximumDate={new Date()}
-                />
-                <View style={staticStyles.datePickerActions}>
-                  <TouchableOpacity onPress={cancelDOBPicker} accessibilityRole="button">
-                    <Text variant="label" color="textMuted">Cancel</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity onPress={confirmDOBPicker} accessibilityRole="button">
-                    <Text variant="label">OK</Text>
-                  </TouchableOpacity>
-                </View>
+      {showDatePicker && Platform.OS === "android" && (
+        <DateTimePicker
+          value={formState.dateOfBirth.value || new Date(2000, 0, 1)}
+          mode="date"
+          display="spinner"
+          onChange={onChangeDate}
+          maximumDate={new Date()}
+        />
+      )}
+
+      {showDatePicker && Platform.OS === "ios" && (
+        <Modal transparent animationType="fade">
+          <View style={[staticStyles.datePickerModalOverlay, { backgroundColor: colors.overlayBlack }]}>
+            <View style={[staticStyles.datePickerModalContent, { backgroundColor: colors.surface }]}>
+              <DateTimePicker
+                value={tempDate || formState.dateOfBirth.value || new Date(2000, 0, 1)}
+                mode="date"
+                display="spinner"
+                onChange={onChangeDate}
+                maximumDate={new Date()}
+              />
+              <View style={staticStyles.datePickerActions}>
+                <TouchableOpacity onPress={cancelDOBPicker} accessibilityRole="button">
+                  <Text variant="label" color="textMuted">Cancel</Text>
+                </TouchableOpacity>
+                <TouchableOpacity onPress={confirmDOBPicker} accessibilityRole="button">
+                  <Text variant="label">OK</Text>
+                </TouchableOpacity>
               </View>
             </View>
-          </Modal>
-        )}
+          </View>
+        </Modal>
+      )}
 
-        <Button
-          label="Continue"
-          onPress={onSubmit}
-          loading={isLoading}
-          style={{ marginTop: space["6"], marginBottom: space["6"] }}
-        />
-      </KeyboardAvoidingView>
+      <Button
+        label="Continue"
+        onPress={onSubmit}
+        loading={isLoading}
+        style={{ marginTop: space["6"], marginBottom: space["6"] }}
+      />
     </Screen>
   );
 }
 
 const staticStyles = StyleSheet.create({
-  flex: { flex: 1 },
   genderRow: {
     flexDirection: "row",
   },

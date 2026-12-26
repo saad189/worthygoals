@@ -122,6 +122,19 @@ describe('with a key', () => {
       ['task_answered', { outcome: 'done', is_first: false }],
     ]);
   });
+
+  it('reports a first answer once per account, not once per phone', async () => {
+    const obs = load('phc_test');
+    const answerAs = async (userId: number) => {
+      obs.identifyUser(userId);
+      await obs.trackTaskAnswered({ outcome: 'done' });
+      obs.resetAnalyticsUser();
+    };
+    await answerAs(USER_ID);
+    await answerAs(USER_ID + 1);
+    await answerAs(USER_ID); // signed back in: already had a first answer
+    expect(mockCapture.mock.calls.map(([, props]) => props.is_first)).toEqual([true, true, false]);
+  });
 });
 
 // Type-level allow-list, enforced by `tsc --noEmit` (pre-commit): each line

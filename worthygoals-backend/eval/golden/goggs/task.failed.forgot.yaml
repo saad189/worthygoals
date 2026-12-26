@@ -1,6 +1,7 @@
 personality: goggs
 event: task.failed.forgot
 context: {}
+task: Workout
 cases:
   - id: gg-ff-01
     user: I forgot.

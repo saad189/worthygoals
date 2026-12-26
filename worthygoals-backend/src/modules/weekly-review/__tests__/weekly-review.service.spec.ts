@@ -3,6 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Goal } from 'src/database/models';
 import { AiGatewayService } from 'src/core/ai/gateway/ai-gateway.service';
+import { SafetyService } from 'src/core/safety/safety.service';
 import { WeeklyReviewService } from '../weekly-review.service';
 import { UsersService } from '../../users/users.service';
 
@@ -55,6 +56,7 @@ describe('WeeklyReviewService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         WeeklyReviewService,
+        SafetyService,
         { provide: getRepositoryToken(Goal), useValue: goalRepo },
         { provide: UsersService, useValue: usersService },
         { provide: AiGatewayService, useValue: gateway },
@@ -97,6 +99,40 @@ describe('WeeklyReviewService', () => {
     expect(review.totalGoals).toBe(1);
   });
 
+  // "3 time(s)" of "Write 10 songs" came back as three songs.
+  it('tells the model days, or times when two were done in one day', async () => {
+    const mentor = { personalityId: 'lyra', name: 'Lyra' };
+    goalRepo.find.mockResolvedValue([
+      goal('g1', 'Write 10 songs', [completionAt(0), completionAt(7)], mentor),
+      goal('g2', 'Run', [completionAt(0), completionAt(0)], mentor),
+    ]);
+    await service.getReview(USER_SUB);
+    const [days, times] = gateway.chat.mock.calls.map(
+      ([request]: any) => request.messages.at(-1).content,
+    );
+    expect(days).toContain(
+      'done on 1 day(s), skipped 0 time(s); last week: done on 1 day(s).',
+    );
+    expect(times).toContain('done 2 time(s), skipped');
+  });
+
+  it('answers a title that reads as a crisis with the help lines, not a mentor', async () => {
+    goalRepo.find.mockResolvedValue([
+      goal('g1', 'Stop thinking I want to die', [completionAt(0)], {
+        personalityId: 'goggs',
+        name: 'Goggs',
+      }),
+    ]);
+
+    const review = await service.getReview(USER_SUB);
+
+    expect(gateway.chat).not.toHaveBeenCalled();
+    expect(review.goals[0]).toMatchObject({
+      safetyFlag: true,
+      commentary: expect.stringContaining('988'),
+    });
+  });
+
   it('flags a goal with no completions this week as danger / down', async () => {
     goalRepo.find.mockResolvedValue([
       goal('g2', 'sleep by 11', [completionAt(7)], {
@@ -113,6 +149,149 @@ describe('WeeklyReviewService', () => {
     expect(row.trend).toBe('down');
     expect(row.danger).toBe(true);
     expect(review.onTrackCount).toBe(0);
+  });
+
+  // Signed on Saturday for Tuesdays and Thursdays: Sunday's review was red and
+  // told by the mentor that nothing got done. Oct 3 2026 is a Saturday.
+  it.each([
+    ['2026-10-06', false], // still to come
+    ['2026-09-24', false], // last week's
+    ['2026-10-01', true], // Thursday, unanswered
+  ])('with only a task due on %s, danger is %s', async (dueOn, danger) => {
+    jest.useFakeTimers({ now: new Date('2026-10-04T18:00:00Z') });
+    goalRepo.find.mockResolvedValue([
+      { id: 'g1', title: 'Swim', tasks: [{ dueOn }] },
+    ]);
+    const review = await service.getReview(USER_SUB);
+    jest.useRealTimers();
+    expect(review.goals[0].danger).toBe(danger);
+    expect(review.onTrackCount).toBe(danger ? 0 : 1);
+    expect(gateway.chat).toHaveBeenCalledTimes(danger ? 1 : 0);
+    if (!danger)
+      expect(review.goals[0].commentary).toBe(
+        'Nothing has been due so far this week.',
+      );
+  });
+
+  // A goal made at noon was red the same afternoon. Days are the user's: in
+  // Karachi (UTC+5) Sunday Oct 4 ends at 19:00 UTC.
+  describe("a task on the user's today", () => {
+    const at = async (now: string, ...tasks: object[]) => {
+      usersService.findByAccountSub.mockResolvedValue({
+        id: USER_ID,
+        timezone: 'Asia/Karachi',
+      });
+      goalRepo.find.mockResolvedValue([{ id: 'g1', title: 'Swim', tasks }]);
+      jest.useFakeTimers({ now: new Date(now) });
+      const review = await service.getReview(USER_SUB);
+      jest.useRealTimers();
+      return review;
+    };
+    const open = (dueOn: string) => ({ dueOn, status: 'pending' });
+
+    it.each([
+      ['Sunday evening', '2026-10-04T18:59:00Z', ['2026-10-04']],
+      [
+        'Monday, with Sunday missed',
+        '2026-10-04T19:01:00Z',
+        ['2026-10-04', '2026-10-05'],
+      ],
+    ])('is not held against them while open: %s', async (_, now, days) => {
+      const review = await at(now, ...days.map(open));
+      expect(review.onTrackCount).toBe(1);
+      expect(review.goals[0]).toMatchObject({
+        danger: false,
+        commentary: 'Nothing to count yet. Today is still open.',
+      });
+      expect(gateway.chat).not.toHaveBeenCalled();
+    });
+
+    it('counts as missed from their midnight', async () => {
+      const day = await at('2026-10-06T18:59:00Z', open('2026-10-06'));
+      const night = await at('2026-10-06T19:01:00Z', open('2026-10-06'));
+      expect([day, night].map((r) => r.goals[0].danger)).toEqual([false, true]);
+    });
+
+    it('counts once it is answered', async () => {
+      const now = '2026-10-06T10:00:00Z';
+      const review = await at(now, {
+        dueOn: '2026-10-06',
+        status: 'skipped',
+        explanations: [{ createdAt: new Date(now), reason: 'forgot' }],
+      });
+      expect(review.goals[0].danger).toBe(true);
+    });
+
+    // The job moves an unanswered one-off to today every night, so a goal left
+    // for weeks read "Nothing to count yet" and was on track.
+    describe('an open one-off', () => {
+      const oneOff = (dueOn: string, createdAt: string) => ({
+        ...open(dueOn),
+        repeatFrequency: 'none',
+        createdAt: new Date(createdAt),
+      });
+
+      it.each([
+        // now, due, made, missed
+        ['a day passed', '2026-10-06T10:00Z', '10-06', '10-05T10:00Z', true],
+        ['last on Sunday', '2026-10-04T18:59Z', '10-04', '10-02T10:00Z', true],
+        ['new week', '2026-10-04T19:01Z', '10-05', '09-20T10:00Z', false],
+        // Tuesday 00:10 in Karachi, still Monday in UTC.
+        ['made today', '2026-10-06T10:00Z', '10-06', '10-05T19:10Z', false],
+        // Wednesday 00:01: before the hourly job moves it, and after.
+        ['before the job', '2026-10-06T19:01Z', '10-06', '10-06T10:00Z', true],
+        ['after the job', '2026-10-06T19:01Z', '10-07', '10-06T10:00Z', true],
+      ])('%s', async (_, now, due, made, danger) => {
+        const task = oneOff(`2026-${due}`, `2026-${made}`);
+        const review = await at(now, task);
+        expect(review.goals[0].danger).toBe(danger);
+      });
+
+      it("is not missed on Monday as the retry of Sunday's skip", async () => {
+        const review = await at(
+          '2026-10-05T04:00:00Z',
+          {
+            dueOn: '2026-10-04',
+            status: 'skipped',
+            repeatFrequency: 'none',
+            explanations: [
+              { createdAt: new Date('2026-10-04T15:00Z'), reason: 'forgot' },
+            ],
+          },
+          oneOff('2026-10-05', '2026-10-04T15:00Z'),
+        );
+        expect(review.goals[0].danger).toBe(false);
+      });
+
+      // Its row is made the day before it is due, or a week before.
+      it('is not how a repeating task is read', async () => {
+        const review = await at('2026-10-06T10:00:00Z', {
+          ...oneOff('2026-10-06', '2026-09-29T10:00Z'),
+          repeatFrequency: 'weekly',
+        });
+        expect(review.goals[0].danger).toBe(false);
+      });
+
+      it('is something the mentor knows can still be done today', async () => {
+        const told = () =>
+          JSON.stringify(gateway.chat.mock.lastCall[0].messages).includes(
+            'still open today',
+          );
+        await at(
+          '2026-10-06T10:00:00Z',
+          oneOff('2026-10-06', '2026-10-05T10:00Z'),
+        );
+        expect(told()).toBe(true);
+        await at('2026-10-06T10:00:00Z', open('2026-10-05'));
+        expect(told()).toBe(false);
+        // The line says that nothing got done.
+        await at('2026-10-06T10:00:00Z', {
+          ...oneOff('2026-10-06', '2026-10-05T10:00Z'),
+          completions: [{ createdAt: new Date('2026-10-05T10:00Z') }],
+        });
+        expect(told()).toBe(false);
+      });
+    });
   });
 
   it("resolves the goal's mentor and falls back to marcus when none is set", async () => {
@@ -148,6 +327,67 @@ describe('WeeklyReviewService', () => {
     expect(review.goals[0].commentary).not.toContain('commentary from');
   });
 
+  describe('why the week had skips', () => {
+    const skip = (reason: string, daysAgo = 0) => ({
+      ...completionAt(daysAgo),
+      reason,
+      freeText: 'my private reason',
+    });
+    const withSkips = (...explanations: object[]) =>
+      ({
+        id: 'g7',
+        title: 'run',
+        tasks: [
+          { status: 'completed', completions: [completionAt(0)] },
+          { status: 'skipped', explanations },
+        ],
+      }) as any;
+
+    it("counts this week's reasons, for the app and the mentor, never the words", async () => {
+      goalRepo.find.mockResolvedValue([
+        withSkips(
+          skip('forgot'),
+          skip('forgot'),
+          skip('chose_not_to'),
+          skip('couldnt', 7), // last week's
+        ),
+      ]);
+      const review = await service.getReview(USER_SUB);
+
+      expect(review.goals[0].skipReasons).toEqual({
+        couldnt: 0,
+        forgot: 2,
+        chose_not_to: 1,
+      });
+      const [request] = gateway.chat.mock.calls[0];
+      expect(request.messages.at(-1).content).toContain(
+        'Reasons given for the skips: forgot: 2, chose not to: 1.',
+      );
+      expect(JSON.stringify([review, request])).not.toContain('private');
+    });
+
+    // The row read "1 skip: chose not to." for a task that was done after all.
+    it('forgets the skip of a task done after all', async () => {
+      const week = withSkips(skip('chose_not_to'));
+      week.tasks[1].status = 'completed';
+      goalRepo.find.mockResolvedValue([week]);
+      const review = await service.getReview(USER_SUB);
+      expect(review.goals[0].skipReasons?.chose_not_to).toBe(0);
+      expect(gateway.chat.mock.calls[0][0].messages.at(-1).content).toContain(
+        'skipped 0 time(s)',
+      );
+    });
+
+    it('says nothing about reasons in a week without skips', async () => {
+      goalRepo.find.mockResolvedValue([withSkips()]);
+      await service.getReview(USER_SUB);
+      expect(gateway.chat.mock.calls[0][0].messages).toEqual([
+        { role: 'system', content: expect.stringContaining('is one day') },
+        { role: 'user', content: expect.stringMatching(/Trend: up by 1\.$/) },
+      ]);
+    });
+  });
+
   // QA-34: 0 done + 2 skips is trend `flat` (0 vs 0), and Lyra said
   // "A steady week. That counts too."
   describe('a week with nothing done', () => {
@@ -157,15 +397,18 @@ describe('WeeklyReviewService', () => {
         title: 'journal',
         mentor: { personalityId: 'lyra', name: 'Lyra' },
         tasks: [
-          { completions: [], explanations: [completionAt(0), completionAt(0)] },
+          {
+            status: 'skipped',
+            explanations: [completionAt(0), completionAt(0)],
+          },
         ],
       }) as any;
 
     it('tells the model about the skips', async () => {
       goalRepo.find.mockResolvedValue([skippedTwice()]);
       await service.getReview(USER_SUB);
-      expect(gateway.chat.mock.calls[0][0].messages[0].content).toContain(
-        'This week: 0 completion(s), 2 skip(s); last week: 0. Trend: flat.',
+      expect(gateway.chat.mock.calls[0][0].messages.at(-1).content).toContain(
+        'This week: whole task done on 0 day(s), skipped 2 time(s); last week: done on 0 day(s). Trend: flat.',
       );
     });
 

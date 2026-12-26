@@ -69,7 +69,6 @@ export const Colors = {
     secondary:             Palette.inkMuted,
 
     // ── UI surface tones ───────────────────────────────────────
-    cardSurface:           Palette.cardSurface,
     badgeSurface:          Palette.badgeSurface,
 
     // ── Goal category accents ──────────────────────────────────
@@ -83,7 +82,6 @@ export const Colors = {
     gradientTerminal:      Palette.gradientTerminal,
 
     // ── Overlay / glass ────────────────────────────────────────
-    surfaceGlass:          Palette.surfaceGlass,
     overlayBlack:          Palette.overlayBlack,
 
     // ── Chat / mentor specials ─────────────────────────────────
@@ -158,7 +156,6 @@ export const Colors = {
     secondary:             Palette.inkMutedDark,
 
     // ── UI surface tones ───────────────────────────────────────
-    cardSurface:           Palette.cardSurface,
     badgeSurface:          Palette.badgeSurface,
 
     // ── Goal category accents ──────────────────────────────────
@@ -172,7 +169,6 @@ export const Colors = {
     gradientTerminal:      Palette.gradientTerminal,
 
     // ── Overlay / glass ────────────────────────────────────────
-    surfaceGlass:          Palette.surfaceGlass,
     overlayBlack:          Palette.overlayBlack,
 
     // ── Chat / mentor specials ─────────────────────────────────

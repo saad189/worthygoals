@@ -15,7 +15,7 @@ import { authEmitter } from "@/core";
 const BASE_URL = config.apiUrl;
 
 // With no baseURL axios issues relative requests, which fail as generic network
-// errors — the app then reports "check Internet Connection" on working Wi-Fi.
+// errors — the app then reports "Check your connection" on working Wi-Fi.
 // EAS does not read .env*.local, so an EAS build with no `env` block in
 // eas.json lands here, and the misconfiguration is indistinguishable from a
 // real outage. Say which one it is.
@@ -58,7 +58,7 @@ const apiClient = axios.create({
 // cascades into spurious logouts on a cold foreground (F4).
 let refreshInFlight: Promise<string | null> | null = null;
 
-const refreshAccessToken = (): Promise<string | null> => {
+export const refreshAccessToken = (): Promise<string | null> => {
   if (!refreshInFlight) {
     refreshInFlight = doRefreshAccessToken().finally(() => {
       refreshInFlight = null;
@@ -80,6 +80,10 @@ const doRefreshAccessToken = async (): Promise<string | null> => {
   if (!refreshToken || !accessToken) {
     return null;
   }
+  // Signed out (or switched account) while the refresh was in flight: its
+  // answer, good or bad, is no longer about the session on this device.
+  const isCurrent = async () =>
+    (await Storage.getItem(REFRESH_TOKEN)) === refreshToken;
   try {
     // It's important to use a separate instance or the base URL so that
     // this call is not intercepted by our interceptors.
@@ -98,13 +102,23 @@ const doRefreshAccessToken = async (): Promise<string | null> => {
       idToken,
     } = data;
 
+    // Storing it would put the previous user's session back.
+    if (!(await isCurrent())) return null;
+
     await Promise.all([
       Storage.setItem(ACCESS_TOKEN, newAccessToken),
       Storage.setItem(ID_TOKEN, idToken),
-      newRefreshToken
-        ? Storage.setItem(REFRESH_TOKEN, newRefreshToken)
-        : Promise.resolve(),
     ]);
+    // Signed out while they were being written: the next launch would open on
+    // them. The refresh token goes last, because writing it (the server sends
+    // the same one back) would hide that sign-out had just removed it.
+    if (!(await isCurrent())) {
+      await clearTokens();
+      return null;
+    }
+    if (newRefreshToken && newRefreshToken !== refreshToken) {
+      await Storage.setItem(REFRESH_TOKEN, newRefreshToken);
+    }
 
     return newAccessToken;
   } catch (error) {
@@ -113,12 +127,53 @@ const doRefreshAccessToken = async (): Promise<string | null> => {
     // cache the first time they opened the app offline after an hour.
     const status = axios.isAxiosError(error) ? error.response?.status : undefined;
     if (status === 400 || status === 401) {
-      authEmitter.emit("logout");
+      if (await isCurrent()) authEmitter.emit("logout");
       return null;
     }
     // Carry on with the old token: offline, the request fails as a network
     // error (which the outbox handles); online, a 401 retries the refresh.
     return accessToken;
+  }
+};
+
+/**
+ * A POST for the session that is being signed out, over by `deadline` (ms).
+ * Call it while the access token is still stored.
+ *
+ * Bare axios, not apiClient: its interceptors would answer a 401 here with a
+ * refresh and a retry that know no time limit, and a late one would do that
+ * with the tokens of the next person to sign in.
+ *
+ * An expired access token is refused while its refresh token still works, so
+ * it is refreshed once, through the shared refresh. That one drops an answer
+ * that lands after the tokens were cleared.
+ */
+export const postBeforeSignOut = async (
+  url: string,
+  deadline: number,
+  data?: unknown,
+): Promise<void> => {
+  const accessToken = await Storage.getItem(ACCESS_TOKEN);
+  if (!accessToken) return;
+
+  // Never 0: axios reads that as no limit.
+  const timeLeft = () => Math.max(deadline - Date.now(), 1);
+  const post = (token: string) =>
+    axios.post(`${BASE_URL}${url}`, data, {
+      headers: { Authorization: `Bearer ${token}` },
+      timeout: timeLeft(),
+    });
+
+  try {
+    await post(accessToken);
+  } catch (error) {
+    if (!axios.isAxiosError(error) || error.response?.status !== HttpStatusCode.Unauthorized) throw error;
+    const fresh = await Promise.race([
+      refreshAccessToken(),
+      new Promise<null>((resolve) => setTimeout(resolve, timeLeft(), null)),
+    ]);
+    // The old token comes back when the refresh could not reach the server.
+    if (fresh && fresh !== accessToken) await post(fresh);
   }
 };
 
@@ -141,6 +196,19 @@ apiClient.interceptors.request.use(
       }
 
       config.headers.Authorization = `Bearer ${accessToken}`;
+    } else if (!config.url?.startsWith("/auth/")) {
+      // Signed out: the server could only answer 401, so that is the answer.
+      // Sign-out empties the query cache while the last screen is still
+      // mounted, and its next render asked for the profile, goals and mentors.
+      return Promise.reject(
+        new AxiosError("Signed out", AxiosError.ERR_BAD_REQUEST, config, null, {
+          status: HttpStatusCode.Unauthorized,
+          statusText: "",
+          headers: {},
+          config,
+          data: undefined,
+        })
+      );
     }
     return config;
   },
@@ -173,7 +241,7 @@ apiClient.interceptors.response.use(
       if (__DEV__) console.log("Error response data:", error.response.data);
     } else if (error.request) {
       if (__DEV__) console.log("Error request:", error.request);
-      error.message = "Could not connect to Server, check Internet Connection!";
+      error.message = "Couldn't reach the server. Check your connection.";
     } else {
       if (__DEV__) console.log("Error message:", error.message);
       error.message = "Something went wrong";

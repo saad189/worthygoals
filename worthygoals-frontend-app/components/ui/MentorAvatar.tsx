@@ -17,6 +17,8 @@ type Props = {
   /** personalityId slug; unknown ids fall back to a neutral ink square. */
   mentor?: string;
   size?: number;
+  /** The mentor's name is written beside it: skip it, or the name is read twice. */
+  decorative?: boolean;
   style?: ViewStyle;
 };
 
@@ -38,14 +40,16 @@ function visual(mentor: string | undefined, colors: AppTheme['colors']) {
   }
 }
 
-export default function MentorAvatar({ mentor, size = 40, style }: Props) {
+export default function MentorAvatar({ mentor, size = 40, decorative = false, style }: Props) {
   const { colors, radius } = useAppTheme();
   const v = visual(mentor, colors);
   // The avatar is often the only marker of who is speaking (feed, chat list),
   // so it carries the mentor's name rather than reading as a bare letter.
   return (
     <View
-      accessible
+      accessible={!decorative}
+      accessibilityElementsHidden={decorative}
+      importantForAccessibility={decorative ? 'no-hide-descendants' : 'auto'}
       accessibilityRole="image"
       accessibilityLabel={v.name}
       style={[

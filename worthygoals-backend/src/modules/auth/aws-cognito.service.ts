@@ -84,12 +84,15 @@ export class AWSCognitoService {
    * neither .status nor .$metadata, and reading $metadata.httpStatusCode
    * unguarded threw a fresh TypeError from inside the catch — erasing the real
    * error, on the unauthenticated login path. HttpExceptions pass through
-   * untouched so callers keep the status they chose.
+   * untouched so callers keep the status they chose. The original stays on
+   * `cause` for the one caller that has to know which error it was.
    */
   private toHttpException(error: any): HttpException {
     if (error instanceof HttpException) return error;
     const status = error?.status ?? error?.$metadata?.httpStatusCode ?? 500;
-    return new HttpException(error?.message ?? 'Authentication error', status);
+    return new HttpException(error?.message ?? 'Authentication error', status, {
+      cause: error,
+    });
   }
 
   async loginUser({ email, password }: LoginAuthDto): Promise<AuthTokens> {

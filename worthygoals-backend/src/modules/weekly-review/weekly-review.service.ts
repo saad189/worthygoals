@@ -2,8 +2,14 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Goal } from 'src/database/models';
-import { GoalStatus } from 'src/common/constants';
+import {
+  ExplanationReason,
+  GoalStatus,
+  TaskRepeatFrequency,
+  TaskStatus,
+} from 'src/common/constants';
 import { AiGatewayService } from 'src/core/ai/gateway/ai-gateway.service';
+import { SafetyService } from 'src/core/safety/safety.service';
 import { UsersService } from '../users/users.service';
 import {
   addDays,
@@ -13,6 +19,7 @@ import {
 } from 'src/common/timezone';
 import {
   GoalWeekRowDto,
+  SkipReasonsDto,
   WeeklyReviewDto,
   WeekTrend,
 } from './dto/weekly-review.dto';
@@ -21,29 +28,53 @@ import {
  * Per-mentor fallback commentary, keyed by trend, used when the AI path is
  * unavailable so the weekly review always renders. `none` is a week with zero
  * completions: 0-vs-0 is trend `flat`, and Lyra's flat line ("A steady week")
- * was shown on a goal with nothing done and two skips (QA-34). `personalityId === slug` on
+ * was shown on a goal with nothing done and two skips (QA-34). These answer
+ * someone who may be in a bad week without a model to notice it, so they talk
+ * about the count, never about the person. `personalityId === slug` on
  * the WG roster, so the same id drives the YAML persona and the frontend avatar.
  */
 const FALLBACK: Record<string, Record<WeekTrend | 'none', string>> = {
   marcus: {
-    none: 'Nothing done this week. Begin again on Monday.',
+    none: 'Nothing done this week. Begin small.',
     up: 'More than last week. Hold the line.',
     flat: 'Steady. Steadiness is its own discipline.',
-    down: 'Fewer than last week. Account for it, then move.',
+    down: 'Fewer than last week. Begin with the next one.',
   },
   lyra: {
-    none: "This one didn't get a day this week. No verdict — just pick one small start.",
+    none: "This one hasn't had a day this week. No verdict — just pick one small start.",
     up: 'You showed up more this week — feel that.',
     flat: 'A steady week. That counts too.',
     down: 'A quieter week. Be gentle, then begin again.',
   },
   goggs: {
-    none: 'ZERO THIS WEEK. THAT IS THE NUMBER. CHANGE IT MONDAY.',
+    none: 'ZERO THIS WEEK. ONE REP CHANGES THAT.',
     up: 'MORE REPS. KEEP STACKING.',
-    flat: 'SAME AS LAST WEEK. NOT ENOUGH. PUSH.',
-    down: 'YOU SLIPPED. NO EXCUSES. GET BACK ON IT.',
+    flat: 'SAME AS LAST WEEK. BUILD ON IT.',
+    down: 'FEWER THAN LAST WEEK. THE NEXT REP COUNTS.',
   },
 };
+
+const REASON_WORDS: Record<ExplanationReason, string> = {
+  [ExplanationReason.COULDNT]: "couldn't",
+  [ExplanationReason.FORGOT]: 'forgot',
+  [ExplanationReason.CHOSE_NOT_TO]: 'chose not to',
+};
+
+/**
+ * Caller system line: what the counts count. "Read Ten Pages of History Daily"
+ * with 2 completions was told "Two pages read. Aim for ten next week."
+ * "Read 12 books this year" with 3 was told "Three books this week".
+ */
+const COUNTS_LINE =
+  'Each time counted is one day on which the user did the whole task the goal names. A number in the goal is the size of that task, not a count for the week. "Drink 8 glasses of water", done 3 times, is three days of eight glasses: never three glasses, and never short of eight. Speak of days or times, and never turn the goal\'s number into a target for next week. If the number is instead a total to reach over a longer time ("Read 12 books this year"), each time is only one day of working towards it, and you do not know how far along they are: 3 times is three days of reading, never three books. Never call them behind, ahead or on schedule.';
+
+/** Caller system line for a week with nothing done and a task still open today. */
+const OPEN_LINE =
+  'A task of this goal is still open today and can still be done. Say that nothing got done so far, and point them to today, not to next week.';
+
+/** Caller system line, sent only when there are reasons to answer. */
+const REASONS_LINE =
+  'The summary ends with the reasons the user gave for the skips. Let your reply answer that pattern, in plain words and without blame: "couldn\'t" means something got in their way, not a lack of will; "forgot" means it slipped their mind; "chose not to" means they decided it.';
 
 const DEFAULT_PERSONALITY = 'marcus';
 const DEFAULT_MENTOR_NAME = 'Marcus';
@@ -56,6 +87,7 @@ export class WeeklyReviewService {
     @InjectRepository(Goal) private readonly goalRepo: Repository<Goal>,
     private readonly usersService: UsersService,
     private readonly gateway: AiGatewayService,
+    private readonly safety: SafetyService,
   ) {}
 
   async getReview(sub: string): Promise<WeeklyReviewDto> {
@@ -63,7 +95,8 @@ export class WeeklyReviewService {
     if (!user) throw new NotFoundException('User not found');
 
     // The user's Monday–Sunday, bounded by their own local midnights.
-    const monday = mondayOf(localDay(user.timezone));
+    const today = localDay(user.timezone);
+    const monday = mondayOf(today);
     const weekStart = zonedMidnight(monday, user.timezone);
     const weekEnd = zonedMidnight(addDays(monday, 7), user.timezone); // exclusive
     const lastWeekStart = zonedMidnight(addDays(monday, -7), user.timezone);
@@ -76,7 +109,16 @@ export class WeeklyReviewService {
 
     const rows = await Promise.all(
       goals.map((goal) =>
-        this.buildRow(user.id, goal, weekStart, weekEnd, lastWeekStart),
+        this.buildRow(
+          user.id,
+          goal,
+          weekStart,
+          weekEnd,
+          lastWeekStart,
+          monday,
+          today,
+          user.timezone,
+        ),
       ),
     );
 
@@ -100,8 +142,12 @@ export class WeeklyReviewService {
     weekStart: Date,
     weekEnd: Date,
     lastWeekStart: Date,
+    monday: string,
+    today: string,
+    timezone: string,
   ): Promise<GoalWeekRowDto> {
-    const completionDates = (goal.tasks ?? []).flatMap((t) =>
+    const tasks = goal.tasks ?? [];
+    const completionDates = tasks.flatMap((t) =>
       (t.completions ?? []).map((c) => new Date(c.createdAt)),
     );
 
@@ -113,27 +159,80 @@ export class WeeklyReviewService {
       inRange(d, lastWeekStart, weekStart),
     ).length;
 
+    // "3 times" of "Write 10 songs" was told as three songs; "on 3 days" is not.
+    // Two tasks done in one day are two times, though, not two days.
+    const counted = completionDates.filter((d) =>
+      inRange(d, lastWeekStart, weekEnd),
+    );
+    const oneADay =
+      new Set(counted.map((d) => localDay(timezone, d))).size ===
+      counted.length;
+
     // Explanations are the "Not today" answers — the misses the user owned up to.
-    const skipsThisWeek = (goal.tasks ?? [])
+    // A task done after all keeps its explanation, but is no longer a miss.
+    const skips = tasks
+      .filter((t) => t.status === TaskStatus.SKIPPED)
       .flatMap((t) => t.explanations ?? [])
-      .filter((e) => inRange(new Date(e.createdAt), weekStart, weekEnd)).length;
+      .filter((e) => inRange(new Date(e.createdAt), weekStart, weekEnd));
+    const skipReasons: SkipReasonsDto = {
+      couldnt: 0,
+      forgot: 0,
+      chose_not_to: 0,
+    };
+    for (const { reason } of skips) skipReasons[reason]++;
 
     const delta = thisWeekCount - lastWeekCount;
     const trend: WeekTrend = delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat';
-    const danger = thisWeekCount === 0;
+    // A goal whose days are still to come, or a monthly one: nothing was missed,
+    // and the personas are told to say that nothing got done. An open task can
+    // still be done until its day is over: a goal made at noon was red by one.
+    // Not a one-off that a day of this week has already passed over:
+    // carryOverOneOffs moves it to today every night.
+    // ponytail: its first day isn't kept, so it is taken to be the day it was
+    // made. One made for a later day (API only) and one on a goal resumed today
+    // read as missed a day early; a first-day column would tell.
+    const openToday = tasks.filter(
+      (t) => t.dueOn === today && t.status === TaskStatus.PENDING,
+    );
+    const notMissed = openToday.filter(
+      (t) =>
+        t.repeatFrequency !== TaskRepeatFrequency.NONE ||
+        today === monday ||
+        localDay(timezone, t.createdAt) >= today,
+    );
+    const noneDue = tasks.every(
+      (t) =>
+        notMissed.includes(t) ||
+        (t.dueOn && (t.dueOn < monday || t.dueOn > today)),
+    );
+    const nothingDue = thisWeekCount === 0 && !skips.length && noneDue;
+    const danger = thisWeekCount === 0 && !nothingDue;
 
     const personalityId = goal.mentor?.personalityId ?? DEFAULT_PERSONALITY;
     const mentorName = goal.mentor?.name ?? DEFAULT_MENTOR_NAME;
 
-    const commentary = await this.generateCommentary(
-      userId,
-      personalityId,
-      goal.title,
-      thisWeekCount,
-      lastWeekCount,
-      skipsThisWeek,
-      trend,
-    );
+    const nothingDueLine = openToday.length
+      ? 'Nothing to count yet. Today is still open.'
+      : 'Nothing has been due so far this week.';
+    // The help lines, as when a task under this title is answered: neither a
+    // mentor nor a fallback line about reps should comment on it.
+    const safetyFlag = !nothingDue && this.safety.isCrisisSignal(goal.title);
+    const commentary = nothingDue
+      ? nothingDueLine
+      : safetyFlag
+        ? this.safety.getCrisisResponse()
+        : await this.generateCommentary(
+            userId,
+            personalityId,
+            goal.title,
+            thisWeekCount,
+            lastWeekCount,
+            skips.length,
+            skipReasons,
+            trend,
+            openToday.length > 0,
+            oneADay,
+          );
 
     return {
       goalId: goal.id,
@@ -143,9 +242,11 @@ export class WeeklyReviewService {
       thisWeekCount,
       lastWeekCount,
       delta,
+      skipReasons,
       trend,
       danger,
       commentary,
+      safetyFlag,
     };
   }
 
@@ -156,15 +257,28 @@ export class WeeklyReviewService {
     thisWeekCount: number,
     lastWeekCount: number,
     skipsThisWeek: number,
+    skipReasons: SkipReasonsDto,
     trend: WeekTrend,
+    openToday: boolean,
+    oneADay: boolean,
   ): Promise<string> {
     const key = thisWeekCount === 0 ? 'none' : trend;
     const fallback =
       FALLBACK[personalityId]?.[key] ?? FALLBACK[DEFAULT_PERSONALITY][key];
 
+    // Counts only. What the user wrote about a skip stays out of this prompt.
+    const reasons = Object.values(ExplanationReason)
+      .filter((r) => skipReasons[r] > 0)
+      .map((r) => `${REASON_WORDS[r]}: ${skipReasons[r]}`)
+      .join(', ');
+
+    const done = (n: number) => (oneADay ? `on ${n} day(s)` : `${n} time(s)`);
+    // With the difference: 3 against 1 was told "one more than last week".
+    const by = Math.abs(thisWeekCount - lastWeekCount);
     const summary =
-      `Goal: ${goalTitle}. This week: ${thisWeekCount} completion(s), ` +
-      `${skipsThisWeek} skip(s); last week: ${lastWeekCount}. Trend: ${trend}.`;
+      `Goal: ${goalTitle}. This week: whole task done ${done(thisWeekCount)}, ` +
+      `skipped ${skipsThisWeek} time(s); last week: done ${done(lastWeekCount)}. Trend: ${trend}${by ? ` by ${by}` : ''}.` +
+      (reasons ? ` Reasons given for the skips: ${reasons}.` : '');
 
     try {
       const result = await this.gateway.chat({
@@ -172,7 +286,16 @@ export class WeeklyReviewService {
         feature: 'weekly-review',
         personalityId,
         event: 'weekly.review',
-        messages: [{ role: 'user', content: summary }],
+        messages: [
+          { role: 'system', content: COUNTS_LINE },
+          ...(reasons
+            ? [{ role: 'system' as const, content: REASONS_LINE }]
+            : []),
+          ...(openToday && thisWeekCount === 0
+            ? [{ role: 'system' as const, content: OPEN_LINE }]
+            : []),
+          { role: 'user', content: summary },
+        ],
       });
       const text = result.text?.trim();
       return text && text.length > 0 ? text : fallback;

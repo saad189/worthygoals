@@ -6,6 +6,7 @@ import React, {
   useContext,
   useRef,
 } from "react";
+import { isCancel } from "axios";
 import Storage from "@/helpers/SecureStorageUtil";
 import { ID_TOKEN, ROUTE_NAMES, USER_LOCATION } from "@/constants";
 import { clearTokens, decodeJwtToken } from "@/helpers";
@@ -15,20 +16,32 @@ import { asyncStoragePersister, queryClient } from "@/core/queryClient";
 import onboardingService from "@/services/onboarding.service";
 import { LocationCoordinates, UserModel } from "@/models";
 import { router } from "expo-router";
+import authService from "@/services/AuthService";
 import userService from "@/services/UserService";
-import { syncPushToken, unregisterPushToken } from "@/services/push.service";
+import { forgetPushToken, syncPushToken, unregisterPushToken } from "@/services/push.service";
 import { useToast } from "./useToastNotification";
+import { resetTimezoneSync } from "./useTimezoneSync";
 import { clearOutbox } from "@/helpers/taskOutbox";
 import { removeCachedData } from "@/helpers/CacheUtil";
 import { getUserInStorage } from "@/helpers/UserInStorageUtil";
 import { identifyUser, resetAnalyticsUser } from "@/services/observability";
 
+/** Sign-out waits this long for the server at most: both calls, a refresh included. */
+const SIGN_OUT_LIMIT_MS = 3_000;
+
+interface LogoutOptions {
+  accountDeleted?: boolean;
+  sessionEnded?: boolean;
+}
+
 interface AuthContextProps {
   isAuthenticated: boolean;
   login: (email: string) => Promise<void>;
   /** `accountDeleted`: the account no longer exists server-side — skip the
-   *  server calls and say so instead of "Logged out!". */
-  logout: (options?: { accountDeleted?: boolean }) => Promise<void>;
+   *  server calls and say so instead of "Signed out.".
+   *  `sessionEnded`: the server refused the session; the user didn't ask. It
+   *  would refuse the server calls too, so they are skipped. */
+  logout: (options?: LogoutOptions) => Promise<void>;
   setAuthenticated: (value: boolean) => void;
   userProfile: Partial<UserModel> | null;
   userLocation?: LocationCoordinates;
@@ -69,10 +82,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   useEffect(() => {
-    const logoutHandler = () => {
-      logout();
-      console.log("Log out event by Token outdate!");
-    };
+    const logoutHandler = () => void logout({ sessionEnded: true });
     authEmitter.on("logout", logoutHandler);
     return () => {
       authEmitter.off("logout", logoutHandler);
@@ -99,7 +109,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       // session is fine. Treating it as fatal bounced signed-in users to the
       // sign-in screen whenever the API or its database had a bad moment.
       const status: number | undefined = error?.response?.status;
-      const serverDown = !error?.response || (status !== undefined && status >= 500);
+      // A cancelled request has no response either, but the API client cancels
+      // only when there is no session left: that opened today for a moment.
+      const serverDown =
+        !isCancel(error) && (!error?.response || (status !== undefined && status >= 500));
       if (!error?.isAxiosError || !serverDown) throw error;
       profile = (await getUserInStorage().catch(() => null)) ?? { email };
     }
@@ -138,29 +151,40 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
    * A failure to clear tokens is reported rather than swallowed: leaving
    * credentials on the device is exactly what sign-out is for.
    */
-  const logout = async (options?: { accountDeleted?: boolean }): Promise<void> => {
+  const logout = async (options: LogoutOptions = {}): Promise<void> => {
     // unregisterPushToken below makes a request; if its refresh fails that
     // emits "logout" again, which re-entered here and cleared twice.
     if (loggingOut.current) return;
     loggingOut.current = true;
     try {
-      await doLogout(!!options?.accountDeleted);
+      await doLogout(options);
     } finally {
       loggingOut.current = false;
     }
   };
 
-  const doLogout = async (accountDeleted: boolean): Promise<void> => {
+  const doLogout = async ({ accountDeleted, sessionEnded }: LogoutOptions): Promise<void> => {
     // Deactivate the token server-side while we still hold a valid access
     // token. Never blocking: the server-side row going stale is recoverable,
     // a user stuck signed in is not. A deleted account's tokens rows are
     // already gone with it, and its refresh token is revoked — the call could
-    // only fail.
-    if (!accountDeleted) {
+    // only fail. So it could for a session the server has ended, and today
+    // stayed on screen while it was tried.
+    if (accountDeleted || sessionEnded) {
+      forgetPushToken();
+    } else {
+      // One after the other: ending the session kills the refresh token the
+      // first may need.
+      const deadline = Date.now() + SIGN_OUT_LIMIT_MS;
       try {
-        await unregisterPushToken();
+        await unregisterPushToken(deadline);
       } catch (error) {
         console.warn("Could not unregister push token:", error);
+      }
+      try {
+        await authService.logoutUser(deadline);
+      } catch {
+        // Offline or refused: the phone is still signed out below.
       }
     }
 
@@ -199,12 +223,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       removeCachedData(USER_LOCATION).catch(() => undefined),
     ]);
 
+    resetTimezoneSync();
     resetAnalyticsUser();
+    // The guard's redirect replaces only the top screen: from one pushed over
+    // the tabs, this user's tabs stayed mounted under the next user's.
+    // ponytail: pops one stack level. A session that expires on a second screen
+    // inside a pushed stack (the chat's image viewer) still leaves the tabs.
+    if (router.canDismiss()) router.dismissAll();
     setUserProfile(null);
     setIsAuthenticated(false);
 
     if (tokensCleared) {
-      showInfoMessage(accountDeleted ? "Your account has been deleted." : "Logged out!");
+      if (accountDeleted) showInfoMessage("Your account has been deleted.");
+      else if (sessionEnded) showInfoMessage("Your session ended. Sign in again.");
+      else showInfoMessage("Signed out.");
     } else {
       showErrorMessage(
         "Signed out, but your saved credentials could not be removed from this device.",

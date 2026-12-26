@@ -4,7 +4,7 @@ import {
   StyleSheet,
   TouchableOpacity,
   RefreshControl,
-  Text as RNText,
+  ScrollView,
 } from 'react-native';
 import Skeleton from '@/components/Common/Skeleton';
 import { Image } from 'expo-image';
@@ -12,19 +12,20 @@ import { FlashList } from '@shopify/flash-list';
 import { useNavigation } from 'expo-router';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { ParamListBase } from '@react-navigation/native';
-import { Button, Header, Screen, Text } from '@/components/ui';
+import { Button, Header, Icon, Screen, Text } from '@/components/ui';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import useBoard from '@/hooks/useBoard';
+import { usePull } from '@/hooks/usePull';
 import { BoardItem, MilestoneKind } from '@/models';
 import { ROUTE_NAMES } from '@/constants';
+import { moodFor } from '@/constants/Moods';
 import { MotiView } from 'moti';
 
-const MOOD_EMOJI: Record<number, string> = { 1: '😣', 2: '😐', 3: '🙂', 4: '🔥' };
-const MILESTONE_EMOJI: Record<MilestoneKind, string> = {
-  streak_7: '🔥',
-  streak_30: '⚡',
-  goal_completed: '🏆',
-};
+const MILESTONE_ICON = {
+  streak_7: 'fire',
+  streak_30: 'bolt',
+  goal_completed: 'trophy',
+} as const satisfies Record<MilestoneKind, string>;
 const MILESTONE_LABEL: Record<MilestoneKind, string> = {
   streak_7: '7-day streak',
   streak_30: '30-day streak',
@@ -33,7 +34,8 @@ const MILESTONE_LABEL: Record<MilestoneKind, string> = {
 
 const MotivationalBoardScreen: React.FC = () => {
   const { colors, space, radius } = useAppTheme();
-  const { items, loading, refreshing, error, refresh } = useBoard();
+  const { items, loading, error, refresh } = useBoard();
+  const { pulling, pull } = usePull(refresh);
   const navigation = useNavigation<StackNavigationProp<ParamListBase>>();
 
   const renderItem = useCallback(
@@ -61,11 +63,14 @@ const MotivationalBoardScreen: React.FC = () => {
             ]}
             accessibilityLabel={`${MILESTONE_LABEL[kind]} milestone for ${item.goalTitle}`}
           >
-            <RNText style={styles.milestoneEmoji}>{MILESTONE_EMOJI[kind]}</RNText>
-            <Text variant="eyebrow" style={[styles.milestoneLabel, { color: accent }]}>
+            <View style={styles.milestoneIcon}>
+              <Icon name={MILESTONE_ICON[kind]} size={32} color="primary" />
+            </View>
+            <Text variant="eyebrow" color="primary" style={styles.milestoneLabel}>
               {MILESTONE_LABEL[kind]}
             </Text>
-            <Text style={[styles.milestoneGoal, { color: colors.text }]} numberOfLines={2}>
+            {/* Half the page wide: any larger and a long word is split. */}
+            <Text maxFontSizeMultiplier={1.5} style={[styles.milestoneGoal, { color: colors.text }]}>
               {item.goalTitle}
             </Text>
             {item.streakDays !== undefined && (
@@ -78,7 +83,7 @@ const MotivationalBoardScreen: React.FC = () => {
       }
 
       const hasPhoto = !!item.mediaUrl;
-      const cardHeight = hasPhoto ? 200 : 140;
+      const minHeight = hasPhoto ? 200 : 140;
 
       return (
         <MotiView
@@ -93,15 +98,22 @@ const MotivationalBoardScreen: React.FC = () => {
                 item,
               })
             }
-            accessibilityLabel={`Win card: ${item.goalTitle ?? 'task'}, mood ${MOOD_EMOJI[item.moodScore ?? 3]}`}
+            accessibilityLabel={`Win card: ${item.goalTitle ?? 'task'}, mood ${moodFor(item.moodScore).label}`}
             accessibilityRole="button"
             style={[
               styles.card,
               {
-                height: cardHeight,
+                minHeight,
                 borderRadius: radius.md,
                 margin: space['1'],
                 overflow: 'hidden',
+                justifyContent: 'flex-end',
+              },
+              // The surface is the page's own colour: the border makes it a card.
+              !hasPhoto && {
+                backgroundColor: colors.surface,
+                borderWidth: 1,
+                borderColor: colors.border,
               },
             ]}
           >
@@ -112,25 +124,17 @@ const MotivationalBoardScreen: React.FC = () => {
                 contentFit="cover"
                 transition={200}
               />
-            ) : (
-              <View
-                style={[
-                  StyleSheet.absoluteFill,
-                  { backgroundColor: colors.canvas },
-                ]}
-              />
-            )}
+            ) : null}
             <View
               style={[styles.cardOverlay, { backgroundColor: colors.overlayBlack }]}
             >
-              <RNText style={styles.moodEmoji}>
-                {MOOD_EMOJI[item.moodScore ?? 3]}
-              </RNText>
+              <Icon name={moodFor(item.moodScore).icon} size={18} color="textWhite" />
               {item.goalTitle ? (
                 <Text
                   variant="eyebrow"
-                  style={[styles.goalName, { color: accent }]}
-                  numberOfLines={1}
+                  // Not the accent: rust on this band is 1.1:1.
+                  color="textWhite"
+                  style={styles.goalName}
                 >
                   {item.goalTitle}
                 </Text>
@@ -138,7 +142,8 @@ const MotivationalBoardScreen: React.FC = () => {
               {item.reflection ? (
                 <Text
                   style={[styles.reflection, { color: colors.textWhite }]}
-                  numberOfLines={2}
+                  // Up to 2,000 characters: all of it is one tap away.
+                  numberOfLines={4}
                 >
                   {item.reflection}
                 </Text>
@@ -155,7 +160,7 @@ const MotivationalBoardScreen: React.FC = () => {
     return (
       <Screen padded={false} edges={['top']} style={styles.container}>
         <View style={styles.titleContainer}>
-          <Header title="board" eyebrow="your wins" />
+          <Header title="board" eyebrow="your wins" onBack={() => navigation.goBack()} />
         </View>
         <View style={{ flexDirection: 'row', gap: 12, paddingHorizontal: 12, paddingTop: 12 }}>
           <View style={{ flex: 1, gap: 12 }}>
@@ -187,17 +192,20 @@ const MotivationalBoardScreen: React.FC = () => {
           <Button label="Try again" variant="secondary" onPress={refresh} />
         </View>
       ) : items.length === 0 && !loading ? (
-        <View style={styles.empty}>
-          {/* ponytail: OS Text, not the brand-font Text — an emoji through the
-              custom font falls back to the font's .notdef box, not colour emoji. */}
-          <RNText style={styles.emptyEmoji}>🌱</RNText>
+        <ScrollView
+          contentContainerStyle={styles.empty}
+          refreshControl={<RefreshControl refreshing={pulling} onRefresh={pull} />}
+        >
+          <View style={styles.emptyIcon}>
+            <Icon name="leaf" size={48} color="textMuted" />
+          </View>
           <Text variant="display" style={styles.emptyTitle}>
             nothing here yet.
           </Text>
           <Text variant="muted" style={styles.emptyBody}>
             Finish tasks in a good mood and your wins start collecting here.
           </Text>
-        </View>
+        </ScrollView>
       ) : (
         <FlashList
           masonry
@@ -207,7 +215,7 @@ const MotivationalBoardScreen: React.FC = () => {
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.listContent}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={refresh} />
+            <RefreshControl refreshing={pulling} onRefresh={pull} />
           }
         />
       )}
@@ -237,17 +245,10 @@ const styles = StyleSheet.create({
     minHeight: 120,
   },
   cardOverlay: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
     paddingHorizontal: 10,
     paddingVertical: 8,
     borderBottomLeftRadius: 10,
     borderBottomRightRadius: 10,
-  },
-  moodEmoji: {
-    fontSize: 18,
   },
   goalName: {
     fontSize: 11,
@@ -268,8 +269,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     minHeight: 140,
   },
-  milestoneEmoji: {
-    fontSize: 32,
+  milestoneIcon: {
     marginBottom: 6,
   },
   milestoneLabel: {
@@ -281,6 +281,7 @@ const styles = StyleSheet.create({
   },
   milestoneGoal: {
     fontSize: 13,
+    lineHeight: 18,
     fontWeight: '600',
     textAlign: 'center',
   },
@@ -289,13 +290,12 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   empty: {
-    flex: 1,
+    flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 40,
   },
-  emptyEmoji: {
-    fontSize: 48,
+  emptyIcon: {
     marginBottom: 16,
   },
   emptyTitle: {

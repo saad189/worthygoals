@@ -5,8 +5,17 @@
  * legacy dark-image `Background` for the re-architected screens (§F). Pure
  * tokens — no raw hex, no OS-dependent surface.
  */
-import React, { ReactElement, ReactNode } from 'react';
-import { RefreshControlProps, ScrollView, StyleSheet, View, ViewStyle } from 'react-native';
+import React, { ReactElement, ReactNode, useContext } from 'react';
+import {
+  KeyboardAvoidingView,
+  Platform,
+  RefreshControlProps,
+  ScrollView,
+  StyleSheet,
+  View,
+  ViewStyle,
+} from 'react-native';
+import { HeaderHeightContext } from '@react-navigation/elements';
 import { SafeAreaView, Edge } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useAppTheme } from '@/hooks/useAppTheme';
@@ -15,6 +24,13 @@ type Props = {
   children: ReactNode;
   /** Wrap content in a ScrollView. Default false. */
   scroll?: boolean;
+  /**
+   * End the page at the keyboard's edge, so all of it can be scrolled to; only
+   * applied when `scroll` is true. Use it instead of a KeyboardAvoidingView
+   * inside the page: that one measures from the top of the page, so under a
+   * native header it came up short by the header's height.
+   */
+  avoidKeyboard?: boolean;
   /** Centre content vertically + horizontally (for splash / empty states). */
   center?: boolean;
   /** Horizontal padding from the spacing grid. Default '5' (20pt). */
@@ -29,6 +45,7 @@ type Props = {
 export default function Screen({
   children,
   scroll = false,
+  avoidKeyboard = false,
   center = false,
   padded = true,
   edges = ['top', 'bottom'],
@@ -37,6 +54,7 @@ export default function Screen({
   refreshControl,
 }: Props) {
   const { colors, space, isDark } = useAppTheme();
+  const headerHeight = useContext(HeaderHeightContext) ?? 0;
 
   const inner: ViewStyle = {
     paddingHorizontal: padded ? space['5'] : 0,
@@ -48,15 +66,22 @@ export default function Screen({
     <SafeAreaView style={[styles.fill, { backgroundColor: colors.background }, style]} edges={edges}>
       <StatusBar style={isDark ? 'light' : 'dark'} />
       {scroll ? (
-        <ScrollView
+        <KeyboardAvoidingView
           style={styles.fill}
-          contentContainerStyle={[scroll && !center ? styles.grow : null, inner]}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          refreshControl={refreshControl}
+          enabled={avoidKeyboard}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          keyboardVerticalOffset={headerHeight}
         >
-          {children}
-        </ScrollView>
+          <ScrollView
+            style={styles.fill}
+            contentContainerStyle={[scroll && !center ? styles.grow : null, inner]}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            refreshControl={refreshControl}
+          >
+            {children}
+          </ScrollView>
+        </KeyboardAvoidingView>
       ) : (
         <View style={[styles.fill, inner]}>{children}</View>
       )}

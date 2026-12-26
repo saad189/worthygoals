@@ -21,6 +21,9 @@ describe('PersonalityLoader', () => {
       expect(p.events['task.failed.couldnt']).toBeDefined();
       expect(p.events['task.failed.forgot']).toBeDefined();
       expect(p.events['task.failed.chose_not_to']).toBeDefined();
+      // Not required at boot; missing ones fall back to `default`, silently.
+      expect(p.events['task.failed.chose_not_to.deal']).toBeDefined();
+      expect(p.events['task.failed.pushed']).toBeDefined();
     }
   });
 
@@ -32,6 +35,25 @@ describe('PersonalityLoader', () => {
       expect(p.persona).toBeTruthy();
       // A provider-specific id here is sent to whichever provider is active.
       expect(Object.keys(p.routing)).not.toContain('preferred_model');
+    }
+  });
+
+  // task_due asked for {{taskName}}, which nothing supplies, so the push asked
+  // the user "What task?". Only re_engage's job carries a payload.
+  it('notification templates only use values their job supplies', () => {
+    const loader = new PersonalityLoader();
+    loader.onModuleInit();
+
+    for (const p of loader.getAll()) {
+      for (const [event, def] of Object.entries(p.events)) {
+        if (!event.startsWith('notification.')) continue;
+        const used = JSON.stringify(def).match(/\{\{\w+\}\}|\w+=/g) ?? [];
+        const supplied =
+          event === 'notification.re_engage'
+            ? ['{{daysSince}}', 'daysSince=']
+            : [];
+        expect({ event, used }).toEqual({ event, used: supplied });
+      }
     }
   });
 

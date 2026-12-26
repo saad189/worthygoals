@@ -28,6 +28,7 @@ import { UsersController } from '../users.controller';
 import { UsersService } from '../users.service';
 import { GdprService } from '../gdpr.service';
 import { AWSCognitoService } from '../../auth/aws-cognito.service';
+import { NotificationsService } from '../../notifications/notifications.service';
 
 const ATTACKER_SUB = 'cognito-sub-attacker';
 
@@ -37,10 +38,12 @@ const VALID_BODY = {
   lastName: 'Doe',
 };
 
-describe('POST /users (request level)', () => {
+describe('Users (request level)', () => {
   let app: INestApplication;
   const createForAccount = jest.fn();
   const getUserByToken = jest.fn();
+  const updateProfile = jest.fn();
+  const scheduleSoon = jest.fn();
 
   // One app per file: the providers are stateless apart from the mocks above,
   // which are reset before every test.
@@ -48,9 +51,13 @@ describe('POST /users (request level)', () => {
     const moduleRef = await Test.createTestingModule({
       controllers: [UsersController],
       providers: [
-        { provide: UsersService, useValue: { createForAccount } },
+        {
+          provide: UsersService,
+          useValue: { createForAccount, updateProfile },
+        },
         { provide: GdprService, useValue: {} },
         { provide: AWSCognitoService, useValue: { getUserByToken } },
+        { provide: NotificationsService, useValue: { scheduleSoon } },
         // The real global pipe, from the same options object AppModule uses.
         {
           provide: APP_PIPE,
@@ -73,6 +80,8 @@ describe('POST /users (request level)', () => {
 
   beforeEach(() => {
     createForAccount.mockReset().mockResolvedValue({ id: 1, ...VALID_BODY });
+    updateProfile.mockReset().mockResolvedValue({ id: 1 });
+    scheduleSoon.mockReset();
     getUserByToken.mockReset().mockResolvedValue({
       UserAttributes: [{ Name: 'email', Value: 'cognito@example.com' }],
     });
@@ -129,5 +138,29 @@ describe('POST /users (request level)', () => {
       .expect(400);
 
     expect(createForAccount).not.toHaveBeenCalled();
+  });
+
+  describe('checkInHour', () => {
+    const put = (body: object) =>
+      request(app.getHttpServer()).put('/users/profile').send(body);
+
+    it.each([17, 22])('saves %s and queues the new time', async (hour) => {
+      await put({ checkInHour: hour }).expect(200);
+      expect(updateProfile).toHaveBeenCalledWith(ATTACKER_SUB, {
+        checkInHour: hour,
+      });
+      expect(scheduleSoon).toHaveBeenCalledWith(1);
+    });
+
+    // Null passes IsOptional and would be a 500 on the NOT NULL column.
+    it.each([16, 23, 19.5, '19', null])('rejects %p', async (hour) => {
+      await put({ checkInHour: hour }).expect(400);
+      expect(updateProfile).not.toHaveBeenCalled();
+    });
+
+    it('leaves the queue alone for other fields', async () => {
+      await put({ firstName: 'Jo' }).expect(200);
+      expect(scheduleSoon).not.toHaveBeenCalled();
+    });
   });
 });

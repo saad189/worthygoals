@@ -17,6 +17,8 @@ import { ChatMessage } from './gateway/types';
 import { AiGatewayService } from './gateway/ai-gateway.service';
 import { PersonalityService } from 'src/core/personalities/personality.service';
 
+const CHAT_MAX_TOKENS = 400;
+
 @Injectable()
 export class AgentService implements OnApplicationBootstrap {
   private readonly logger = new Logger(AgentService.name);
@@ -214,7 +216,7 @@ ${traitLine}
       if (param) messages.push(param);
     }
 
-    // No model/temperature/maxTokens here: the gateway applies the persona's
+    // No model/temperature here: the gateway applies the persona's
     // provider-neutral routing. Passing the YAML's old `gpt-4o-mini` sent an
     // OpenAI id to Anthropic whenever it was the active provider.
     const gatewayReq = {
@@ -223,6 +225,11 @@ ${traitLine}
       messages,
       personalityId: mentor.personalityId ?? undefined,
       event: 'chat',
+      // The persona's own limit is for one-line reactions: it cut a longer
+      // answer mid-sentence. The prompt, not this, keeps chat short. A legacy
+      // mentor has no limit to raise.
+      // ponytail: a fixed ceiling, an answer over 400 tokens is still cut.
+      maxTokens: mentor.personalityId ? CHAT_MAX_TOKENS : undefined,
     };
 
     const result = params.onChunk

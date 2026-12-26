@@ -22,11 +22,14 @@ import { StackNavigationProp } from '@react-navigation/stack';
 import { ParamListBase } from '@react-navigation/native';
 
 import { Button, Header, Screen, Text } from '@/components/ui';
+import CrisisResources from '@/components/CrisisResources';
 import StatusReactionCard from '@/components/StatusReactionCard';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useMentors } from '@/hooks/useMentors';
+import { usePull } from '@/hooks/usePull';
 import { useStatusFeed } from '@/hooks/useStatusFeed';
 import conversationsService from '@/services/conversations.service';
+import { formatHour } from '@/helpers/DateUtil';
 import { formatErrorMessage } from '@/helpers/ErrorFormatter';
 import { ROUTE_NAMES } from '@/constants/Routes';
 import { Mentor, StatusPost, StatusReaction } from '@/models';
@@ -35,9 +38,7 @@ import { Mentor, StatusPost, StatusReaction } from '@/models';
 function postTime(iso: string): string {
   const d = new Date(iso);
   if (isNaN(d.getTime())) return '';
-  return d
-    .toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-    .toUpperCase();
+  return formatHour(d.getHours(), d.getMinutes()).toUpperCase();
 }
 
 /**
@@ -85,9 +86,13 @@ const PostItem = memo(function PostItem({
         ) : null}
       </View>
 
-      <Text variant="eyebrow">
-        {post.reactions.length} {post.reactions.length === 1 ? 'reply' : 'replies'}
-      </Text>
+      {post.safetyFlag ? <CrisisResources text={post.crisisResponse} /> : null}
+
+      {post.reactions.length > 0 && (
+        <Text variant="eyebrow">
+          {post.reactions.length} {post.reactions.length === 1 ? 'reply' : 'replies'}
+        </Text>
+      )}
 
       {post.reactions.map((r) => (
         <StatusReactionCard
@@ -109,8 +114,8 @@ const PostItem = memo(function PostItem({
 export default function FeedScreen() {
   const { colors, space } = useAppTheme();
   const navigation = useNavigation<StackNavigationProp<ParamListBase>>();
-  const { posts, loading, error, refetch, refreshing, loadMore, loadingMore } =
-    useStatusFeed();
+  const { posts, loading, error, refetch, loadMore, loadingMore } = useStatusFeed();
+  const { pulling, pull } = usePull(refetch);
   const { mentors } = useMentors();
   const [openingChat, setOpeningChat] = useState(false);
 
@@ -175,9 +180,14 @@ export default function FeedScreen() {
     );
 
   return (
-    <Screen>
+    // The tab bar already covers the bottom safe area.
+    <Screen padded={false} edges={['top']}>
       <FlatList
         testID="status-feed"
+        // On the content, not the page: the list cut the cards' shadows at its
+        // edge, and a swipe beside it did nothing. As tall as the page: below
+        // shorter content a pull to refresh did nothing either.
+        contentContainerStyle={{ flexGrow: 1, paddingHorizontal: space['5'] }}
         data={posts}
         keyExtractor={(p) => p.id}
         renderItem={renderItem}
@@ -194,7 +204,7 @@ export default function FeedScreen() {
         onEndReached={loadMore}
         onEndReachedThreshold={0.5}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={refetch} tintColor={colors.textMuted} />
+          <RefreshControl refreshing={pulling} onRefresh={pull} tintColor={colors.textMuted} />
         }
         showsVerticalScrollIndicator={false}
       />

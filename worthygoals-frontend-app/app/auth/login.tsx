@@ -4,17 +4,10 @@
  * unverified-email redirect) unchanged.
  */
 import React, { useEffect, useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Platform,
-  StyleSheet,
-  Switch,
-  View,
-  Keyboard,
-} from "react-native";
+import { StyleSheet, Switch, View, Keyboard } from "react-native";
 import { StackNavigationProp } from "@react-navigation/stack";
 import { ParamListBase } from "@react-navigation/native";
-import { useNavigation } from "expo-router";
+import { useLocalSearchParams, useNavigation } from "expo-router";
 
 import { Button, Field, Header, Screen, Text } from "@/components/ui";
 import { APP_NAME } from "@/constants/Brand";
@@ -44,6 +37,9 @@ export default function LoginScreen() {
   });
   const [rememberMe, setRememberMe] = useState<boolean>(false);
 
+  // Set when arriving from the code screen or a password reset.
+  const { email: carriedEmail } = useLocalSearchParams<{ email?: string }>();
+
   const { isAuthenticated, login } = useAuth();
   const { showErrorMessage, showInfoMessage } = useToast();
 
@@ -55,7 +51,7 @@ export default function LoginScreen() {
         // Email only — the password is never persisted.
         const { email: rememberedEmail, rememberMe } =
           await getRememberedSignIn();
-        setEmail({ value: rememberedEmail, error: "" });
+        setEmail({ value: carriedEmail || rememberedEmail, error: "" });
         setRememberMe(rememberMe);
       } catch (error) {
         showErrorMessage((error as Error).message);
@@ -63,12 +59,12 @@ export default function LoginScreen() {
     };
 
     if (!isAuthenticated) checkSavedCredentials();
-  }, [isAuthenticated]);
+  }, [isAuthenticated, carriedEmail]);
 
   const onLoginPressed = () => {
     const emailError = emailValidator(email.value);
     const passwordError = !password.value
-      ? "Password field cannot be empty"
+      ? "Password can't be empty."
       : "";
 
     if (emailError || passwordError) {
@@ -98,7 +94,9 @@ export default function LoginScreen() {
         }).catch(() => undefined); // prefill is a convenience; never block sign-in
         await login(email.value);
       } else {
-        showInfoMessage("The email is not verified yet!");
+        showInfoMessage(
+          "This email isn't confirmed yet. Enter the code we sent, or ask for a new one."
+        );
         navigation.navigate(ROUTE_NAMES.AUTH.self, {
           screen: ROUTE_NAMES.AUTH.VERIFY_EMAIL_SCREEN,
           params: { email: email.value },
@@ -112,73 +110,69 @@ export default function LoginScreen() {
   };
 
   return (
-    <Screen scroll>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={styles.flex}
-      >
-        <View style={{ flex: 1, justifyContent: "center" }}>
-          <Header eyebrow={`${APP_NAME} · SIGN IN`} title="Welcome back." />
+    <Screen scroll avoidKeyboard>
+      <View style={{ flex: 1, justifyContent: "center" }}>
+        <Header eyebrow={`${APP_NAME} · SIGN IN`} title="Welcome back." />
 
-          <Field
-            label="Email"
-            returnKeyType="next"
-            value={email.value}
-            onChangeText={(text: string) => setEmail({ value: text, error: "" })}
-            errorText={email.error}
-            autoCapitalize="none"
-            textContentType="emailAddress"
-            keyboardType="email-address"
-          />
-          <Field
-            label="Password"
-            secure
-            returnKeyType="done"
-            value={password.value}
-            onChangeText={(text: string) =>
-              setPassword({ value: text, error: "" })
-            }
-            onSubmitEditing={onLoginPressed}
-            errorText={password.error}
-          />
+        <Field
+          label="Email"
+          returnKeyType="next"
+          value={email.value}
+          onChangeText={(text: string) => setEmail({ value: text, error: "" })}
+          errorText={email.error}
+          autoCapitalize="none"
+          textContentType="emailAddress"
+          keyboardType="email-address"
+        />
+        <Field
+          label="Password"
+          secure
+          returnKeyType="done"
+          value={password.value}
+          onChangeText={(text: string) =>
+            setPassword({ value: text, error: "" })
+          }
+          onSubmitEditing={onLoginPressed}
+          errorText={password.error}
+        />
 
-          <View style={[styles.rememberRow, { marginBottom: space["4"] }]}>
-            <Text variant="muted">Remember me</Text>
-            <Switch
-              value={rememberMe}
-              onValueChange={setRememberMe}
-              trackColor={{ true: colors.text, false: colors.border }}
-              thumbColor={colors.background}
-            />
-          </View>
-
-          <Button label="Sign in" onPress={onLoginPressed} loading={isLoading} />
-          <Button
-            label="Forgot your password?"
-            variant="link"
-            onPress={() =>
-              navigation.navigate(ROUTE_NAMES.AUTH.self, {
-                screen: ROUTE_NAMES.AUTH.RESET_PASSWORD,
-              })
-            }
-          />
-          <Button
-            label="No account yet? Create one"
-            variant="link"
-            onPress={() =>
-              navigation.navigate(ROUTE_NAMES.AUTH.self, {
-                screen: ROUTE_NAMES.AUTH.REGISTER,
-              })
-            }
+        <View style={[styles.rememberRow, { marginBottom: space["4"] }]}>
+          <Text variant="muted">Remember me</Text>
+          <Switch
+            value={rememberMe}
+            onValueChange={setRememberMe}
+            accessibilityLabel="Remember me"
+            trackColor={{ true: colors.text, false: colors.border }}
+            thumbColor={colors.background}
           />
         </View>
-      </KeyboardAvoidingView>
+
+        <Button label="Sign in" onPress={onLoginPressed} loading={isLoading} />
+        <Button
+          label="Forgot your password?"
+          variant="link"
+          onPress={() =>
+            navigation.navigate(ROUTE_NAMES.AUTH.self, {
+              screen: ROUTE_NAMES.AUTH.RESET_PASSWORD,
+              params: { email: email.value },
+            })
+          }
+        />
+        <Button
+          label="No account yet? Create one"
+          variant="link"
+          onPress={() =>
+            navigation.navigate(ROUTE_NAMES.AUTH.self, {
+              screen: ROUTE_NAMES.AUTH.REGISTER,
+            })
+          }
+        />
+      </View>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
   rememberRow: {
     flexDirection: "row",
     alignItems: "center",

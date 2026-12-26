@@ -25,6 +25,18 @@ describe('Field accessibility', () => {
     expect(input.props['aria-invalid']).toBe(false);
   });
 
+  it('spell-checks everything but an email address', () => {
+    render(
+      <>
+        <Field label="Email" keyboardType="email-address" />
+        <Field label="Name" />
+      </>,
+    );
+
+    expect(screen.getByLabelText('Email').props.autoCorrect).toBe(false);
+    expect(screen.getByLabelText('Name').props.autoCorrect).toBeUndefined();
+  });
+
   it('announces the error without stealing focus', () => {
     render(<Field label="Email" errorText="Enter a valid email" />);
 
@@ -44,5 +56,17 @@ describe('Field accessibility', () => {
     // Both, not one replacing the other.
     expect(screen.getByText('At least 8 characters')).toBeTruthy();
     expect(screen.getByText('Too short')).toBeTruthy();
+  });
+
+  // Under the box they were behind the keyboard for as long as someone typed.
+  it('says both above the box', () => {
+    render(<Field label="Amount" description="No money moves" errorText="Too much" value="100" />);
+
+    const page = JSON.stringify(screen.toJSON());
+    const places = ['"Amount"', '"No money moves"]', '"Too much"', '"value":"100"'].map((s) =>
+      page.indexOf(s),
+    );
+    expect(places).not.toContain(-1);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
   });
 });

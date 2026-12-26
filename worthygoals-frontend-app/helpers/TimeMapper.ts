@@ -1,3 +1,5 @@
+import { formatHour } from "./DateUtil";
+
 export function mapTime(date: Date): string {
     const now = new Date();
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -8,7 +10,7 @@ export function mapTime(date: Date): string {
     const messageDate = new Date(date.getFullYear(), date.getMonth(), date.getDate());
 
     if (messageDate.getTime() === today.getTime()) {
-        return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: true }).toUpperCase();
+        return formatHour(date.getHours(), date.getMinutes()).toUpperCase();
     } else if (messageDate.getTime() === yesterday.getTime()) {
         return "Yesterday";
     } else if (now.getTime() - messageDate.getTime() < 7 * 24 * 60 * 60 * 1000) {

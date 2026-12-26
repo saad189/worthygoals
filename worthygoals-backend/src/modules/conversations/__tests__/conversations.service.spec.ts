@@ -1,5 +1,8 @@
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { ConversationsService } from '../conversations.service';
+import { CreateConversationDto } from '../dto/create-conversation.dto';
 
 describe('ConversationsService.create', () => {
   const mentorRepo = { exist: jest.fn() };
@@ -28,6 +31,15 @@ describe('ConversationsService.create', () => {
     expect(conversationRepo.save).not.toHaveBeenCalled();
   });
 
+  // Outside the column's range the lookup itself raises: a 500.
+  it('refuses a mentorId the column cannot hold', async () => {
+    const errors = (mentorId: number) =>
+      validate(plainToInstance(CreateConversationDto, { mentorId }));
+    expect(await errors(2 ** 31)).toHaveLength(1);
+    expect(await errors(0)).toHaveLength(1);
+    expect(await errors(1)).toHaveLength(0);
+  });
+
   it('creates a conversation with a listed mentor', async () => {
     mentorRepo.exist.mockResolvedValue(true);
     await expect(
@@ -52,6 +64,36 @@ describe('ConversationsService.create', () => {
   });
 });
 
+describe('ConversationsService.findAll', () => {
+  const find = jest.fn().mockResolvedValue([]);
+  const service = new ConversationsService(
+    { find } as any,
+    {} as any,
+    { findByAccountSub: jest.fn().mockResolvedValue({ id: 7 }) } as any,
+  );
+  beforeEach(() => find.mockClear());
+
+  // A word (NaN by now) dropped the filter; a huge id was a 500.
+  it.each([NaN, 0, -1, 1.5, 2 ** 31])(
+    'refuses mentorId %s',
+    async (mentorId) => {
+      await expect(
+        service.findAll({ sub: 's', mentorId }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(find).not.toHaveBeenCalled();
+    },
+  );
+
+  it('filters by a real one, and not at all without one', async () => {
+    await service.findAll({ sub: 's', mentorId: 3 });
+    await service.findAll({ sub: 's' });
+    expect(find.mock.calls.map(([q]) => q.where)).toEqual([
+      { userId: 7, mentorId: 3 },
+      { userId: 7 },
+    ]);
+  });
+});
+
 // QA-40: the messages list's unread dot was hard-coded to "read".
 describe('ConversationsService.markRead', () => {
   const conversationRepo = { update: jest.fn() };
@@ -66,7 +108,8 @@ describe('ConversationsService.markRead', () => {
     await service.markRead({ id: 'c1', sub: 's' });
     const [where, set] = conversationRepo.update.mock.calls[0];
     expect(where).toEqual({ id: 'c1', userId: 7 });
-    expect(set.lastReadAt).toBeInstanceOf(Date);
+    // The database's clock, like the messages it is compared with.
+    expect(set.lastReadAt()).toBe('now()');
   });
 
   it("404s on a conversation that isn't the caller's", async () => {

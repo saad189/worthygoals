@@ -7,6 +7,14 @@ export type NotificationJobKind =
   | 'weekly_review'
   | 're_engage';
 
+/**
+ * The hours a person may pick for the evening push (users.checkInHour).
+ * Evening only, because its copy is ("The day is ending"). 22 is the last: a
+ * push may still go out 90 minutes after its hour, and from 23:00 that is
+ * tomorrow, with tomorrow's tasks and tomorrow's cap.
+ */
+export const CHECK_IN_HOURS = { min: 17, max: 22 } as const;
+
 export interface NotificationJobData {
   userId: number;
   kind: NotificationJobKind;

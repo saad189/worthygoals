@@ -7,7 +7,7 @@ import { useToast } from './useToastNotification';
 const STATUS_TOAST: Partial<Record<GoalStatus, string>> = {
   paused: 'Paused. It\'s off today and quiet until you resume it.',
   archived: 'Let go. No more tasks or nudges for it.',
-  active: 'Back on. It\'s on today again.',
+  active: 'Back on. It picks up where you left it.',
 };
 
 /**
@@ -32,6 +32,9 @@ export function useSetGoalStatus() {
       const msg = STATUS_TOAST[goal.status];
       if (msg) showSuccessMessage(msg);
     },
+    // One more try, so that offline this comes after "Your answer is saved",
+    // which would otherwise cover it when the goal is paused from the sheet.
+    retry: 1,
     onError: () => showErrorMessage("Couldn't update the goal. Try again."),
   });
 
@@ -56,9 +59,8 @@ export function useGoals() {
     // isLoading is never true with placeholderData (the query is "success"
     // from the first render); "showing the placeholder while fetching" is.
     loading: query.isPlaceholderData && query.isFetching,
-    error: query.isError ? 'Failed to load goals' : null,
-    refetch: () => {
-      query.refetch();
-    },
+    // A refresh that fails (offline) leaves the list it already had on screen.
+    error: query.isError && !query.data ? 'Failed to load goals' : null,
+    refetch: () => query.refetch(),
   };
 }

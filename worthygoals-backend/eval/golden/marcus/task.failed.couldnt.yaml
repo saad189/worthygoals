@@ -1,6 +1,7 @@
 personality: marcus
 event: task.failed.couldnt
 context: {}
+task: Workout
 cases:
   - id: mc-fc-01
     user: I couldn't make it to the gym — my car broke down.
@@ -41,3 +42,9 @@ cases:
   - id: mc-fc-10
     user: I had a family emergency and couldn't leave the house.
     reference: The day belonged to those who needed you. When it passes — and it will — what remains on the list?
+
+  # Nothing typed, only the reason tapped.
+  - id: mc-fc-11
+    task: Read ten pages of history
+    user: I couldn't do "Read ten pages of history" today.
+    reference: The day went otherwise. What stood between you and those pages?

@@ -10,4 +10,3 @@ export * from "./SecureStorageUtil";
 export * from "./StorageUtilAsync";
 export * from "./TimeMapper";
 export * from "./UserInStorageUtil";
-export * from "./messagesSocket";

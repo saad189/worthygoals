@@ -4,10 +4,10 @@
  * back affordance.
  */
 import React, { useState } from 'react';
-import { Keyboard, KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
+import { Keyboard, View } from 'react-native';
 import { ParamListBase } from '@react-navigation/native';
 import { StackNavigationProp } from '@react-navigation/stack';
-import { useNavigation } from 'expo-router';
+import { useLocalSearchParams, useNavigation } from 'expo-router';
 
 import { Button, Field, Header, Screen } from '@/components/ui';
 import { ROUTE_NAMES } from '@/constants/Routes';
@@ -18,7 +18,9 @@ import authService from '@/services/AuthService';
 export default function ResetPasswordScreen() {
     const navigation = useNavigation<StackNavigationProp<ParamListBase>>();
 
-    const [email, setEmail] = useState<{ value: string; error: string }>({ value: '', error: '' });
+    // What was already typed on the sign-in screen.
+    const { email: typedEmail = '' } = useLocalSearchParams<{ email?: string }>();
+    const [email, setEmail] = useState<{ value: string; error: string }>({ value: typedEmail, error: '' });
     const { isLoading, setLoading } = useLoader();
     const { showInfoMessage, showErrorMessage } = useToast();
 
@@ -35,7 +37,7 @@ export default function ResetPasswordScreen() {
 
             await authService.sendForgotPasswordCode(email.value);
 
-            showInfoMessage(`Reset Password Code Sent to ${email.value}`);
+            showInfoMessage(`If ${email.value} has an account, a code is on its way.`);
 
             navigation.navigate(ROUTE_NAMES.AUTH.NEW_PASSWORD_SCREEN, { email: email.value });
         } catch (error: any) {
@@ -46,33 +48,24 @@ export default function ResetPasswordScreen() {
     };
 
     return (
-        <Screen scroll edges={['bottom']}>
-            <KeyboardAvoidingView
-                behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-                style={styles.flex}
-            >
-                <View style={{ flex: 1, justifyContent: 'center' }}>
-                    <Header eyebrow="RESET" title="Forgot it? It happens." />
+        <Screen scroll avoidKeyboard edges={['bottom']}>
+            <View style={{ flex: 1, justifyContent: 'center' }}>
+                <Header eyebrow="RESET" title="Forgot it? It happens." />
 
-                    <Field
-                        label="Email"
-                        returnKeyType="done"
-                        value={email.value}
-                        onChangeText={(text: string) => setEmail({ value: text, error: '' })}
-                        errorText={email.error}
-                        autoCapitalize="none"
-                        textContentType="emailAddress"
-                        keyboardType="email-address"
-                        description="You will receive an email with a one-time code for resetting the password."
-                    />
+                <Field
+                    label="Email"
+                    returnKeyType="done"
+                    value={email.value}
+                    onChangeText={(text: string) => setEmail({ value: text, error: '' })}
+                    errorText={email.error}
+                    autoCapitalize="none"
+                    textContentType="emailAddress"
+                    keyboardType="email-address"
+                    description="We'll email you a one-time code. You need it to set a new password."
+                />
 
-                    <Button label="Send instructions" onPress={sendResetPasswordEmail} loading={isLoading} />
-                </View>
-            </KeyboardAvoidingView>
+                <Button label="Send the code" onPress={sendResetPasswordEmail} loading={isLoading} />
+            </View>
         </Screen>
     );
 }
-
-const styles = StyleSheet.create({
-    flex: { flex: 1 },
-});

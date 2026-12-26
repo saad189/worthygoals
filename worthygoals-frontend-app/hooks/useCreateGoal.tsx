@@ -1,6 +1,8 @@
+import { useRef } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { goalsApiService } from '@/services/goals.service';
 import type { ApiCreateGoalPayload } from '@/types/api';
+import { ApiGoal } from '@/models';
 import { track } from '@/services/observability';
 
 /**
@@ -10,9 +12,32 @@ import { track } from '@/services/observability';
  */
 export function useCreateGoal({ onboarding = false }: { onboarding?: boolean } = {}) {
   const queryClient = useQueryClient();
+  // The goals there were before the first try at signing.
+  const before = useRef<Set<string>>(null);
 
   const mutation = useMutation({
-    mutationFn: (payload: ApiCreateGoalPayload) => goalsApiService.create(payload),
+    mutationFn: async (payload: ApiCreateGoalPayload) => {
+      // A try that timed out may have been saved: look before signing it twice.
+      const known = before.current;
+      const saved =
+        known &&
+        (await goalsApiService.list()).find(
+          (g) =>
+            !known.has(g.id) &&
+            g.title === payload.title &&
+            (g.description || undefined) === payload.description &&
+            g.mentorId === payload.mentorId,
+        );
+      before.current ??= new Set(
+        queryClient.getQueryData<ApiGoal[]>(['goals'])?.map((g) => g.id),
+      );
+      return saved || goalsApiService.create(payload);
+    },
+    // It may be there all the same: show it to someone who goes back instead.
+    onError: () => {
+      queryClient.invalidateQueries({ queryKey: ['goals'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    },
     onSuccess: (_goal, payload) => {
       track('goal_signed', {
         has_stake: !!payload.stakeAmount,
@@ -21,6 +46,8 @@ export function useCreateGoal({ onboarding = false }: { onboarding?: boolean } =
       });
       queryClient.invalidateQueries({ queryKey: ['goals'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      // one row per active goal
+      queryClient.invalidateQueries({ queryKey: ['weekly-review'] });
     },
   });
 

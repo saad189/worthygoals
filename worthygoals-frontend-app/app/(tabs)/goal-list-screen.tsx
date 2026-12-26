@@ -1,9 +1,10 @@
-import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { BottomTabBarHeightContext } from '@react-navigation/bottom-tabs';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   FlatList,
+  RefreshControl,
   StyleSheet,
   TouchableOpacity,
   View,
@@ -12,8 +13,9 @@ import {
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { ParamListBase } from '@react-navigation/native';
+import { differenceInCalendarDays, format, parseISO, startOfWeek } from 'date-fns';
 
-import { Button, Header, Screen, Text } from '@/components/ui';
+import { Button, Card, Header, Screen, Text } from '@/components/ui';
 import CompletionSheet, { CompletionSheetHandle } from '@/components/CompletionSheet';
 import DidYouDoIt from '@/components/DidYouDoIt';
 import ExplanationSheet, { ExplanationSheetHandle } from '@/components/ExplanationSheet';
@@ -23,6 +25,7 @@ import { useMentors } from '@/hooks/useMentors';
 import { useTasks } from '@/hooks/useTasks';
 import { useCompleteTask } from '@/hooks/useCompleteTask';
 import { useExplainTask } from '@/hooks/useExplainTask';
+import { DEAL_KEYS, DEAL_LABELS } from '@/constants/Goals';
 import { ROUTE_NAMES } from '@/constants/Routes';
 import { ApiGoal, GoalStatus, Mentor, TaskItem } from '@/models';
 
@@ -55,6 +58,107 @@ const AWAY_COPY: Partial<Record<GoalStatus, { title: string; body: string; cta: 
   },
 };
 
+// Calendar days as "YYYY-MM-DD", like the server's dueOn, so they compare as
+// strings. The device's zone is the user's zone (useTimezoneSync).
+const ymd = (d: Date) => format(d, 'yyyy-MM-dd');
+
+const isLater = (task: TaskItem, today: string) => !!task.dueOn && task.dueOn > today;
+
+/** Days from `today` to the task's own day; undefined when it has none. */
+const daysAway = (task: TaskItem, today: string) =>
+  task.dueOn ? differenceInCalendarDays(parseISO(task.dueOn), parseISO(today)) : undefined;
+
+/** The task's day in words. The days of a daily task all share one name. */
+const dayWords = (task: TaskItem, today: string): string | null => {
+  if (!task.dueOn) return null;
+  const near: Record<number, string> = { [-1]: 'yesterday', 0: 'today', 1: 'tomorrow' };
+  return (
+    near[daysAway(task, today)!] ??
+    parseISO(task.dueOn).toLocaleDateString(undefined, {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+    })
+  );
+};
+
+/** "Tue and Thu", for a task that comes back on chosen weekdays. */
+const weekdayWords = ({ repeatDays }: TaskItem): string | null => {
+  if (!repeatDays?.length) return null;
+  // January 1, 2024 was a Monday, day 1.
+  const names = repeatDays.map((d) => format(new Date(2024, 0, d), 'EEE'));
+  const last = names.pop();
+  return names.length ? `${names.join(', ')} and ${last}` : `${last}`;
+};
+
+/** "50" and "1,250.50": cents both or not at all. */
+const money = (n: number) =>
+  n.toLocaleString(undefined, { minimumFractionDigits: Number.isInteger(n) ? 0 : 2 });
+
+// ponytail: cut by characters, not measured lines, so whether there is more to
+// read never depends on the text size. A text of many short lines runs taller.
+const DEAL_PREVIEW = 140;
+const preview = (text: string) =>
+  [...text].slice(0, DEAL_PREVIEW).join('').replace(/\s+\S*$/, '') + '…';
+
+/** What the user wrote when they set the goal; nothing when they wrote nothing. */
+function Deal({ goal }: { goal: ApiGoal }) {
+  const { space } = useAppTheme();
+  const [open, setOpen] = useState(false);
+  const written = DEAL_KEYS.flatMap((key) => {
+    const text = goal[key]?.trim();
+    return text ? [{ key, text }] : [];
+  });
+  // Not once it's let go: "you forfeit" would read as money owed, and none moves.
+  const stake =
+    goal.status !== 'archived' && goal.stakeAmount && goal.stakeAmount > 0
+      ? goal.stakeAmount
+      : null;
+  // Its calendar day, as goal edit writes it.
+  const deadline = goal.deadline
+    ? parseISO(goal.deadline.slice(0, 10)).toLocaleDateString(undefined, {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      })
+    : null;
+  if (!written.length && !stake && !deadline) return null;
+  const long = written.some(({ text }) => [...text].length > DEAL_PREVIEW);
+  return (
+    <Card style={{ gap: space['3'], marginBottom: space['3'] }}>
+      {written.map(({ key, text }) => (
+        <View key={key} style={{ gap: space['1'] }}>
+          <Text variant="eyebrow" color={key === 'failureText' ? 'primary' : 'textMuted'}>
+            {DEAL_LABELS[key]}
+          </Text>
+          <Text>{open || [...text].length <= DEAL_PREVIEW ? text : preview(text)}</Text>
+        </View>
+      ))}
+      {deadline ? (
+        <View style={{ gap: space['1'] }}>
+          <Text variant="eyebrow">DEADLINE</Text>
+          <Text>{deadline}</Text>
+        </View>
+      ) : null}
+      {stake ? (
+        <View style={{ gap: space['1'] }}>
+          <Text variant="eyebrow">ON THE LINE</Text>
+          <Text>{`You forfeit ${money(Number(stake))} if you quit`}</Text>
+          <Text variant="muted">A promise to yourself. No money moves.</Text>
+        </View>
+      ) : null}
+      {long ? (
+        <Button
+          label={open ? 'show less' : 'read all of it'}
+          variant="link"
+          onPress={() => setOpen((o) => !o)}
+        />
+      ) : null}
+    </Card>
+  );
+}
+
 export default function GoalListScreen() {
   const { colors, space, radius } = useAppTheme();
   const navigation = useNavigation<StackNavigationProp<ParamListBase>>();
@@ -81,33 +185,64 @@ export default function GoalListScreen() {
     () => goals.find((g: ApiGoal) => g.id === selectedGoalId) ?? null,
     [goals, selectedGoalId],
   );
-  const { tasks, loading, error, refetch } = useTasks(
-    selectedGoal?.id ?? null,
+  const { tasks, loading, error, refetch } = useTasks(selectedGoal?.id ?? null);
+  // Only a pull: every answer refetches the list too, and a spinner for that
+  // pushed it down under the user's finger.
+  const [pulling, setPulling] = useState(false);
+  const pull = async () => {
+    setPulling(true);
+    await Promise.all([refetchGoals(), selectedGoal && refetch()]);
+    setPulling(false);
+  };
+  const refreshControl = (
+    <RefreshControl refreshing={pulling} onRefresh={pull} tintColor={colors.textMuted} />
   );
 
   // On the WG roster `slug === personalityId`, so the goal's mentor slug is the
-  // personality the completion sheets should react in. Falls back to null →
-  // sheets default to Marcus.
+  // personality the completion sheets should react in. Null when it
+  // isn't known; the sheets then say "your mentor".
   const personalityId = useMemo(() => {
     if (!selectedGoal?.mentorId) return null;
     return mentors.find((m: Mentor) => m.id === selectedGoal.mentorId)?.slug ?? null;
   }, [mentors, selectedGoal]);
 
-  // Misses already recorded this week for the selected goal (Monday-start, the
-  // weekly-review convention). From the 3rd miss on, the explanation sheet
-  // escalates to the seriousness check whatever the reason — "3RD MISS THIS
-  // WEEK" (screen 11).
-  const missCountThisWeek = useMemo(() => {
-    const weekStart = new Date();
-    const day = weekStart.getDay(); // 0=Sun
-    weekStart.setDate(weekStart.getDate() - (day === 0 ? 6 : day - 1));
-    weekStart.setHours(0, 0, 0, 0);
-    return tasks.filter(
-      (t: TaskItem) => t.status === 'skipped' && new Date(t.updatedAt) >= weekStart,
-    ).length;
-  }, [tasks]);
+  // The tab stays mounted overnight, and "tomorrow" has to become answerable in
+  // the morning, or at midnight itself with the page open. Read on every render:
+  // a tap on the today screen can come before the clock is looked at again.
+  const today = ymd(new Date());
+  const [, setToday] = useState(today);
+  useEffect(() => {
+    const check = () => setToday(ymd(new Date()));
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') check();
+    });
+    const timer = setInterval(check, 60_000);
+    return () => {
+      sub.remove();
+      clearInterval(timer);
+    };
+  }, []);
 
-  const openEdit = (kind: 'goal' | 'task', id: string, goalId?: string) =>
+  // A paused or let-go goal's tasks are history until it's back in play, and
+  // the next occurrence of a repeating task exists before its day comes.
+  const goalInPlay = selectedGoal?.status === 'active';
+  const canAnswer = (task: TaskItem) =>
+    task.status === 'pending' && goalInPlay && !isLater(task, today);
+
+  // Misses already recorded this week for the selected goal (Monday-start, the
+  // weekly-review convention). From the 3rd miss on, the explanation sheet goes
+  // on to the seriousness check whatever the reason — "3RD MISS THIS WEEK"
+  // (screen 11).
+  // By the task's own day: updatedAt moves whenever an old miss is edited.
+  const missCountThisWeek = useMemo(() => {
+    const weekStart = ymd(startOfWeek(parseISO(today), { weekStartsOn: 1 }));
+    return tasks.filter(
+      (t: TaskItem) => t.status === 'skipped' && !!t.dueOn && t.dueOn >= weekStart,
+    ).length;
+  }, [tasks, today]);
+
+  // A task without an id is a new one for that goal.
+  const openEdit = (kind: 'goal' | 'task', id?: string, goalId?: string) =>
     navigation.navigate(ROUTE_NAMES.GOAL.self as any, {
       screen: ROUTE_NAMES.GOAL.GOAL_EDIT_SCREEN,
       params: { kind, id, goalId },
@@ -128,36 +263,65 @@ export default function GoalListScreen() {
   const [askTask, setAskTask] = useState<TaskItem | null>(null);
   const completionRef = useRef<CompletionSheetHandle>(null);
   const explanationRef = useRef<ExplanationSheetHandle>(null);
-  // The tab bar covers the sheets' bottom strip; they pad their content by it.
-  // Context, not useBottomTabBarHeight(), which throws outside a navigator.
-  const tabBarHeight = useContext(BottomTabBarHeightContext) ?? 0;
+
+  // Whether each sheet is showing the resources. An earlier or later answer can
+  // still be on its way, and one with no reaction must not close them. A ref:
+  // the callback of an answer already sent is from an older render.
+  const inCrisis = useRef({ complete: false, explain: false });
+  // Whether the seriousness check follows the answer last sent.
+  const asks = useRef(false);
+  // Nor may one for an earlier task: they are writing about the next one there.
+  const isActing = (taskId: string) => actingTaskRef.current?.id === taskId;
 
   const {
     complete,
-    submitting: completing,
+    submittingId: completingId,
     mentorReaction: completionReaction,
     safetyFlag: completionSafety,
     clearReaction: clearCompletionReaction,
   } = useCompleteTask((taskId, hasReaction) => {
-    if (!hasReaction) {
-      completionRef.current?.close();
-      setActiveTask(null);
+    if (!hasReaction && !inCrisis.current.complete && isActing(taskId)) {
+      completionRef.current?.close(true);
     }
     // If hasReaction: sheet stays open to show reaction; user taps Done to close
   });
 
   const {
     explain,
-    submitting: explaining,
+    submittingId: explainingId,
+    recorded: explained,
     mentorReaction: explanationReaction,
     safetyFlag: explanationSafety,
+    pushHarder,
     clearReaction: clearExplanationReaction,
-  } = useExplainTask((taskId, hasReaction) => {
-    if (!hasReaction) {
-      explanationRef.current?.close();
-      setActiveTask(null);
+  } = useExplainTask((taskId, hasReaction, recorded) => {
+    // The seriousness check comes without a reaction too (the daily AI limit).
+    const asking = recorded && asks.current;
+    if (!hasReaction && !asking && !inCrisis.current.explain && isActing(taskId)) {
+      explanationRef.current?.close(true);
     }
   });
+
+  inCrisis.current = { complete: completionSafety, explain: explanationSafety };
+
+  // The sheet can be closed, and the goal or the tab left, before the server has
+  // read the words. If they read as a crisis the sheet comes back up by itself;
+  // where that can't be seen, say it over whatever they are looking at.
+  const showResources = (
+    text: string | null,
+    sheet: React.RefObject<CompletionSheetHandle | null>,
+    other: React.RefObject<CompletionSheetHandle | null>,
+  ) => {
+    other.current?.close();
+    const covered = askTask || answerTimer.current || !navigation.isFocused();
+    if (!sheet.current || covered) Alert.alert('You matter more than any goal', text ?? undefined);
+  };
+  useEffect(() => {
+    if (explanationSafety) showResources(explanationReaction, explanationRef, completionRef);
+  }, [explanationSafety]);
+  useEffect(() => {
+    if (completionSafety) showResources(completionReaction, completionRef, explanationRef);
+  }, [completionSafety]);
 
   // Reset state on OPEN, never on gorhom's onClose — that callback fires
   // spuriously (incl. several times on mount), so tying cleanup to it wiped the
@@ -166,7 +330,11 @@ export default function GoalListScreen() {
   // The sheet opens one frame after the clear. Clearing and expanding in the
   // same handler let the expand animation start before the cleared state had
   // rendered, so a sheet could open on the previous task's mentor reaction.
+  //
+  // The other sheet may still be up with the resources of an earlier answer,
+  // which an alert has shown since: two would lie over each other.
   const openComplete = (task: TaskItem) => {
+    explanationRef.current?.close();
     clearCompletionReaction();
     actingTaskRef.current = task;
     setActiveTask(task);
@@ -174,6 +342,7 @@ export default function GoalListScreen() {
   };
 
   const openExplain = (task: TaskItem) => {
+    completionRef.current?.close();
     clearExplanationReaction();
     actingTaskRef.current = task;
     setActiveTask(task);
@@ -208,12 +377,31 @@ export default function GoalListScreen() {
   const { goalId: linkGoalId, taskId: linkTaskId } =
     useLocalSearchParams<{ goalId?: string; taskId?: string }>();
   useEffect(() => {
-    if (linkGoalId) setSelectedGoalId(linkGoalId);
+    if (!linkGoalId) return;
+    // A sheet still up asks about the goal they were on, and acts on the one
+    // that's selected.
+    if (linkGoalId !== selectedGoalId) {
+      completionRef.current?.close();
+      explanationRef.current?.close();
+    }
+    setSelectedGoalId(linkGoalId);
+    if (goals.some((g: ApiGoal) => g.id === linkGoalId)) return;
+    // Set on another device since the list was fetched: look once more, then
+    // forget the link, so that the next tap asks again.
+    let current = true;
+    void refetchGoals().then(({ data }) => {
+      if (!current || data?.some((g) => g.id === linkGoalId)) return;
+      setSelectedGoalId((id) => (id === linkGoalId ? null : id));
+      router.setParams({ goalId: undefined, taskId: undefined });
+    });
+    return () => {
+      current = false;
+    };
   }, [linkGoalId]);
   useEffect(() => {
     const task = linkTaskId && tasks.find((t: TaskItem) => t.id === linkTaskId);
     if (!task) return;
-    if (task.status === 'pending') setAskTask(task);
+    if (canAnswer(task)) setAskTask(task);
     router.setParams({ goalId: undefined, taskId: undefined });
   }, [linkTaskId, tasks]);
 
@@ -230,7 +418,7 @@ export default function GoalListScreen() {
       justifyContent: 'center',
       padding: space['6'],
     },
-    list: { padding: space['4'] },
+    list: { paddingHorizontal: space['5'], paddingVertical: space['4'], flexGrow: 1 },
     card: {
       backgroundColor: colors.surface,
       borderRadius: radius.lg,
@@ -245,11 +433,9 @@ export default function GoalListScreen() {
       gap: space['3'],
     },
     chevron: { marginLeft: 'auto' },
-    cardFooter: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-    },
+    taskCard: { flexDirection: 'row', alignItems: 'flex-end', padding: 0 },
+    taskBody: { flex: 1, padding: space['4'] },
+    taskEdit: { padding: space['4'] },
     statusBadge: {
       alignSelf: 'flex-start',
       paddingHorizontal: space['2'],
@@ -269,8 +455,7 @@ export default function GoalListScreen() {
     pausedBadge: { backgroundColor: colors.notificationInfo },
     awayCard: { opacity: 0.7, borderStyle: 'dashed', borderWidth: 1 },
     awayBanner: {
-      marginHorizontal: space['4'],
-      marginBottom: space['3'],
+      marginBottom: space['5'],
       padding: space['4'],
       borderRadius: radius.lg,
       borderWidth: 1,
@@ -320,7 +505,7 @@ export default function GoalListScreen() {
       }
     >
       <View style={{ flex: 1 }}>
-        <Text variant="title" color={away ? 'textMuted' : 'text'}>
+        <Text variant="title" color={away ? 'textMuted' : 'text'} numberOfLines={2}>
           {item.title}
         </Text>
         {item.description ? (
@@ -342,10 +527,18 @@ export default function GoalListScreen() {
   }, [s, space]);
 
   // ── Task card (drilled-in level) ──
-  const goalInPlay = selectedGoal?.status === 'active';
   const renderTask = useCallback(({ item }: { item: TaskItem }) => {
-    // A paused or let-go goal's tasks are history until it's back in play.
-    const isPending = item.status === 'pending' && goalInPlay;
+    const answerable = canAnswer(item);
+    const day = dayWords(item, today);
+    // Not on the ones already answered: there it says nothing about that day.
+    const weekdays = item.status === 'pending' ? weekdayWords(item) : null;
+    // Yesterday's is still open on the today screen, and a one-off nobody
+    // answered moves to today.
+    const missed =
+      answerable && item.repeatFrequency !== 'none' && (daysAway(item, today) ?? 0) < -1;
+    const spokenState = missed
+      ? 'missed'
+      : { pending: null, completed: 'done', skipped: 'skipped' }[item.status];
     const badgeColor =
       item.status === 'completed'
         ? colors.notificationSuccess
@@ -353,16 +546,19 @@ export default function GoalListScreen() {
         ? colors.notificationInfo
         : colors.canvas;
 
-    // A pending task opens the screen-08 "Did you do it?" moment — the binary
-    // lives there, not on inline row buttons (flow ④ interception).
-    return (
-      <TouchableOpacity
-        style={s.card}
-        disabled={!isPending}
-        onPress={() => setAskTask(item)}
-        accessibilityRole="button"
-        accessibilityLabel={isPending ? `Answer for ${item.title}` : item.title}
-      >
+    // An answerable task opens the screen-08 "Did you do it?" moment — the binary
+    // lives there, not on inline row buttons (flow ④ interception). Any other is
+    // only read: as a disabled button VoiceOver called it dimmed.
+    const spoken = [
+      answerable ? `Answer for ${item.title}` : item.title,
+      spokenState,
+      day,
+      weekdays,
+    ]
+      .filter(Boolean)
+      .join(', ');
+    const body = (
+      <>
         <Text variant="title">{item.title}</Text>
         {item.description ? (
           <Text variant="muted" style={{ marginTop: space['1'] }}>
@@ -370,38 +566,61 @@ export default function GoalListScreen() {
           </Text>
         ) : null}
 
+        {weekdays ? (
+          <Text variant="muted" style={{ marginTop: space['1'] }}>
+            {weekdays}
+          </Text>
+        ) : null}
+
         <View style={[s.statusBadge, { backgroundColor: badgeColor }]}>
           <Text variant="eyebrow" color="text">
-            {item.status}
+            {missed ? 'missed' : item.status}
           </Text>
         </View>
 
-        <View style={s.cardFooter}>
-          {isPending ? (
-            <Text variant="eyebrow" color="textMuted">
-              tap to answer ›
-            </Text>
-          ) : (
-            <View />
-          )}
-          <TouchableOpacity
-            onPress={() => openEdit('task', item.id, item.goalId)}
-            accessibilityRole="button"
-            accessibilityLabel={`Edit ${item.title}`}
-            hitSlop={12}
-          >
-            <Text variant="eyebrow" color="textMuted">
-              edit
-            </Text>
-          </TouchableOpacity>
-        </View>
-      </TouchableOpacity>
+        <Text variant="eyebrow" color="textMuted">
+          {[day, answerable && 'tap to answer ›'].filter(Boolean).join(' · ')}
+        </Text>
+      </>
     );
-  }, [s, space, colors, goalInPlay]);
+    return (
+      <View style={[s.card, s.taskCard]}>
+        {answerable ? (
+          <TouchableOpacity
+            style={s.taskBody}
+            onPress={() => setAskTask(item)}
+            accessibilityRole="button"
+            accessibilityLabel={spoken}
+          >
+            {body}
+          </TouchableOpacity>
+        ) : (
+          <View style={s.taskBody} accessible accessibilityLabel={spoken}>
+            {body}
+          </View>
+        )}
+        {/* Beside the row's button, not in it: VoiceOver reads a button as one
+            thing and never reached this. */}
+        <TouchableOpacity
+          style={s.taskEdit}
+          onPress={() => openEdit('task', item.id, item.goalId)}
+          accessibilityRole="button"
+          accessibilityLabel={[`Edit ${item.title}`, day].filter(Boolean).join(', ')}
+        >
+          <Text variant="eyebrow" color="textMuted">
+            edit
+          </Text>
+        </TouchableOpacity>
+      </View>
+    );
+  }, [s, space, colors, goalInPlay, today]);
 
   // ── Drilled-in view: one goal's tasks ──
   if (selectedGoal) {
     const away = AWAY_COPY[selectedGoal.status];
+    // On a paused or let-go goal nothing is waiting: only its history is listed,
+    // and the rest comes back with the goal.
+    const listed = goalInPlay ? tasks : tasks.filter((t: TaskItem) => t.status !== 'pending');
     const letGo = () =>
       Alert.alert(
         'Let this goal go?',
@@ -430,127 +649,154 @@ export default function GoalListScreen() {
     ) : null;
 
     return (
-      <Screen padded={false} edges={['top']}>
-        <View style={s.backRow}>
-          <TouchableOpacity
-            onPress={() => setSelectedGoalId(null)}
-            accessibilityRole="button"
-            accessibilityLabel="Back to goals"
-          >
-            <Text variant="label" color="textMuted">
-              ‹ goals
-            </Text>
-          </TouchableOpacity>
-        </View>
-        <Header
-          title={selectedGoal.title}
-          eyebrow="your goal"
-          right={
+      <>
+        <Screen padded={false} edges={['top']}>
+          <View style={s.backRow}>
             <TouchableOpacity
-              onPress={() => openEdit('goal', selectedGoal.id)}
+              onPress={() => setSelectedGoalId(null)}
               accessibilityRole="button"
-              accessibilityLabel="Edit this goal"
-              hitSlop={12}
+              accessibilityLabel="Back to goals"
             >
               <Text variant="label" color="textMuted">
-                edit
-              </Text>
-            </TouchableOpacity>
-          }
-          style={{ paddingHorizontal: space['5'], marginBottom: space['3'] }}
-        />
-
-        {away ? (
-          <View style={s.awayBanner} accessibilityRole="summary">
-            <Text variant="title">{away.title}</Text>
-            <Text variant="muted">{away.body}</Text>
-            <Button
-              label={away.cta}
-              onPress={() => setStatus(selectedGoal.id, 'active')}
-              loading={updatingStatus}
-              disabled={updatingStatus}
-            />
-          </View>
-        ) : null}
-
-        {loading ? (
-          <View style={s.center}>
-            <ActivityIndicator size="small" color={colors.text} />
-          </View>
-        ) : error ? (
-          <View style={s.center}>
-            <Text variant="body" style={{ textAlign: 'center' }}>
-              {error}
-            </Text>
-            <TouchableOpacity style={s.retryBtn} onPress={refetch} accessibilityRole="button">
-              <Text variant="label" color="white">
-                Retry
+                ‹ goals
               </Text>
             </TouchableOpacity>
           </View>
-        ) : tasks.length === 0 ? (
-          <View style={s.center}>
-            <Text variant="display" style={{ textAlign: 'center', marginBottom: space['2'] }}>
-              no tasks yet.
-            </Text>
-            <Text variant="muted" style={{ textAlign: 'center' }}>
-              This goal has no tasks to work on right now.
-            </Text>
-            {lifecycleControls}
-          </View>
-        ) : (
           <FlatList
-            data={tasks}
+            key={selectedGoal.id}
+            data={error ? [] : listed}
             keyExtractor={(t) => t.id}
             renderItem={renderTask}
-            contentContainerStyle={s.list}
-            ListFooterComponent={lifecycleControls}
+            contentContainerStyle={[s.list, { paddingTop: 0 }]}
+            refreshControl={refreshControl}
+            ListHeaderComponent={
+              // The title and the banner scroll with the tasks: a title may be 255
+              // characters, which on its own filled the page.
+              <>
+                <Header
+                  title={selectedGoal.title}
+                  eyebrow="your goal"
+                  right={
+                    <TouchableOpacity
+                      onPress={() => openEdit('goal', selectedGoal.id)}
+                      accessibilityRole="button"
+                      accessibilityLabel="Edit this goal"
+                      hitSlop={12}
+                    >
+                      <Text variant="label" color="textMuted">
+                        edit
+                      </Text>
+                    </TouchableOpacity>
+                  }
+                />
+                {away ? (
+                  <View style={s.awayBanner} accessibilityRole="summary">
+                    <Text variant="title">{away.title}</Text>
+                    <Text variant="muted">{away.body}</Text>
+                    <Button
+                      label={away.cta}
+                      onPress={() => setStatus(selectedGoal.id, 'active')}
+                      loading={updatingStatus}
+                      disabled={updatingStatus}
+                    />
+                  </View>
+                ) : null}
+                <Deal goal={selectedGoal} />
+                {goalInPlay ? (
+                  <Button
+                    label="Add a task"
+                    variant="secondary"
+                    onPress={() => openEdit('task', undefined, selectedGoal.id)}
+                    style={{ marginBottom: space['3'] }}
+                  />
+                ) : null}
+              </>
+            }
+            ListEmptyComponent={
+              loading ? (
+                <View style={s.center}>
+                  <ActivityIndicator size="small" color={colors.text} />
+                </View>
+              ) : error ? (
+                <View style={s.center}>
+                  <Text variant="body" style={{ textAlign: 'center' }}>
+                    {error}
+                  </Text>
+                  <TouchableOpacity style={s.retryBtn} onPress={() => refetch()} accessibilityRole="button">
+                    <Text variant="label" color="white">
+                      Retry
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              ) : away ? null : (
+                <View style={s.center}>
+                  <Text variant="display" style={{ textAlign: 'center', marginBottom: space['2'] }}>
+                    no tasks yet.
+                  </Text>
+                  <Text variant="muted" style={{ textAlign: 'center' }}>
+                    This goal has no tasks to work on right now.
+                  </Text>
+                </View>
+              )
+            }
+            ListFooterComponent={loading || error ? null : lifecycleControls}
           />
-        )}
 
-        <DidYouDoIt
-          visible={!!askTask}
-          taskTitle={askTask?.title}
-          personalityId={personalityId}
-          onYes={() => askTask && answerYes(askTask)}
-          onNotToday={() => askTask && answerNotToday(askTask)}
-          onDismiss={() => setAskTask(null)}
-        />
+          <DidYouDoIt
+            visible={!!askTask}
+            taskTitle={askTask?.title}
+            taskDay={askTask?.dueOn}
+            personalityId={personalityId}
+            onYes={() => askTask && answerYes(askTask)}
+            onNotToday={() => askTask && answerNotToday(askTask)}
+            onDismiss={() => setAskTask(null)}
+          />
+        </Screen>
 
+        {/* Beside the page, not in it: it starts below the clock, and the dimming
+            behind an open sheet stopped there. */}
         <CompletionSheet
           ref={completionRef}
-          bottomInset={tabBarHeight}
           taskTitle={activeTask?.title}
           personalityId={personalityId}
-          submitting={completing}
+          submitting={!!activeTask && completingId === activeTask.id}
           mentorReaction={completionReaction}
           safetyFlag={completionSafety}
           onSubmit={(payload) => {
             const t = actingTaskRef.current;
-            if (t) complete(t.id, payload);
+            if (t) complete(t.id, payload, t.dueOn);
           }}
           onClose={() => completionRef.current?.close()}
         />
 
         <ExplanationSheet
           ref={explanationRef}
-          bottomInset={tabBarHeight}
           taskTitle={activeTask?.title}
+          taskDay={activeTask?.dueOn}
+          notTomorrow={
+            activeTask?.repeatFrequency === 'weekly' || activeTask?.repeatFrequency === 'monthly'
+          }
+          costText={selectedGoal.costText}
+          benefitText={selectedGoal.benefitText}
           personalityId={personalityId}
-          submitting={explaining}
+          submitting={!!activeTask && explainingId === activeTask.id}
+          recorded={explained}
           mentorReaction={explanationReaction}
           safetyFlag={explanationSafety}
           missCountThisWeek={missCountThisWeek}
-          onSubmit={(payload) => {
+          onSubmit={(payload, asksNext) => {
             const t = actingTaskRef.current;
-            if (t) explain(t.id, payload);
+            asks.current = asksNext;
+            if (t) explain(t.id, payload, t.dueOn);
           }}
           onGoalAction={(action) =>
-            setStatus(selectedGoal.id, action === 'pause' ? 'paused' : 'archived')
+            action === 'push'
+              ? pushHarder(selectedGoal)
+              : setStatus(selectedGoal.id, action === 'pause' ? 'paused' : 'archived')
           }
           onClose={() => explanationRef.current?.close()}
         />
-      </Screen>
+      </>
     );
   }
 
@@ -582,21 +828,23 @@ export default function GoalListScreen() {
             </Text>
           </TouchableOpacity>
         </View>
-      ) : goals.length === 0 ? (
-        <View style={s.center}>
-          <Text variant="display" style={{ textAlign: 'center', marginBottom: space['2'] }}>
-            nothing yet.
-          </Text>
-          <Text variant="muted" style={{ textAlign: 'center' }}>
-            Set up your first goal with a mentor and it'll land here.
-          </Text>
-        </View>
       ) : (
         <FlatList
           data={goals}
           keyExtractor={(g) => g.id}
           renderItem={renderGoal}
           contentContainerStyle={s.list}
+          refreshControl={refreshControl}
+          ListEmptyComponent={
+            <View style={s.center}>
+              <Text variant="display" style={{ textAlign: 'center', marginBottom: space['2'] }}>
+                nothing yet.
+              </Text>
+              <Text variant="muted" style={{ textAlign: 'center' }}>
+                Set up your first goal with a mentor and it'll land here.
+              </Text>
+            </View>
+          }
         />
       )}
     </Screen>

@@ -1,7 +1,7 @@
 import { AuthTokens, ConfirmPasswordModel, ConfirmSignUpModel, LoginInfo, SignUpInfo } from "@/models";
 import { ACCESS_TOKEN, ID_TOKEN, REFRESH_TOKEN } from "@/constants";
 import { formatErrorMessage } from "@/helpers";
-import ApiService from "./api.service";
+import ApiService, { postBeforeSignOut } from "./api.service";
 import Storage from "@/helpers/SecureStorageUtil";
 import { HttpStatusCode } from "axios";
 
@@ -30,6 +30,18 @@ class AuthService {
             }
             throw new Error(formatErrorMessage(error));
         }
+    }
+
+    /**
+     * Ends the session on the server: without it the refresh token outlives the
+     * sign-out by weeks.
+     *
+     * ponytail: the backend uses Cognito's GlobalSignOut, so this signs out the
+     * person's other devices too. If that matters, send the refresh token and
+     * use RevokeToken, which ends this session only.
+     */
+    async logoutUser(deadline: number) {
+        await postBeforeSignOut(`${this.endpoint}/logout`, deadline);
     }
 
     async signupUser(signupInfo: SignUpInfo) {

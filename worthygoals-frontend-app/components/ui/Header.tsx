@@ -16,23 +16,30 @@ type Props = {
   align?: 'left' | 'center';
   /** Show a back affordance above the title; usually `() => router.back()`. */
   onBack?: () => void;
-  /** Trailing controls (bell, profile avatar, action button…) on the title row. */
+  /** Keep the back affordance in place but dead, while the screen is working. */
+  backDisabled?: boolean;
+  /** Trailing controls (profile avatar, action button…) on the title row. */
   right?: React.ReactNode;
   style?: ViewStyle;
 };
 
-export default function Header({ title, eyebrow, align = 'left', onBack, right, style }: Props) {
+export default function Header({ title, eyebrow, align = 'left', onBack, backDisabled, right, style }: Props) {
   const { space, colors } = useAppTheme();
-  const alignment = align === 'center' ? 'center' : 'flex-start';
   return (
     <View style={[{ marginBottom: space['5'] }, style]}>
       {onBack ? (
         <Pressable
           onPress={onBack}
+          disabled={backDisabled}
           accessibilityRole="button"
           accessibilityLabel="Go back"
           hitSlop={12}
-          style={({ pressed }) => [{ marginBottom: space['2'] }, pressed && { opacity: 0.6 }]}
+          style={({ pressed }) => [
+            // The eyebrow normally keeps it off the title.
+            { marginBottom: space[eyebrow ? '2' : '6'] },
+            pressed && { opacity: 0.6 },
+            backDisabled && { opacity: 0.45 },
+          ]}
         >
           <Text variant="eyebrow" style={{ color: colors.text }}>
             ‹ BACK
@@ -40,8 +47,11 @@ export default function Header({ title, eyebrow, align = 'left', onBack, right, 
         </Pressable>
       ) : null}
       <View style={{ flexDirection: 'row', alignItems: 'flex-end' }}>
-        {/* flex:1 keeps center-aligned titles centred and left titles flush-left. */}
-        <View style={{ flex: 1, alignItems: alignment }}>
+        {/* flex:1 keeps center-aligned titles centred and left titles flush-left;
+            textAlign places them. The lines stay full width: iOS clips text to
+            its box, and one hugging the title cut the lean off its last italic
+            letter ("board"). */}
+        <View style={{ flex: 1 }}>
           {eyebrow ? (
             <Text variant="eyebrow" style={{ marginBottom: space['2'], textAlign: align }}>
               {eyebrow}

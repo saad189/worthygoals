@@ -1,0 +1,162 @@
+/** Back and forth between the wizard's steps, on real navigation state: nothing typed goes without a warning. */
+import React from 'react';
+import { Alert, Text } from 'react-native';
+import { act, fireEvent, screen } from '@testing-library/react-native';
+import { router, Stack } from 'expo-router';
+import { renderRouter } from 'expo-router/testing-library';
+import { ScreenStackItem } from 'react-native-screens';
+
+import { track } from '@/services/observability';
+import GoalCreateScreen from '../goal-create-screen';
+import GoalPersonalityScreen from '../goal-personality-screen';
+import GoalProposeScreen from '../goal-propose-screen';
+
+let mockProposal: Record<string, unknown> | null = null;
+jest.mock('@/hooks/useGoalProposal', () => ({
+  useGoalProposal: () => ({ proposal: mockProposal, loading: false, error: null, propose: jest.fn() }),
+}));
+jest.mock('@/hooks/useToastNotification', () => ({ useToast: () => ({ showInfoMessage: jest.fn() }) }));
+jest.mock('@/services/observability', () => ({ track: jest.fn() }));
+jest.mock('@react-native-community/datetimepicker', () => () => null);
+jest.mock('@/hooks/useProfile', () => ({ useProfile: () => ({ mentorSlug: null, mentor: null }) }));
+jest.mock('@/hooks/useCheckInHour', () => ({ useCheckInHour: () => ({ hour: null }) }));
+jest.mock('@/hooks/useMentors', () => ({ useMentors: () => ({ resolveMentorId: async () => 7 }) }));
+const mockCreateGoal = jest.fn();
+jest.mock('@/hooks/useCreateGoal', () => ({
+  useCreateGoal: () => ({ createGoal: mockCreateGoal, saving: false }),
+}));
+
+const RAW = 'learn to swim';
+const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+
+const press = (name: string) =>
+  act(async () => fireEvent.press(screen.getByRole('button', { name })));
+const link = (text: string) => act(async () => void fireEvent.press(screen.getByText(text)));
+
+const onStep2 = async (query = '', by = 'Skip — fill it in myself') => {
+  const app = renderRouter(
+    {
+      _layout: () => <Stack />,
+      'home-screen': () => <Text>home</Text>,
+      '(tabs)/home-screen': () => <Text>today</Text>,
+      '(tabs)/goal-list-screen': () => <Text>goals</Text>,
+      'goal/_layout': () => <Stack />,
+      'goal/goal-create-screen': GoalCreateScreen,
+      'goal/goal-propose-screen': GoalProposeScreen,
+      'goal/goal-personality-screen': GoalPersonalityScreen,
+    },
+    { initialUrl: '/home-screen' },
+  );
+  await act(async () => router.push(`/goal/goal-create-screen${query}` as never));
+  fireEvent.changeText(screen.getByLabelText('Describe your goal'), RAW);
+  await link(by);
+  expect(app.getPathname()).toBe('/goal/goal-propose-screen');
+  return app;
+};
+
+// Whether the edge swipe is on for each open page, in both stacks.
+const swipes = () =>
+  screen.UNSAFE_getAllByType(ScreenStackItem).map((page) => page.props.gestureEnabled !== false);
+
+beforeEach(() => alert.mockClear());
+
+it('goes back to what was typed on step 1', async () => {
+  const app = await onStep2();
+  await press('Go back');
+  expect(app.getPathname()).toBe('/goal/goal-create-screen');
+  expect(screen.getByDisplayValue(RAW)).toBeTruthy();
+  expect(alert).not.toHaveBeenCalled();
+});
+
+it('asks before what was changed on step 2 goes', async () => {
+  const app = await onStep2();
+  fireEvent.changeText(screen.getByLabelText('DETAIL'), 'At the pool on Main Street');
+  await press('Go back');
+  expect(app.getPathname()).toBe('/goal/goal-propose-screen');
+  expect(screen.getByDisplayValue('At the pool on Main Street')).toBeTruthy();
+
+  const leave = alert.mock.calls[0][2]?.find((b) => b.text === 'Go back');
+  await act(async () => leave?.onPress?.());
+  expect(app.getPathname()).toBe('/goal/goal-create-screen');
+});
+
+it('does not ask when the goal is signed, or on a way out that is not back', async () => {
+  const app = await onStep2();
+  fireEvent.changeText(screen.getByLabelText('DETAIL'), 'At the pool');
+  await link('Looks right →');
+  expect(app.getPathname()).toBe('/goal/goal-personality-screen');
+  await act(async () => router.dismissTo('/home-screen' as never));
+  expect(app.getPathname()).toBe('/home-screen');
+  expect(alert).not.toHaveBeenCalled();
+});
+
+it('does not hold up a sign-out', async () => {
+  const app = await onStep2();
+  fireEvent.changeText(screen.getByLabelText('DETAIL'), 'At the pool');
+  await act(async () => router.replace('/home-screen' as never));
+  expect(app.getPathname()).toBe('/home-screen');
+  expect(alert).not.toHaveBeenCalled();
+});
+
+// Onboarding has the same three steps, with today to land on.
+it.each([
+  ['', '/goal-list-screen'],
+  ['?onboarding=true', '/home-screen'],
+])('goes back from step 3 to all that was typed, but not while signing %s', async (query, landing) => {
+  const app = await onStep2(query);
+  fireEvent.changeText(screen.getByLabelText('DETAIL'), 'At the pool');
+  await link('Looks right →');
+  await press('Go back');
+  expect(app.getPathname()).toBe('/goal/goal-propose-screen');
+  expect(screen.getByDisplayValue('At the pool')).toBeTruthy();
+  expect(screen.getByDisplayValue(RAW)).toBeTruthy();
+
+  await link('Looks right →');
+  expect(swipes()).toEqual([true, true, true, true, true]);
+  let signed!: () => void;
+  mockCreateGoal.mockReturnValue(new Promise<void>((r) => (signed = r)));
+  await link('Sign me up');
+  expect(screen.getByRole('button', { name: 'Go back', disabled: true })).toBeTruthy();
+  // Off for this page and for the wizard as a whole.
+  expect(swipes()).toEqual([true, false, true, true, false]);
+  await act(async () => router.back()); // what a swipe or Android's back does
+  expect(app.getPathname()).toBe('/goal/goal-personality-screen');
+
+  await act(async () => signed());
+  expect(app.getPathname()).toBe(landing);
+  expect(alert).not.toHaveBeenCalled();
+});
+
+it('shows the help lines for a crisis, drafts nothing, and keeps the text and the way on by hand', async () => {
+  const crisisResponse = 'Call or text 988';
+  mockProposal = { title: RAW, safetyFlag: true, crisisResponse };
+  (track as jest.Mock).mockClear();
+  const app = await onStep2('', 'Next →');
+  expect(alert.mock.calls.map(([title, text]) => [title, text])).toEqual([
+    ['You matter more than any goal', crisisResponse],
+  ]);
+  expect(screen.getByLabelText('THE GOAL').props.value).toBe('');
+  expect(track).not.toHaveBeenCalledWith('goal_draft_received');
+
+  await act(async () => alert.mock.calls[0][2]?.[0].onPress?.());
+  expect(app.getPathname()).toBe('/goal/goal-create-screen');
+  expect(screen.getByDisplayValue(RAW)).toBeTruthy();
+
+  mockProposal = null; // Skip asks for none
+  await link('Skip — fill it in myself');
+  expect(app.getPathname()).toBe('/goal/goal-propose-screen');
+  expect(screen.getByLabelText('THE GOAL').props.value).toBe(RAW);
+  expect(alert).toHaveBeenCalledTimes(1);
+});
+
+// A notification tapped in the meantime: OK closes the wizard's page under it.
+it('leaves a page opened over the crisis alert where it is', async () => {
+  mockProposal = { title: RAW, safetyFlag: true, crisisResponse: 'Call or text 988' };
+  const app = await onStep2('', 'Next →');
+  mockProposal = null;
+  await act(async () => router.push('/home-screen' as never));
+  await act(async () => alert.mock.calls[0][2]?.[0].onPress?.());
+  expect(app.getPathname()).toBe('/home-screen');
+  await act(async () => router.back());
+  expect(app.getPathname()).toBe('/goal/goal-create-screen');
+});

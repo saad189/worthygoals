@@ -1,4 +1,8 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import {
@@ -9,9 +13,14 @@ import {
 } from 'src/common/constants';
 import { Goal, Task } from 'src/database/models';
 import { AiGatewayService } from 'src/core/ai/gateway/ai-gateway.service';
+import { SafetyService } from 'src/core/safety/safety.service';
 import { GoalsService, toProposal } from '../goals.service';
 import { UsersService } from '../../users/users.service';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { localDay } from 'src/common/timezone';
+import { CreateGoalDto } from '../dto/create-goal.dto';
+import { UpdateGoalDto } from '../dto/update-goal.dto';
 
 const USER_ID = 1;
 const USER_SUB = 'cognito-sub-abc';
@@ -46,13 +55,14 @@ describe('GoalsService', () => {
     findOne: jest.Mock;
     merge: jest.Mock;
     remove: jest.Mock;
-    manager: { transaction: jest.Mock };
+    manager: { transaction: jest.Mock; existsBy: jest.Mock };
   };
   let taskRepo: {
     create: jest.Mock;
     save: jest.Mock;
     find: jest.Mock;
     remove: jest.Mock;
+    update: jest.Mock;
   };
   let usersService: { findByAccountSub: jest.Mock };
   let gateway: { chat: jest.Mock };
@@ -68,6 +78,7 @@ describe('GoalsService', () => {
       // create() runs inside a transaction; route the manager back to the
       // repo mocks so the assertions below still see each write.
       manager: {
+        existsBy: jest.fn().mockResolvedValue(true),
         transaction: jest.fn((cb: (em: unknown) => unknown) =>
           cb({
             create: (entity: unknown, x: unknown) =>
@@ -76,6 +87,9 @@ describe('GoalsService', () => {
               'goalId' in x ? taskRepo.save(x) : repo.save(x),
             find: (_: unknown, opts: unknown) => taskRepo.find(opts),
             remove: (x: unknown) => taskRepo.remove(x),
+            update: (_: unknown, where: unknown, set: unknown) =>
+              taskRepo.update(where, set),
+            query: jest.fn(), // lockChains
           }),
         ),
       },
@@ -85,6 +99,7 @@ describe('GoalsService', () => {
       save: jest.fn(),
       find: jest.fn().mockResolvedValue([]),
       remove: jest.fn(),
+      update: jest.fn(),
     };
     usersService = {
       findByAccountSub: jest.fn().mockResolvedValue({ id: USER_ID }),
@@ -98,6 +113,7 @@ describe('GoalsService', () => {
         { provide: getRepositoryToken(Task), useValue: taskRepo },
         { provide: UsersService, useValue: usersService },
         { provide: AiGatewayService, useValue: gateway },
+        SafetyService,
       ],
     }).compile();
 
@@ -109,6 +125,32 @@ describe('GoalsService', () => {
   });
 
   describe('propose', () => {
+    it('answers a crisis with the resources and never calls the model', async () => {
+      const raw = 'I don’t want to be here anymore';
+      const result = await service.propose(USER_SUB, { raw });
+      // The gateway is what meters, logs and samples a call.
+      expect(gateway.chat).not.toHaveBeenCalled();
+      expect(result.safetyFlag).toBe(true);
+      expect(result.crisisResponse).toContain('988');
+      // An app that knows nothing of the flag still gets a title it can show.
+      expect(JSON.parse(JSON.stringify(result))).toEqual({
+        title: raw,
+        safetyFlag: true,
+        crisisResponse: result.crisisResponse,
+      });
+    });
+
+    it.each([
+      'I want to kill it at work',
+      'Stop killing time on my phone',
+      'Run a marathon or die trying',
+    ])('still drafts "%s"', async (raw) => {
+      gateway.chat.mockResolvedValue({ text: '{"title":"A goal"}' });
+      const result = await service.propose(USER_SUB, { raw });
+      expect(result.title).toBe('A goal');
+      expect(result).not.toHaveProperty('safetyFlag');
+    });
+
     it('calls gateway and returns parsed proposal', async () => {
       const proposal = {
         title: 'Run a half-marathon',
@@ -185,6 +227,67 @@ describe('GoalsService', () => {
       );
     });
 
+    // A Saturday where the user is, still Friday on the server.
+    it("tells the model the user's weekday, and days to use from it", async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-10-02T20:30:00Z'));
+      usersService.findByAccountSub.mockResolvedValue({
+        id: USER_ID,
+        timezone: 'Asia/Karachi',
+      });
+      gateway.chat.mockResolvedValue({ text: '{}' });
+      await service.propose(USER_SUB, { raw: 'Test' });
+      jest.useRealTimers();
+      const system = gateway.chat.mock.calls[0][0].messages[0].content;
+      expect(system).toContain('Today is Saturday, 2026-10-03.');
+      expect(system).toContain('1 = Monday');
+      expect(system).toContain(
+        'once a week [6]; twice a week [2,6]; three times a week [1,3,6]; four times a week [2,4,6,7]',
+      );
+    });
+
+    // Dec 27 where the user is: "by October" is next year's, "by December" is not.
+    it('tells the model when each coming month ends', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2027-12-26T20:30:00Z'));
+      usersService.findByAccountSub.mockResolvedValue({
+        id: USER_ID,
+        timezone: 'Asia/Karachi',
+      });
+      gateway.chat.mockResolvedValue({ text: '{}' });
+      await service.propose(USER_SUB, { raw: 'Test' });
+      jest.useRealTimers();
+      const system = gateway.chat.mock.calls[0][0].messages[0].content;
+      expect(system).toMatch(
+        /end on 2027-12-31, 2028-01-31, 2028-02-29, .*, 2028-10-31, 2028-11-30\. /,
+      );
+    });
+
+    it('takes out a currency the user did not write, and keeps one they did', async () => {
+      gateway.chat.mockResolvedValue({
+        text: JSON.stringify({
+          title: 'Save $10,000',
+          costText: '€ 5 a day',
+          benefitText: 'US$10,000 put by',
+          failureText: '10 000 € short',
+        }),
+      });
+      const draft = (raw: string) => service.propose(USER_SUB, { raw });
+
+      expect(await draft('save ten thousand')).toMatchObject({
+        title: 'Save 10,000',
+        costText: '5 a day',
+        benefitText: '10,000 put by',
+        failureText: '10 000 short',
+      });
+      for (const raw of [
+        'save $10000',
+        'save 10000 dollars',
+        'save 10000usd',
+        'save Rs5000',
+      ]) {
+        expect((await draft(raw)).title).toBe('Save $10,000');
+      }
+    });
+
     it('strips a past or malformed deadline', async () => {
       gateway.chat
         .mockResolvedValueOnce({
@@ -208,6 +311,29 @@ describe('GoalsService', () => {
         NotFoundException,
       );
     });
+  });
+
+  // An unknown id used to reach the foreign key and come back as a 500.
+  it('answers 404 for a mentor that does not exist, and saves nothing', async () => {
+    repo.manager.existsBy.mockResolvedValue(false);
+    repo.findOne.mockResolvedValue(makeGoal());
+    await expect(
+      service.create(USER_SUB, { title: 'Run', mentorId: 999 }),
+    ).rejects.toThrow(NotFoundException);
+    await expect(
+      service.update('goal-uuid-1', USER_SUB, { mentorId: 999 }),
+    ).rejects.toThrow(NotFoundException);
+    expect(repo.manager.transaction).not.toHaveBeenCalled();
+  });
+
+  // Outside the column's range the existence check itself raises: a 500 again.
+  it('refuses a mentorId the column cannot hold, and takes null for none', async () => {
+    const errors = (mentorId: number | null) =>
+      validate(plainToInstance(UpdateGoalDto, { mentorId }));
+    expect(await errors(2 ** 31)).toHaveLength(1);
+    expect(await errors(-(2 ** 31) - 1)).toHaveLength(1);
+    expect(await errors(1)).toHaveLength(0);
+    expect(await errors(null)).toHaveLength(0);
   });
 
   describe('create', () => {
@@ -265,6 +391,29 @@ describe('GoalsService', () => {
       expect(task.dueOn).toBe('2026-10-18');
       expect(task.dueDate).toEqual(new Date('2026-10-17T19:00:00Z'));
     });
+
+    // "Twice a week" was saved with its days and came back once a week, on the
+    // weekday it was signed. Oct 3 2026 is a Saturday.
+    it.each([
+      [[2, 4], '2026-10-06', [2, 4]],
+      [[2, 6], '2026-10-03', [2, 6]],
+      [[0, 3], '2026-10-03', undefined],
+    ])(
+      'seeds a weekly goal on %j first on %s',
+      async (days, dueOn, repeatDays) => {
+        jest.useFakeTimers().setSystemTime(new Date('2026-10-03T12:00:00Z'));
+        const goal = makeGoal({ repeatRule: { frequency: 'weekly', days } });
+        repo.create.mockReturnValue(goal);
+        repo.save.mockResolvedValue(goal);
+
+        await service.create(USER_SUB, { title: 'Swim' } as any);
+        jest.useRealTimers();
+
+        const task = taskRepo.create.mock.calls[0][0];
+        expect(task).toMatchObject({ repeatFrequency: 'weekly', dueOn });
+        expect(task.repeatDays).toEqual(repeatDays);
+      },
+    );
 
     // The app has no way to add a task, so a goal seeded with none was a dead
     // end (every hand-filled wizard goal, Oct 17 simulator QA).
@@ -334,6 +483,40 @@ describe('GoalsService', () => {
     });
   });
 
+  // "Today" is the user's, not the server's: UTC is still on Oct 17 at 02:00 in
+  // Karachi, and already on Oct 18 at 17:00 in Los Angeles.
+  describe("propose on the user's day", () => {
+    afterEach(() => jest.useRealTimers());
+
+    it.each([
+      ['Asia/Karachi', '2026-10-17T21:00:00Z', '2026-10-18', '2026-10-17'],
+      [
+        'America/Los_Angeles',
+        '2026-10-18T00:00:00Z',
+        '2026-10-17',
+        '2026-10-16',
+      ],
+    ])('%s', async (timezone, now, today, yesterday) => {
+      jest.useFakeTimers().setSystemTime(new Date(now));
+      usersService.findByAccountSub.mockResolvedValue({
+        id: USER_ID,
+        timezone,
+      });
+      const deadlineFor = async (deadline: string) => {
+        gateway.chat.mockResolvedValue({
+          text: JSON.stringify({ title: 'Run', deadline }),
+        });
+        return (await service.propose(USER_SUB, { raw: 'run' })).deadline;
+      };
+
+      expect(await deadlineFor(today)).toBe(today);
+      expect(await deadlineFor(yesterday)).toBeUndefined();
+      expect(gateway.chat.mock.calls[0][0].messages[0].content).toContain(
+        `, ${today}.`,
+      );
+    });
+  });
+
   describe('update', () => {
     it('merges and saves updated goal', async () => {
       const goal = makeGoal();
@@ -353,6 +536,77 @@ describe('GoalsService', () => {
       await expect(
         service.update('goal-uuid-1', USER_SUB, { title: 'X' }),
       ).rejects.toThrow(ForbiddenException);
+    });
+
+    describe('goal edit', () => {
+      const edit = async (from: Partial<Goal>, dto: UpdateGoalDto) => {
+        repo.findOne.mockResolvedValue(makeGoal({ pushLevel: 0, ...from }));
+        repo.merge.mockImplementation((g, d) => Object.assign(g, d));
+        repo.save.mockImplementation((g) => g);
+        await service.update('goal-uuid-1', USER_SUB, dto);
+        return repo.save.mock.calls[0][0] as Goal;
+      };
+
+      it('stores an emptied text and a removed deadline as null, not blank', async () => {
+        const saved = await edit(
+          {
+            costText: 'sore legs',
+            benefitText: 'energy',
+            deadline: new Date('2027-06-14'),
+          },
+          { costText: ' ', failureText: '', deadline: null },
+        );
+        expect(saved).toMatchObject({
+          costText: null,
+          failureText: null,
+          deadline: null,
+          benefitText: 'energy', // not sent, not touched
+        });
+      });
+
+      it('raises the push level one step at a time, and lowers it to any', async () => {
+        const level = async (from: number, to: number) => {
+          repo.save.mockClear();
+          return (await edit({ pushLevel: from }, { pushLevel: to })).pushLevel;
+        };
+        expect(await level(1, 2)).toBe(2);
+        expect(await level(2, 2)).toBe(2); // sent twice, raised once
+        expect(await level(3, 0)).toBe(0);
+        await expect(level(0, 2)).rejects.toThrow(BadRequestException);
+        expect(repo.save).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        [{ deadline: null }, 0],
+        [{ deadline: 'someday' }, 1],
+        [{ stakeAmount: null }, 0],
+        [{ stakeAmount: '50' }, 1],
+        [{ stakeAmount: 99_999_999.99 }, 0],
+        [{ stakeAmount: 100_000_000 }, 1],
+        [{ stakeAmount: -1 }, 1],
+        [{ costText: 'x'.repeat(1001) }, 1],
+        [{ pushLevel: 0 }, 0],
+        [{ pushLevel: null }, 1],
+        [{ pushLevel: -1 }, 1],
+        [{ pushLevel: 0.5 }, 1],
+        [{ pushLevel: 3 }, 0],
+        [{ pushLevel: 4 }, 1],
+      ])('validates %j with %i error(s)', async (body, errors) => {
+        expect(
+          await validate(plainToInstance(UpdateGoalDto, body)),
+        ).toHaveLength(errors);
+      });
+
+      // The update DTO redeclares the stake, so each has its own bounds.
+      it('refuses a stake the column cannot hold on create too', async () => {
+        const errors = (stakeAmount: number) =>
+          validate(
+            plainToInstance(CreateGoalDto, { title: 'Run', stakeAmount }),
+          );
+        expect(await errors(99_999_999.99)).toHaveLength(0);
+        expect(await errors(100_000_000)).toHaveLength(1);
+        expect(await errors(-1)).toHaveLength(1);
+      });
     });
 
     describe('pause / let it go / resume', () => {
@@ -396,6 +650,7 @@ describe('GoalsService', () => {
       it('brings the newest stranded task to today and drops the older ones', async () => {
         const newest = task({
           id: 'b',
+          parentTaskId: 'a',
           occurrenceIndex: 5,
           dueOn: '2026-10-10',
         });
@@ -415,13 +670,26 @@ describe('GoalsService', () => {
         expect(taskRepo.remove).toHaveBeenCalledWith([older]);
       });
 
+      it('locks the tasks it reads, so an answer landing meanwhile survives', async () => {
+        taskRepo.find.mockResolvedValue([]);
+        await resume(GoalStatus.PAUSED);
+        expect(taskRepo.find).toHaveBeenCalledWith(
+          expect.objectContaining({ lock: { mode: 'pessimistic_write' } }),
+        );
+      });
+
       it('leaves a goal that already has work today alone, minus stale rows', async () => {
         const stale = task({
           id: 'a',
           occurrenceIndex: 4,
           dueOn: '2026-10-18',
         });
-        const todays = task({ id: 'b', occurrenceIndex: 5, dueOn: TODAY });
+        const todays = task({
+          id: 'b',
+          parentTaskId: 'a',
+          occurrenceIndex: 5,
+          dueOn: TODAY,
+        });
         taskRepo.find.mockResolvedValue([todays, stale]);
 
         await resume(GoalStatus.PAUSED);
@@ -505,6 +773,36 @@ describe('toProposal', () => {
     );
     expect(p.costText).toBeUndefined();
     expect(p.repeatRule).toBeUndefined();
+  });
+
+  it.each([
+    [
+      { frequency: 'weekly', days: [4, 2] },
+      { frequency: 'weekly', days: [2, 4] },
+    ],
+    [
+      { frequency: 'Weekly', days: [2, 2] },
+      { frequency: 'weekly', days: [2] },
+    ],
+    // Counted from Sunday = 0: which days it means is a guess.
+    [{ frequency: 'weekly', days: [0, 3] }, { frequency: 'weekly' }],
+    [{ frequency: 'weekly', days: [8] }, { frequency: 'weekly' }],
+    [{ frequency: 'weekly', days: ['Tuesday'] }, { frequency: 'weekly' }],
+    [{ frequency: 'weekly', days: 2 }, { frequency: 'weekly' }],
+    [
+      { frequency: 'weekly', days: [1, 2, 3, 4, 5, 6, 7] },
+      { frequency: 'daily' },
+    ],
+    [{ frequency: 'daily', days: [1] }, { frequency: 'daily' }],
+    [{ frequency: 'monthly' }, { frequency: 'monthly' }],
+    [{ frequency: 'none' }, undefined],
+    [{ frequency: 'sometimes' }, undefined],
+    [{ frequency: { toString: 0 } }, undefined], // String() throws on this
+    [{}, undefined],
+  ])('reads the repeat rule %j as %j', (repeatRule, expected) => {
+    expect(toProposal({ title: 'Swim', repeatRule }, 'x').repeatRule).toEqual(
+      expected,
+    );
   });
 
   it('caps text at the CreateGoalDto limits', () => {

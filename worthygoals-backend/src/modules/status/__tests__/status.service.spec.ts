@@ -134,7 +134,7 @@ describe('StatusService', () => {
 
     expect(result.reactions).toHaveLength(3);
     const goggs = result.reactions.find((r) => r.personalityId === 'goggs');
-    expect(goggs?.text).toBe('STAY HARD. NO EXCUSES.');
+    expect(goggs?.text).toBe('HEARD. STILL HERE.');
   });
 
   it('falls back when the model returns empty text', async () => {
@@ -212,6 +212,26 @@ describe('StatusService', () => {
     expect(result.reactions).toEqual([]);
     expect(result.safetyFlag).toBe(true);
     expect(result.crisisResponse).toContain('988');
+  });
+
+  it('keeps the resources with a crisis post in the feed, and only there', async () => {
+    const post = (id: string, text: string) => ({
+      id,
+      text,
+      createdAt: new Date(),
+      reactions: [],
+    });
+    statusRepo.find.mockResolvedValue([
+      post('crisis', 'i want to kill myself'),
+      post('plain', 'did the work'),
+    ]);
+
+    const [crisis, plain] = await service.findAllForUser(USER_SUB);
+
+    expect(crisis.safetyFlag).toBe(true);
+    expect(crisis.crisisResponse).toContain('988');
+    expect(plain).not.toHaveProperty('safetyFlag');
+    expect(plain).not.toHaveProperty('crisisResponse');
   });
 
   it("rolls the post back when the media id is not the caller's", async () => {
