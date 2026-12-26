@@ -6,6 +6,7 @@ import {
   IsDateString,
   IsNumber,
   IsObject,
+  Max,
   MaxLength,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
@@ -34,6 +35,8 @@ export class CreateGoalDto {
   @ApiPropertyOptional({ example: 1 })
   @IsOptional()
   @IsInt()
+  // The column's range: past it Postgres raises, which was a 500.
+  @Max(2 ** 31 - 1)
   mentorId?: number;
 
   @ApiPropertyOptional()

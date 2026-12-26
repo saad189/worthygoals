@@ -2928,6 +2928,7 @@
           },
           "mentorId": {
             "type": "number",
+            "maximum": 2147483647,
             "example": 1
           },
           "costText": {
@@ -3071,6 +3072,7 @@
           },
           "mentorId": {
             "type": "number",
+            "maximum": 2147483647,
             "example": 1
           },
           "costText": {

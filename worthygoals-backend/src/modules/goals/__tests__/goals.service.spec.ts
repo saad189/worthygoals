@@ -53,7 +53,7 @@ describe('GoalsService', () => {
     findOne: jest.Mock;
     merge: jest.Mock;
     remove: jest.Mock;
-    manager: { transaction: jest.Mock };
+    manager: { transaction: jest.Mock; existsBy: jest.Mock };
   };
   let taskRepo: {
     create: jest.Mock;
@@ -76,6 +76,7 @@ describe('GoalsService', () => {
       // create() runs inside a transaction; route the manager back to the
       // repo mocks so the assertions below still see each write.
       manager: {
+        existsBy: jest.fn().mockResolvedValue(true),
         transaction: jest.fn((cb: (em: unknown) => unknown) =>
           cb({
             create: (entity: unknown, x: unknown) =>
@@ -220,6 +221,19 @@ describe('GoalsService', () => {
         NotFoundException,
       );
     });
+  });
+
+  // An unknown id used to reach the foreign key and come back as a 500.
+  it('answers 404 for a mentor that does not exist, and saves nothing', async () => {
+    repo.manager.existsBy.mockResolvedValue(false);
+    repo.findOne.mockResolvedValue(makeGoal());
+    await expect(
+      service.create(USER_SUB, { title: 'Run', mentorId: 999 }),
+    ).rejects.toThrow(NotFoundException);
+    await expect(
+      service.update('goal-uuid-1', USER_SUB, { mentorId: 999 }),
+    ).rejects.toThrow(NotFoundException);
+    expect(repo.manager.transaction).not.toHaveBeenCalled();
   });
 
   describe('create', () => {

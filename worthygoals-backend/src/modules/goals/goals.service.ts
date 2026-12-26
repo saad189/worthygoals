@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
-import { Goal, Task } from 'src/database/models';
+import { Goal, Mentor, Task } from 'src/database/models';
 import { AiGatewayService } from 'src/core/ai/gateway/ai-gateway.service';
 import {
   GoalCategory,
@@ -166,6 +166,7 @@ export class GoalsService {
   async create(sub: string, dto: CreateGoalDto): Promise<ResponseGoalDto> {
     const user = await this.usersService.findByAccountSub(sub);
     if (!user) throw new NotFoundException('User not found');
+    await this.assertMentorExists(dto.mentorId);
     // One transaction: a failed seed used to leave the goal saved behind a
     // 500, and the user's retry created it twice.
     const saved = await this.goalRepository.manager.transaction(async (em) => {
@@ -174,6 +175,14 @@ export class GoalsService {
       return goal;
     });
     return this.toDto(saved);
+  }
+
+  /** An unknown id was a foreign-key 500. A goal may also have no mentor. */
+  private async assertMentorExists(id?: number | null): Promise<void> {
+    if (id == null) return;
+    if (!(await this.goalRepository.manager.existsBy(Mentor, { id }))) {
+      throw new NotFoundException('Mentor not found');
+    }
   }
 
   // ponytail: seed ONE actionable task from the goal's AI-proposed repeatRule so
@@ -253,6 +262,7 @@ export class GoalsService {
     const goal = await this.goalRepository.findOne({ where: { id } });
     if (!goal) throw new NotFoundException(`Goal ${id} not found`);
     if (goal.userId !== user.id) throw new ForbiddenException();
+    await this.assertMentorExists(dto.mentorId);
     // Pause (paused) and Let it go (archived) need nothing beyond the status:
     // every surface that schedules or shows work reads active goals only.
     // Coming back does — see resumeTasks.
