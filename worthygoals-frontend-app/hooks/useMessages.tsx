@@ -27,10 +27,13 @@ function makeClientMessageId() {
 export function useMessages(conversationId?: string) {
   const [messages, setMessages] = useState<ApiMessage[]>([]);
   const [loading, setLoading] = useState(false);
+  // The history has arrived at least once, so no messages means a new chat.
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isMentorTyping, setIsMentorTyping] = useState(false);
 
   const socketRef = useRef<Socket | null>(null);
+  const loadFailedRef = useRef(false);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingSendRef = useRef(
     new Map<
@@ -67,6 +70,7 @@ export function useMessages(conversationId?: string) {
 
     setLoading(true);
     setError(null);
+    loadFailedRef.current = false;
     const typing = typingTimeoutRef.current;
     try {
       const data = await messagesService.list({ conversationId });
@@ -90,7 +94,9 @@ export function useMessages(conversationId?: string) {
           )
           .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
       );
+      setLoaded(true);
     } catch (e: any) {
+      loadFailedRef.current = true;
       setError(e?.message ?? "Failed to load messages");
     } finally {
       setLoading(false);
@@ -195,7 +201,7 @@ export function useMessages(conversationId?: string) {
             onConnect: () => {
               if (cancelled) return;
               setError(null);
-              if (missedMessages) refresh();
+              if (missedMessages || loadFailedRef.current) refresh();
               missedMessages = true;
             },
             onResend: (payload) => {
@@ -264,6 +270,7 @@ export function useMessages(conversationId?: string) {
   return {
     messages,
     loading,
+    loaded,
     error,
     isMentorTyping,
     refresh,
