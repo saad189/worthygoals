@@ -204,6 +204,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
 
     resetTimezoneSync();
     resetAnalyticsUser();
+    // The guard's redirect replaces only the top screen: from one pushed over
+    // the tabs, this user's tabs stayed mounted under the next user's.
+    // ponytail: pops one stack level. A session that expires on a second screen
+    // inside a pushed stack (the chat's image viewer) still leaves the tabs.
+    if (router.canDismiss()) router.dismissAll();
     setUserProfile(null);
     setIsAuthenticated(false);
 

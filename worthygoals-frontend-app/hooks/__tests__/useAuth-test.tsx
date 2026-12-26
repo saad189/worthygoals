@@ -27,7 +27,7 @@ jest.mock('@/services/observability', () => ({
 }));
 
 jest.mock('expo-router', () => ({
-  router: { replace: jest.fn() },
+  router: { replace: jest.fn(), canDismiss: () => false },
   useNavigation: () => ({ dispatch: jest.fn(), replace: jest.fn() }),
 }));
 jest.mock('@/services/UserService', () => ({
