@@ -223,11 +223,14 @@ describe('GoalProposeScreen stake', () => {
 });
 
 it('says what is missing while the page cannot go on', () => {
+  mockNavigate.mockClear();
   mockProposal = null;
   render(<GoalProposeScreen />);
   expect(screen.getByText('Give the goal a name first.')).toBeTruthy();
-  fireEvent.changeText(screen.getByLabelText('THE GOAL'), 'Swim');
+  // One character can be a whole name: this one is "run".
+  fireEvent.changeText(screen.getByLabelText('THE GOAL'), '\u8dd1');
   expect(screen.queryByText('Give the goal a name first.')).toBeNull();
+  expect(sentGoal().title).toBe('\u8dd1');
 });
 
 // The field showed nothing for these, but sent them on: a date in words is a

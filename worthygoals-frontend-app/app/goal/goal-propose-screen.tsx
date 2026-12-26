@@ -485,7 +485,7 @@ export default function GoalProposeScreen() {
     }
   }, [proposal]);
 
-  const canProceed = fields.title.trim().length >= 2;
+  const canProceed = !!fields.title.trim();
 
   const handleNext = () => {
     if (stakeProblem(stakeOn, stake)) {
