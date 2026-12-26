@@ -16,8 +16,9 @@ import onboardingService from "@/services/onboarding.service";
 import { LocationCoordinates, UserModel } from "@/models";
 import { router } from "expo-router";
 import userService from "@/services/UserService";
-import { syncPushToken, unregisterPushToken } from "@/services/push.service";
+import { forgetPushToken, syncPushToken, unregisterPushToken } from "@/services/push.service";
 import { useToast } from "./useToastNotification";
+import { resetTimezoneSync } from "./useTimezoneSync";
 import { clearOutbox } from "@/helpers/taskOutbox";
 import { removeCachedData } from "@/helpers/CacheUtil";
 import { getUserInStorage } from "@/helpers/UserInStorageUtil";
@@ -156,7 +157,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     // a user stuck signed in is not. A deleted account's tokens rows are
     // already gone with it, and its refresh token is revoked — the call could
     // only fail.
-    if (!accountDeleted) {
+    if (accountDeleted) {
+      forgetPushToken();
+    } else {
       try {
         await unregisterPushToken();
       } catch (error) {
@@ -199,7 +202,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       removeCachedData(USER_LOCATION).catch(() => undefined),
     ]);
 
+    resetTimezoneSync();
     resetAnalyticsUser();
+    // The guard's redirect replaces only the top screen: from one pushed over
+    // the tabs, this user's tabs stayed mounted under the next user's.
+    // ponytail: pops one stack level. A session that expires on a second screen
+    // inside a pushed stack (the chat's image viewer) still leaves the tabs.
+    if (router.canDismiss()) router.dismissAll();
     setUserProfile(null);
     setIsAuthenticated(false);
 

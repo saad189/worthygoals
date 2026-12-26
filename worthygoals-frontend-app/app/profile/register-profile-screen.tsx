@@ -27,6 +27,7 @@ import { calculateAge, getUserLocationAsync, nameValidator } from "@/helpers";
 import { useAuth, useLoader, useToast } from "@/hooks";
 import userService from "@/services/UserService";
 import { useAppTheme } from "@/hooks/useAppTheme";
+import { deviceTimeZone } from "@/hooks/useTimezoneSync";
 
 const GENDER_OPTIONS = [
   { label: "Male", value: "m" },
@@ -172,6 +173,8 @@ export default function RegisterProfileScreen() {
         // A calendar date, not an instant: the local-midnight Date serialised
         // to UTC, which is the previous day for anyone east of UTC.
         dateOfBirth: toLocalYmd(dateOfBirth.value as Date) as unknown as Date,
+        // Without it the account is on UTC until useTimezoneSync gets through.
+        timezone: deviceTimeZone(),
         ...(coords ?? {}),
       });
 
