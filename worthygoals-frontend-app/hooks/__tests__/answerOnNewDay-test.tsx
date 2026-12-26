@@ -11,6 +11,7 @@ import { queuedAnswers } from '@/helpers/taskOutbox';
 import DashboardService from '@/services/dashboard.service';
 import { tasksService } from '@/services/tasks.service';
 import { useCompleteTask } from '../useCompleteTask';
+import { useExplainTask } from '../useExplainTask';
 import useDashboard from '../useDashboard';
 import { useOutboxDrain } from '../useOutboxDrain';
 
@@ -20,7 +21,7 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 jest.mock('@/services/UserService', () => ({ __esModule: true, default: {} }));
 jest.mock('@/services/observability', () => ({ track: jest.fn(), trackTaskAnswered: jest.fn() }));
 jest.mock('@/hooks/useToastNotification', () => ({ useToast: () => ({ showInfoMessage: jest.fn() }) }));
-jest.mock('@/services/tasks.service', () => ({ tasksService: { complete: jest.fn() } }));
+jest.mock('@/services/tasks.service', () => ({ tasksService: { complete: jest.fn(), explain: jest.fn() } }));
 jest.mock('@/services/dashboard.service', () => ({
   __esModule: true,
   default: { getDashboard: jest.fn() },
@@ -53,7 +54,7 @@ const open = () => {
   return renderHook(
     () => {
       useOutboxDrain();
-      return { today: useDashboard(), complete: useCompleteTask().complete };
+      return { today: useDashboard(), complete: useCompleteTask().complete, explain: useExplainTask().explain };
     },
     {
       wrapper: ({ children }: { children: React.ReactNode }) => (
@@ -108,3 +109,16 @@ it.each(['before', 'after'])(
     expect(app.current.today.data?.todayProgress).toEqual({ completed: 1, total: 2 });
   },
 );
+
+it('leaves out a skip that is queued after today has loaded', async () => {
+  const dashboard = hold(DashboardService.getDashboard);
+  const answer = hold(tasksService.explain);
+  const app = open();
+  await act(async () => app.current.explain('t1', { reason: 'forgot' } as never));
+  await waitFor(() => expect(tasksService.explain).toHaveBeenCalled());
+
+  await act(async () => dashboard().ok(day('t1', 't2')));
+  await act(async () => answer().fail(offline()));
+  await waitFor(() => expect(ids(app.current.today.data?.todaysTasks)).toEqual(['t2']));
+  expect(app.current.today.data?.todayProgress).toEqual({ completed: 0, total: 1 });
+});
