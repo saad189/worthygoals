@@ -1,4 +1,8 @@
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import {
@@ -11,7 +15,10 @@ import { Goal, Task } from 'src/database/models';
 import { AiGatewayService } from 'src/core/ai/gateway/ai-gateway.service';
 import { GoalsService, toProposal } from '../goals.service';
 import { UsersService } from '../../users/users.service';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import { localDay } from 'src/common/timezone';
+import { UpdateGoalDto } from '../dto/update-goal.dto';
 
 const USER_ID = 1;
 const USER_SUB = 'cognito-sub-abc';
@@ -392,6 +399,58 @@ describe('GoalsService', () => {
       await expect(
         service.update('goal-uuid-1', USER_SUB, { title: 'X' }),
       ).rejects.toThrow(ForbiddenException);
+    });
+
+    describe('goal edit', () => {
+      const edit = async (from: Partial<Goal>, dto: UpdateGoalDto) => {
+        repo.findOne.mockResolvedValue(makeGoal({ pushLevel: 0, ...from }));
+        repo.merge.mockImplementation((g, d) => Object.assign(g, d));
+        repo.save.mockImplementation((g) => g);
+        await service.update('goal-uuid-1', USER_SUB, dto);
+        return repo.save.mock.calls[0][0] as Goal;
+      };
+
+      it('stores an emptied text and a removed deadline as null, not blank', async () => {
+        const saved = await edit(
+          {
+            costText: 'sore legs',
+            benefitText: 'energy',
+            deadline: new Date('2027-06-14'),
+          },
+          { costText: ' ', failureText: '', deadline: null },
+        );
+        expect(saved).toMatchObject({
+          costText: null,
+          failureText: null,
+          deadline: null,
+          benefitText: 'energy', // not sent, not touched
+        });
+      });
+
+      it('lowers the push level and never raises it', async () => {
+        expect((await edit({ pushLevel: 3 }, { pushLevel: 0 })).pushLevel).toBe(
+          0,
+        );
+        repo.save.mockClear();
+        await expect(edit({ pushLevel: 1 }, { pushLevel: 2 })).rejects.toThrow(
+          BadRequestException,
+        );
+        expect(repo.save).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        [{ deadline: null }, 0],
+        [{ deadline: 'someday' }, 1],
+        [{ costText: 'x'.repeat(1001) }, 1],
+        [{ pushLevel: 0 }, 0],
+        [{ pushLevel: null }, 1],
+        [{ pushLevel: -1 }, 1],
+        [{ pushLevel: 0.5 }, 1],
+      ])('validates %j with %i error(s)', async (body, errors) => {
+        expect(
+          await validate(plainToInstance(UpdateGoalDto, body)),
+        ).toHaveLength(errors);
+      });
     });
 
     describe('pause / let it go / resume', () => {
