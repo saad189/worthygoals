@@ -159,6 +159,15 @@ export class WeeklyReviewService {
       inRange(d, lastWeekStart, weekStart),
     ).length;
 
+    // "3 times" of "Write 10 songs" was told as three songs; "on 3 days" is not.
+    // Two tasks done in one day are two times, though, not two days.
+    const counted = completionDates.filter((d) =>
+      inRange(d, lastWeekStart, weekEnd),
+    );
+    const oneADay =
+      new Set(counted.map((d) => localDay(timezone, d))).size ===
+      counted.length;
+
     // Explanations are the "Not today" answers — the misses the user owned up to.
     // A task done after all keeps its explanation, but is no longer a miss.
     const skips = tasks
@@ -222,6 +231,7 @@ export class WeeklyReviewService {
             skipReasons,
             trend,
             openToday.length > 0,
+            oneADay,
           );
 
     return {
@@ -250,6 +260,7 @@ export class WeeklyReviewService {
     skipReasons: SkipReasonsDto,
     trend: WeekTrend,
     openToday: boolean,
+    oneADay: boolean,
   ): Promise<string> {
     const key = thisWeekCount === 0 ? 'none' : trend;
     const fallback =
@@ -261,11 +272,12 @@ export class WeeklyReviewService {
       .map((r) => `${REASON_WORDS[r]}: ${skipReasons[r]}`)
       .join(', ');
 
+    const done = (n: number) => (oneADay ? `on ${n} day(s)` : `${n} time(s)`);
     // With the difference: 3 against 1 was told "one more than last week".
     const by = Math.abs(thisWeekCount - lastWeekCount);
     const summary =
-      `Goal: ${goalTitle}. This week: whole task done ${thisWeekCount} time(s), ` +
-      `skipped ${skipsThisWeek} time(s); last week: done ${lastWeekCount} time(s). Trend: ${trend}${by ? ` by ${by}` : ''}.` +
+      `Goal: ${goalTitle}. This week: whole task done ${done(thisWeekCount)}, ` +
+      `skipped ${skipsThisWeek} time(s); last week: done ${done(lastWeekCount)}. Trend: ${trend}${by ? ` by ${by}` : ''}.` +
       (reasons ? ` Reasons given for the skips: ${reasons}.` : '');
 
     try {

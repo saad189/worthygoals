@@ -99,6 +99,23 @@ describe('WeeklyReviewService', () => {
     expect(review.totalGoals).toBe(1);
   });
 
+  // "3 time(s)" of "Write 10 songs" came back as three songs.
+  it('tells the model days, or times when two were done in one day', async () => {
+    const mentor = { personalityId: 'lyra', name: 'Lyra' };
+    goalRepo.find.mockResolvedValue([
+      goal('g1', 'Write 10 songs', [completionAt(0), completionAt(7)], mentor),
+      goal('g2', 'Run', [completionAt(0), completionAt(0)], mentor),
+    ]);
+    await service.getReview(USER_SUB);
+    const [days, times] = gateway.chat.mock.calls.map(
+      ([request]: any) => request.messages.at(-1).content,
+    );
+    expect(days).toContain(
+      'done on 1 day(s), skipped 0 time(s); last week: done on 1 day(s).',
+    );
+    expect(times).toContain('done 2 time(s), skipped');
+  });
+
   it('answers a title that reads as a crisis with the help lines, not a mentor', async () => {
     goalRepo.find.mockResolvedValue([
       goal('g1', 'Stop thinking I want to die', [completionAt(0)], {
@@ -391,7 +408,7 @@ describe('WeeklyReviewService', () => {
       goalRepo.find.mockResolvedValue([skippedTwice()]);
       await service.getReview(USER_SUB);
       expect(gateway.chat.mock.calls[0][0].messages.at(-1).content).toContain(
-        'This week: whole task done 0 time(s), skipped 2 time(s); last week: done 0 time(s). Trend: flat.',
+        'This week: whole task done on 0 day(s), skipped 2 time(s); last week: done on 0 day(s). Trend: flat.',
       );
     });
 
