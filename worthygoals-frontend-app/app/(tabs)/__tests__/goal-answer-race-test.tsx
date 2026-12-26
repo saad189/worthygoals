@@ -42,11 +42,11 @@ jest.mock('@/components/ExplanationSheet', () => {
 });
 // Capture the modal's handlers so both answers can land in one act() — i.e.
 // before the modal's hide has rendered, which is the real race.
-const mockAsk: { onYes?: () => void; onNotToday?: () => void } = {};
+const mockAsk: { onYes?: () => void; onNotToday?: () => void; taskDay?: string | null } = {};
 jest.mock('@/components/DidYouDoIt', () => ({
   __esModule: true,
   default: (p: any) => {
-    if (p.visible) Object.assign(mockAsk, { onYes: p.onYes, onNotToday: p.onNotToday });
+    if (p.visible) Object.assign(mockAsk, p);
     return null;
   },
 }));
@@ -144,6 +144,7 @@ describe("an answer for yesterday's task", () => {
 
     expect(mockExplanationProps.taskDay).toBe('2026-10-20');
     act(() => mockExplanationProps.onSubmit({ reason: 'forgot' }));
+    expect(mockAsk.taskDay).toBe('2026-10-20');
     expect(mockExplain).toHaveBeenCalledWith('t1', { reason: 'forgot' }, '2026-10-20');
     act(() => mockCompletionProps.onSubmit({ moodScore: 3 }));
     expect(mockComplete).toHaveBeenCalledWith('t1', { moodScore: 3 }, '2026-10-20');

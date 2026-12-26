@@ -22,7 +22,7 @@ import { ExplainTaskPayload, ExplanationReason } from '@/models';
 import { personaBySlug, PersonalitySlug } from '@/constants/Personalities';
 import { triggerPersonalityHaptic, triggerSelectionHaptic } from '@/helpers/haptics';
 import { ordinal } from '@/helpers/Ordinal';
-import { endOfPastDay } from '@/helpers/DateUtil';
+import { pastDayLabel } from '@/helpers/DateUtil';
 
 // Hi-Fi flow ④ · screen 10 (FAILURE → WHICH ONE?). Each note says only what the
 // app actually does: a missed one-off returns tomorrow (tasks.service explain),
@@ -148,7 +148,8 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
     }, [safetyFlag]);
 
     // The note is under the reasons, below the fold on a small phone and under
-    // the keyboard once it's up: keep it and the button in view.
+    // the keyboard once it's up: keep it and the button in view. Only there: the
+    // reaction and the resources are read from their top.
     const revealNote = () => {
       if (reason && phase === 'pick' && !showingReaction && !showingCrisis) {
         scrollRef.current?.scrollToEnd();
@@ -211,7 +212,7 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
       onClose();
     };
 
-    const pastDay = !!endOfPastDay(taskDay);
+    const pastDay = pastDayLabel(taskDay);
     const ownWords = [
       ['What it takes', costText],
       ['Why it matters', benefitText],
@@ -378,9 +379,7 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
               <Text variant="display">Which one is it?</Text>
               <Text variant="eyebrow" style={s.taskEyebrow} numberOfLines={1}>
                 {(taskTitle ?? 'Task').toUpperCase()} ·{' '}
-                {pastDay && taskDay
-                  ? `NOT ON ${parseISO(taskDay).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }).toUpperCase()}`
-                  : 'NOT TODAY'}
+                {pastDay ? `NOT ON ${pastDay.toUpperCase()}` : 'NOT TODAY'}
               </Text>
 
               {ownWords.length > 0 ? (

@@ -557,6 +557,7 @@ export default function GoalListScreen() {
         <CompletionSheet
           ref={completionRef}
           bottomInset={tabBarHeight}
+          taskDay={askTask?.dueOn}
           taskTitle={activeTask?.title}
           personalityId={personalityId}
           submitting={completing}

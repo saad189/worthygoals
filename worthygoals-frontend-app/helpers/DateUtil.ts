@@ -52,6 +52,12 @@ export function endOfPastDay(day?: string | null): string | undefined {
     return end < new Date() ? end.toISOString() : undefined;
 }
 
+/** "Oct 18" for a day that is over; undefined for today, a later day or none. */
+export function pastDayLabel(day?: string | null): string | undefined {
+    if (!day || !endOfPastDay(day)) return undefined;
+    return parseISO(day).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
 export function calculateAge(dob: string) {
     return differenceInYears(new Date(), new Date(dob));
 }
