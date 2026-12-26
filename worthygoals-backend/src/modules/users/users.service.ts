@@ -200,10 +200,11 @@ export class UsersService {
       // could take an address that isn't yours, or 500 on accounts.email's
       // unique index. The app still sends it, so it is accepted and dropped.
       const { email: _bodyEmail, ...patch } = updateUserDto; // eslint-disable-line @typescript-eslint/no-unused-vars
-      this.userRepository.merge(user, patch);
-      const updatedUser = await this.userRepository.save(user);
+      // Only what was sent. Saving the whole row put back what another request
+      // had changed since it was read, such as the check-in hour.
+      await this.userRepository.save({ id: user.id, ...patch });
 
-      return await this.getResponseDto(updatedUser);
+      return await this.getResponseDto(this.userRepository.merge(user, patch));
     } catch (error) {
       rethrowSafe(error, this.logger, `${UsersService.name}:updateProfile`);
     }
