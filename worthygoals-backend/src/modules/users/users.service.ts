@@ -278,6 +278,7 @@ export class UsersService {
       tone: tone ?? null,
       personalityId: personalityId ?? null,
       timezone: user.timezone,
+      checkInHour: user.checkInHour,
       role: {
         id: role.id,
         name: role.name,
