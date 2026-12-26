@@ -20,6 +20,7 @@ import React from 'react';
 import { AppState, FlatList } from 'react-native';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 
+import { Screen } from '@/components/ui';
 import GoalListScreen from '../goal-list-screen';
 
 let mockParams: { goalId?: string; taskId?: string } = {};
@@ -109,6 +110,12 @@ describe('GoalListScreen', () => {
     // Back affordance only exists in the drilled-in view, which is the branch
     // that mounts CompletionSheet and ExplanationSheet.
     expect(screen.getByLabelText('Back to goals')).toBeTruthy();
+
+    // Beside the page, which starts below the clock: inside it the sheets came
+    // out too short and the dimming stopped at the clock.
+    const hidden = { includeHiddenElements: true };
+    expect(screen.getByText('Done.', hidden)).toBeTruthy();
+    expect(within(screen.UNSAFE_getByType(Screen)).queryByText('Done.', hidden)).toBeNull();
   });
 
   // Oct 17 QA: tapping a task on the today screen only opened the goals tab.

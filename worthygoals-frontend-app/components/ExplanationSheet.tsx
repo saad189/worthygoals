@@ -1,4 +1,4 @@
-import React, { forwardRef, useRef, useState } from 'react';
+import React, { forwardRef, useEffect, useRef, useState } from 'react';
 import { StyleSheet, TouchableOpacity, View } from 'react-native';
 import { BottomSheetTextInput } from '@gorhom/bottom-sheet';
 import { MotiView } from 'moti';
@@ -73,8 +73,6 @@ interface Props {
    *  At 2+ prior misses this one is the 3rd — the seriousness check fires
    *  regardless of which reason was picked (design: "3RD MISS THIS WEEK"). */
   missCountThisWeek?: number;
-  /** Height covered at the bottom — the tab bar's, when shown on a tab. */
-  bottomInset?: number;
   /** `asks`: the seriousness check follows this one, reaction or not. */
   onSubmit: (payload: ExplainTaskPayload, asks: boolean) => void;
   /** The seriousness check's three outs; each changes the goal itself. */
@@ -98,7 +96,6 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
       mentorReaction,
       safetyFlag,
       missCountThisWeek = 0,
-      bottomInset,
       onSubmit,
       onGoalAction,
       onClose,
@@ -137,6 +134,12 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
 
     const view =
       showingReaction || showingCrisis ? 'result' : showingSerious ? 'serious' : 'pick';
+
+    // Done with this answer. The next task's question is drawn just before open()
+    // resets the rest, and with a reason still picked it scrolled to its end.
+    useEffect(() => {
+      if (view !== 'pick') setReason(null);
+    }, [view]);
 
     const handleReasonSelect = (value: ExplanationReason) => {
       triggerSelectionHaptic();
@@ -302,14 +305,14 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
     return (
       <AnswerSheet
         ref={sheetRef}
-        // The button clears the tab bar, also under two lines of cost and reward.
-        height={ownWords.length > 0 ? '92%' : '78%'}
+        // Room for the button under the note once the keyboard is gone, so that it
+        // is seen to be sending.
+        height="92%"
         view={view}
         // The note is under the reasons. Only there: the reaction and the
         // resources are read from their top.
         keepEnd={!!reason && view === 'pick'}
         safetyFlag={safetyFlag}
-        bottomInset={bottomInset}
         onClose={onClose}
       >
         {view === 'result' ? (

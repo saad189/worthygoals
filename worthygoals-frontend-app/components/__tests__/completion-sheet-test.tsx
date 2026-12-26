@@ -52,13 +52,10 @@ it('names each mood once', () => {
 
 // A ScrollView in the sheet's plain view never scrolled: on a small phone the
 // button was under the tab bar, and the keyboard covered the field.
-it('scrolls, clears the tab bar and keeps the field in view while writing', () => {
-  render(
-    <CompletionSheet submitting={false} bottomInset={80} onSubmit={jest.fn()} onClose={jest.fn()} />,
-  );
+it('scrolls, and keeps the field in view while writing', () => {
+  show();
   const scroll = () => screen.getByTestId('scroll');
   const laidOut = () => fireEvent(scroll(), 'layout', { nativeEvent: { layout: { height: 300 } } });
-  expect(scroll().props.contentContainerStyle).toEqual({ paddingBottom: 80 });
   laidOut();
   expect(mockScrollToEnd).not.toHaveBeenCalled();
   fireEvent(screen.getByLabelText('Reflection, optional'), 'focus');
@@ -69,6 +66,21 @@ it('scrolls, clears the tab bar and keeps the field in view while writing', () =
   fireEvent.press(screen.getByText("I'm not okay"));
   laidOut();
   expect(mockScrollToEnd).toHaveBeenCalledTimes(1);
+});
+
+// A field that goes while it has the keyboard never says it lost it, and a link
+// to the next task opened "Done." scrolled down.
+it('starts the next form at its top', () => {
+  const sheet = (mentorReaction?: string) => (
+    <CompletionSheet submitting={false} mentorReaction={mentorReaction} onSubmit={jest.fn()} onClose={jest.fn()} />
+  );
+  const { rerender } = render(sheet());
+  fireEvent(screen.getByLabelText('Reflection, optional'), 'focus');
+  rerender(sheet('Good.'));
+  rerender(sheet());
+  mockScrollToEnd.mockClear();
+  fireEvent(screen.getByTestId('scroll'), 'contentSizeChange', 390, 900);
+  expect(mockScrollToEnd).not.toHaveBeenCalled();
 });
 
 it('comes back up with the resources when it was swiped away before the answer', () => {

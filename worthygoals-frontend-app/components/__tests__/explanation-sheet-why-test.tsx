@@ -105,6 +105,18 @@ it('starts the reaction and the resources at the top', () => {
   expect(mockScrollToEnd).toHaveBeenCalledTimes(1);
 });
 
+// A link to the next task, opened over the last one's reaction: its question is
+// drawn before open() has run, with the old reason still picked.
+it('starts the next question at its top', () => {
+  const { update } = show();
+  pick('Forgot');
+  tap("That's the truth");
+  update({ recorded: true, mentorReaction: 'Tomorrow, then.' });
+  update({ taskTitle: 'Stretch' });
+  fireEvent(screen.getByTestId('scroll'), 'contentSizeChange', 390, 900);
+  expect(mockScrollToEnd).not.toHaveBeenCalled();
+});
+
 // It can be swiped away before the server has read the note.
 it('comes back up with the resources', () => {
   const { update } = show();

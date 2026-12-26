@@ -1,7 +1,7 @@
 /**
  * The bottom sheet both answers to "Did you do it?" are given in: "Done." and
- * "Which one is it?". What they show is their own; how the sheet scrolls, clears
- * the tab bar, meets the keyboard and comes back for a crisis is the same.
+ * "Which one is it?". What they show is their own; how the sheet scrolls,
+ * meets the keyboard and comes back for a crisis is the same.
  */
 import React, {
   forwardRef,
@@ -25,7 +25,7 @@ import { initialWindowMetrics } from 'react-native-safe-area-context';
 import { useAppTheme } from '@/hooks/useAppTheme';
 
 interface Props {
-  /** The part of the window it takes, e.g. '78%'. */
+  /** How much it takes of the page between the clock and the tab bar, e.g. '78%'. */
   height: string;
   /** Which of its views is showing; each one starts at its top. */
   view: string;
@@ -33,8 +33,6 @@ interface Props {
   keepEnd: boolean;
   /** The server read the user's words as a crisis. */
   safetyFlag?: boolean;
-  /** Height covered at the bottom — the tab bar's, when shown on a tab. */
-  bottomInset?: number;
   onClose: () => void;
   children: ReactNode;
 }
@@ -78,7 +76,7 @@ const useScrollHandlers: ScrollEventsHandlersHookType = (ref, offsetY) => {
 };
 
 const AnswerSheet = forwardRef<AnswerSheetHandle, Props>(
-  ({ height, view, keepEnd, safetyFlag, bottomInset = 0, onClose, children }, ref) => {
+  ({ height, view, keepEnd, safetyFlag, onClose, children }, ref) => {
     const { colors } = useAppTheme();
     const sheetRef = useRef<BottomSheet>(null);
     const scrollRef = useRef<BottomSheetScrollViewMethods>(null);
@@ -134,7 +132,9 @@ const AnswerSheet = forwardRef<AnswerSheetHandle, Props>(
           // and its content is flex: 1 — keep the v4 behaviour.
           enableDynamicSizing={false}
           enablePanDownToClose
-          // The keyboard can push the sheet to full height: stop below the clock.
+          // Stop below the clock, also when the keyboard pushes the sheet up. The
+          // sheet has to be drawn outside <Screen>, which leaves that room too:
+          // taken twice it made the sheet too short for its button.
           topInset={initialWindowMetrics?.insets.top ?? 0}
           // gorhom defaults the sheet to one accessible element ("Bottom Sheet"),
           // which hid every option from VoiceOver (and from the E2E flows).
@@ -155,17 +155,15 @@ const AnswerSheet = forwardRef<AnswerSheetHandle, Props>(
           handleIndicatorStyle={{ backgroundColor: colors.border }}
           backgroundStyle={{ backgroundColor: colors.surface }}
         >
-          {/* The sheet's container is the whole window, so on a tab screen its
-              bottom strip sits under the tab bar: pad the content clear of it.
-              gorhom's scroll view, because its plain BottomSheetView takes the
-              content's full height and a ScrollView inside that never scrolls.
-              Keyed, so each view starts at its top. */}
+          {/* On a tab screen the page ends at the tab bar, and so does the sheet:
+              nothing to pad. gorhom's scroll view, because its plain
+              BottomSheetView takes the content's full height and a ScrollView
+              inside that never scrolls. Keyed, so each view starts at its top. */}
           <BottomSheetScrollView
             key={view}
             ref={scrollRef}
             scrollEventsHandlersHook={useScrollHandlers}
             style={{ flex: 1, backgroundColor: colors.surface }}
-            contentContainerStyle={{ paddingBottom: bottomInset }}
             keyboardShouldPersistTaps="handled"
             onContentSizeChange={revealEnd}
             onLayout={revealEnd}
