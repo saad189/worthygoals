@@ -1320,6 +1320,11 @@ export interface components {
             weekCompletions: number[];
             goals: components["schemas"]["GoalSummaryDto"][];
             todayProgress: components["schemas"]["TodayProgressDto"];
+            /**
+             * @description Repeating tasks left unanswered on the user's previous day, in active
+             *     goals. Not part of todayProgress or the goals' today counts.
+             */
+            yesterdaysTasks?: components["schemas"]["TaskSummaryDto"][];
         };
         RegisterTokenDto: {
             /** @example ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx] */
@@ -1402,6 +1407,11 @@ export interface components {
              */
             mediaId?: string;
         };
+        SkipReasonsDto: {
+            couldnt: number;
+            forgot: number;
+            chose_not_to: number;
+        };
         GoalWeekRowDto: {
             goalId: string;
             title: string;
@@ -1414,6 +1424,8 @@ export interface components {
             lastWeekCount: number;
             /** @description thisWeekCount − lastWeekCount. */
             delta: number;
+            /** @description This week's skips by the reason given. Counts only: never what the user wrote. */
+            skipReasons?: components["schemas"]["SkipReasonsDto"];
             /** @enum {string} */
             trend: "up" | "flat" | "down";
             /** @description No completions this week — the row to talk about. */

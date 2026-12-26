@@ -3696,6 +3696,13 @@
           },
           "todayProgress": {
             "$ref": "#/components/schemas/TodayProgressDto"
+          },
+          "yesterdaysTasks": {
+            "description": "Repeating tasks left unanswered on the user's previous day, in active\ngoals. Not part of todayProgress or the goals' today counts.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskSummaryDto"
+            }
           }
         },
         "required": [
@@ -3933,6 +3940,25 @@
           "text"
         ]
       },
+      "SkipReasonsDto": {
+        "type": "object",
+        "properties": {
+          "couldnt": {
+            "type": "number"
+          },
+          "forgot": {
+            "type": "number"
+          },
+          "chose_not_to": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "couldnt",
+          "forgot",
+          "chose_not_to"
+        ]
+      },
       "GoalWeekRowDto": {
         "type": "object",
         "properties": {
@@ -3960,6 +3986,14 @@
           "delta": {
             "type": "number",
             "description": "thisWeekCount − lastWeekCount."
+          },
+          "skipReasons": {
+            "description": "This week's skips by the reason given. Counts only: never what the user wrote.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SkipReasonsDto"
+              }
+            ]
           },
           "trend": {
             "enum": [

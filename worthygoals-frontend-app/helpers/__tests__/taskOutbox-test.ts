@@ -1,3 +1,4 @@
+import { Alert } from 'react-native';
 import { AxiosError } from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { clearOutbox, enqueueComplete, enqueueExplain, drainOutbox } from '@/helpers/taskOutbox';
@@ -100,6 +101,32 @@ describe('taskOutbox', () => {
     const answeredAt = '2026-10-17T21:00:00.000Z';
     expect(mockedTasks.complete).toHaveBeenCalledWith('task-1', { moodScore: 3, answeredAt });
     expect(mockedTasks.explain).toHaveBeenCalledWith('task-2', { reason: 'forgot', answeredAt });
+  });
+
+  // An answer for yesterday's task, given today while offline.
+  it('keeps the note, and the day an entry names itself', async () => {
+    mockedTasks.explain.mockResolvedValue({} as any);
+    const payload = {
+      reason: 'forgot' as const,
+      freeText: 'Phone died.',
+      answeredAt: '2026-10-17T18:59:59.999Z',
+    };
+    await enqueueExplain('task-1', payload);
+    await drainOutbox();
+    expect(mockedTasks.explain).toHaveBeenCalledWith('task-1', payload);
+  });
+
+  // Offline, the sheet closed before the server could read the words.
+  it('shows the resources when a queued note reads as a crisis', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    mockedTasks.explain
+      .mockResolvedValueOnce({ mentorReaction: 'Tomorrow, then.' } as any)
+      .mockResolvedValueOnce({ mentorReaction: 'Call or text 988', safetyFlag: true } as any);
+    await enqueueExplain('task-1', { reason: 'forgot' });
+    await enqueueExplain('task-2', { reason: 'couldnt', freeText: "can't go on" });
+    await drainOutbox();
+    expect(alert.mock.calls).toEqual([['Resources', 'Call or text 988']]);
+    alert.mockRestore();
   });
 
   it('keeps an entry enqueued while a drain is in flight', async () => {

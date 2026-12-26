@@ -1,13 +1,14 @@
 /** Dec 26 QA: things the today screen said that weren't so, and an invitation that couldn't be tapped. */
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react-native';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import DashboardService, { DashboardData } from '@/services/dashboard.service';
 import { personaBySlug } from '@/constants/Personalities';
 import HomeScreen from '../home-screen';
 
-jest.mock('expo-router', () => ({ router: {} }));
+const mockNavigate = jest.fn();
+jest.mock('expo-router', () => ({ router: { navigate: (to: unknown) => mockNavigate(to) } }));
 jest.mock('@/services/dashboard.service', () => ({
   __esModule: true,
   default: { getDashboard: jest.fn() },
@@ -104,4 +105,29 @@ it('names a mentor only once one was chosen', async () => {
   // The name is written; the avatar beside it doesn't say it again. The one
   // other "Lyra" is in the row of three listening.
   expect(screen.getAllByLabelText('Lyra')).toHaveLength(1);
+});
+
+describe("yesterday's unanswered tasks", () => {
+  const yesterdaysTasks = [{ id: 't0', title: 'Run', goalId: 'g1', status: 'pending' }];
+
+  it('opens the answer moment, and stays out of the ring', async () => {
+    getDashboard.mockResolvedValue({ ...dayWith(new Date(2026, 11, 26)), yesterdaysTasks });
+    show();
+    expect(await screen.findByText('YESTERDAY · STILL OPEN')).toBeTruthy();
+    expect(screen.getByText('of 1')).toBeTruthy();
+    expect(screen.getByText(/One left/)).toBeTruthy();
+
+    // Same title as today's: only the label tells them apart for VoiceOver.
+    fireEvent.press(screen.getByRole('button', { name: 'Answer for Run, yesterday' }));
+    expect(mockNavigate).toHaveBeenCalledWith(
+      expect.objectContaining({ params: { goalId: 'g1', taskId: 't0' } }),
+    );
+  });
+
+  it('take no space when there are none', async () => {
+    getDashboard.mockResolvedValue({ ...dayWith(new Date(2026, 11, 26)), yesterdaysTasks: [] });
+    show();
+    await screen.findByText('Run a 5k');
+    expect(screen.queryByText(/YESTERDAY/)).toBeNull();
+  });
 });

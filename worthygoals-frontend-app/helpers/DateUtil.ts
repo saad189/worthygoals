@@ -1,5 +1,5 @@
 
-import { endOfDay, differenceInMilliseconds } from 'date-fns';
+import { endOfDay, differenceInMilliseconds, parseISO } from 'date-fns';
 import { differenceInYears } from "date-fns";
 
 export const formatDateToDDMMYYYY = (date: Date): string => {
@@ -40,6 +40,23 @@ export function getTimeLeftTillEndOfDay(): number {
     return differenceInMilliseconds(end, now);
 }
 
+
+/**
+ * The last moment of calendar day `day` ("YYYY-MM-DD") on this phone, when that
+ * day is over; undefined for today, a later day or none. The phone's zone is
+ * the user's (useTimezoneSync).
+ */
+export function endOfPastDay(day?: string | null): string | undefined {
+    if (!day) return undefined;
+    const end = endOfDay(parseISO(day));
+    return end < new Date() ? end.toISOString() : undefined;
+}
+
+/** "Oct 18" for a day that is over; undefined for today, a later day or none. */
+export function pastDayLabel(day?: string | null): string | undefined {
+    if (!day || !endOfPastDay(day)) return undefined;
+    return parseISO(day).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
 
 export function calculateAge(dob: string) {
     return differenceInYears(new Date(), new Date(dob));

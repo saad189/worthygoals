@@ -16,3 +16,15 @@ jest.mock('expo-notifications', () => ({
   AndroidImportance: { DEFAULT: 3 },
 }));
 jest.mock('expo-device', () => ({ isDevice: false }));
+
+// The sheet's own scroll view needs the worklets plugin, which jest doesn't run
+// on this library. The rest of the library stays real.
+jest.mock('@gorhom/bottom-sheet', () => {
+  const actual = jest.requireActual('@gorhom/bottom-sheet');
+  return {
+    ...actual,
+    __esModule: true,
+    default: actual.default,
+    BottomSheetScrollView: require('react-native').ScrollView,
+  };
+});

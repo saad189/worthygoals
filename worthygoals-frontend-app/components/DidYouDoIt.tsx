@@ -11,11 +11,14 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { Button, MentorAvatar, Screen, Text } from '@/components/ui';
 import { personaBySlug } from '@/constants/Personalities';
+import { pastDayLabel } from '@/helpers/DateUtil';
 import { useAppTheme } from '@/hooks/useAppTheme';
 
 type Props = {
   visible: boolean;
   taskTitle?: string;
+  /** The day the task belongs to ("YYYY-MM-DD"), named when it is over. */
+  taskDay?: string | null;
   /** Personality slug of the goal's mentor; unknown → "your mentor". */
   personalityId?: string | null;
   /** "Yes" — hands off to the success path (screen 09). */
@@ -29,6 +32,7 @@ type Props = {
 export default function DidYouDoIt({
   visible,
   taskTitle,
+  taskDay,
   personalityId,
   onYes,
   onNotToday,
@@ -36,6 +40,7 @@ export default function DidYouDoIt({
 }: Props) {
   const { space } = useAppTheme();
   const persona = personaBySlug(personalityId ?? undefined);
+  const pastDay = pastDayLabel(taskDay);
 
   return (
     <Modal
@@ -62,7 +67,7 @@ export default function DidYouDoIt({
 
           <View style={styles.center}>
             <Text variant="eyebrow" style={{ marginBottom: space['4'] }}>
-              {taskTitle ?? 'your task'}
+              {[taskTitle ?? 'your task', pastDay].filter(Boolean).join(' · ')}
             </Text>
             <Text variant="display" style={styles.question}>
               Did you do it?
@@ -78,7 +83,7 @@ export default function DidYouDoIt({
 
           <View style={{ paddingBottom: space['4'], gap: space['3'] }}>
             <Button label="Yes" onPress={onYes} />
-            <Button label="Not today" variant="secondary" onPress={onNotToday} />
+            <Button label={pastDay ? 'No' : 'Not today'} variant="secondary" onPress={onNotToday} />
           </View>
         </Screen>
       </SafeAreaProvider>

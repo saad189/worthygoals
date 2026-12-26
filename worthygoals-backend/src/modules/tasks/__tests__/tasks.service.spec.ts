@@ -434,6 +434,25 @@ describe('TasksService', () => {
       },
     );
 
+    it.each([
+      [1, `I couldn't do "Run" yesterday.`],
+      [3, `I couldn't do "Run" that day.`],
+    ])(
+      'does not call an answer from %s day(s) ago today',
+      async (days, line) => {
+        const at = new Date(Date.now() - days * 86_400_000);
+        taskRepo.findOne.mockResolvedValue(makeTask({ createdAt: at }));
+        await service.explain(SUB, TASK_ID, {
+          reason: ExplanationReason.COULDNT,
+          personalityId: 'lyra',
+          answeredAt: at.toISOString(),
+        });
+        expect(aiGateway.chat.mock.calls[0][0].messages).toEqual([
+          { role: 'user', content: line },
+        ]);
+      },
+    );
+
     it('returns safety response when crisis signal detected in freeText', async () => {
       safetyService.isCrisisSignal.mockReturnValue(true);
       const result = await service.explain(SUB, TASK_ID, {
@@ -443,6 +462,16 @@ describe('TasksService', () => {
       });
       expect(result.safetyFlag).toBe(true);
       expect(aiGateway.chat).not.toHaveBeenCalled();
+    });
+
+    // The app sends no personalityId for a goal whose mentor it doesn't know.
+    it('returns it without a mentor too', async () => {
+      safetyService.isCrisisSignal.mockReturnValue(true);
+      const result = await service.explain(SUB, TASK_ID, {
+        reason: ExplanationReason.COULDNT,
+        freeText: 'cant go on',
+      });
+      expect(result.safetyFlag).toBe(true);
     });
 
     it('maps a unique violation to ConflictException', async () => {

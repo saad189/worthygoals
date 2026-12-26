@@ -5,6 +5,7 @@ import {
   TaskStatus,
 } from 'src/common/constants';
 import { Goal, Task } from 'src/database/models';
+import { SafetyService } from 'src/core/safety/safety.service';
 import { addDays, localDay } from 'src/common/timezone';
 import { UpdateGoalDto } from '../../goals/dto/update-goal.dto';
 import { GoalsService } from '../../goals/goals.service';
@@ -128,7 +129,7 @@ describe('a repeating habit', () => {
       answers,
       goalRepo,
       users,
-      {} as any,
+      new SafetyService(),
     );
     goals = new GoalsService(goalRepo, repo, users, {} as any);
   });

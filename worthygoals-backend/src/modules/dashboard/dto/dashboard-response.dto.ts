@@ -27,4 +27,9 @@ export class DashboardResponseDto {
   weekCompletions!: number[];
   goals!: GoalSummaryDto[];
   todayProgress!: TodayProgressDto;
+  /**
+   * Repeating tasks left unanswered on the user's previous day, in active
+   * goals. Not part of todayProgress or the goals' today counts.
+   */
+  yesterdaysTasks?: TaskSummaryDto[];
 }
