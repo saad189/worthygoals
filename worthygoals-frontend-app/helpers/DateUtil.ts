@@ -1,6 +1,7 @@
 
 import { endOfDay, differenceInMilliseconds } from 'date-fns';
 import { differenceInYears } from "date-fns";
+import { Platform, Settings } from "react-native";
 
 export const formatDateToDDMMYYYY = (date: Date): string => {
     const newDate = new Date(date);
@@ -28,6 +29,24 @@ export const formatDateToTime = (oldDate: Date): string => {
     const minutesStr = minutes < 10 ? '0' + minutes : minutes;
 
     return `${hours}:${minutesStr} ${ampm}`;
+}
+
+/**
+ * A whole hour as this phone writes it: "8 PM" or "20:00".
+ *
+ * JavaScript goes by the language alone, so an English iPhone with the 24-hour
+ * switch on would still read "8 PM". iOS keeps that switch in these two keys.
+ * ponytail: Android keeps it where only a native module can read it, so there
+ * the language decides. expo-localization has it, if that is ever installed.
+ */
+export const formatHour = (hour: number): string => {
+    const isSet = (key: string) => Platform.OS === 'ios' && !!Settings.get(key);
+    const hour12 = isSet('AppleICUForce24HourTime') ? false
+        : isSet('AppleICUForce12HourTime') ? true
+            : undefined;
+    return new Date(2000, 0, 1, hour)
+        .toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12 })
+        .replace(/:00(?=\s)/, '');
 }
 
 /**

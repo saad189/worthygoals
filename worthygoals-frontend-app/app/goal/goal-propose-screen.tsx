@@ -23,6 +23,10 @@ import { ParamListBase } from '@react-navigation/native';
 import { Button, Card, Header, Icon, Screen, StepDots, Text, TextInput } from '@/components/ui';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useGoalProposal } from '@/hooks/useGoalProposal';
+import { useProfile } from '@/hooks/useProfile';
+import { useCheckInHour } from '@/hooks/useCheckInHour';
+import { formatHour } from '@/helpers';
+import CheckInHours from '@/components/CheckInHours';
 import { ROUTE_NAMES } from '@/constants/Routes';
 import Skeleton from '@/components/Common/Skeleton';
 import { track } from '@/services/observability';
@@ -236,6 +240,48 @@ function DeadlineField({ value, onChange }: { value: string; onChange: (v: strin
   );
 }
 
+// The first goal only: when the mentor will turn up. "If notifications are on"
+// is true for everyone. The app asks only after the first finished task, and a
+// person on their second account here may have said no already. The mentor is
+// the profile's, not this goal's, because that is whose voice the push has.
+function CheckInField() {
+  const { space } = useAppTheme();
+  const { mentor } = useProfile();
+  const { hour, save } = useCheckInHour();
+  const [open, setOpen] = useState(false);
+  if (hour === null) return null;
+  const line = `${mentor?.name ?? 'Your mentor'} checks in at ${formatHour(hour)}, if notifications are on.`;
+  return (
+    <View style={{ gap: space['2'] }}>
+      <Text variant="eyebrow" color="textMuted">
+        CHECK-IN
+      </Text>
+      <Pressable
+        onPress={() => setOpen((o) => !o)}
+        accessibilityRole="button"
+        accessibilityLabel={`${line} Change`}
+        accessibilityState={{ expanded: open }}
+        hitSlop={8}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: space['3'] }}
+      >
+        <Text style={styles.flex}>{line}</Text>
+        <Text variant="label" color="primary">
+          Change
+        </Text>
+      </Pressable>
+      {open ? (
+        <CheckInHours
+          hour={hour}
+          onPick={(h) => {
+            setOpen(false);
+            if (h !== hour) save(h);
+          }}
+        />
+      ) : null}
+    </View>
+  );
+}
+
 export default function GoalProposeScreen() {
   const { colors, space, radius, fonts, fontSizes } = useAppTheme();
   const navigation = useNavigation<StackNavigationProp<ParamListBase>>();
@@ -426,6 +472,8 @@ export default function GoalProposeScreen() {
                 }}
               />
             ) : null}
+
+            {onboarding === 'true' ? <CheckInField /> : null}
           </View>
         )}
 
