@@ -181,9 +181,12 @@ export default function FeedScreen() {
 
   return (
     // The tab bar already covers the bottom safe area.
-    <Screen edges={['top']}>
+    <Screen padded={false} edges={['top']}>
       <FlatList
         testID="status-feed"
+        // On the content, not the page: the list cut the cards' shadows at its
+        // edge, and a swipe beside it did nothing.
+        contentContainerStyle={{ paddingHorizontal: space['5'] }}
         data={posts}
         keyExtractor={(p) => p.id}
         renderItem={renderItem}
