@@ -1,8 +1,10 @@
 /** Dec 26 QA: things the today screen said that weren't so, and an invitation that couldn't be tapped. */
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { AppState, RefreshControl } from 'react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
+import { useTimezoneSync } from '@/hooks/useTimezoneSync';
 import DashboardService, { DashboardData } from '@/services/dashboard.service';
 import { personaBySlug } from '@/constants/Personalities';
 import HomeScreen from '../home-screen';
@@ -12,6 +14,10 @@ jest.mock('expo-router', () => ({ router: { navigate: (to: unknown) => mockNavig
 jest.mock('@/services/dashboard.service', () => ({
   __esModule: true,
   default: { getDashboard: jest.fn() },
+}));
+jest.mock('@/services/api.service', () => ({
+  __esModule: true,
+  default: { put: () => Promise.reject(new Error('offline')) },
 }));
 let mockMentor: ReturnType<typeof personaBySlug> | null = null;
 jest.mock('@/hooks/useProfile', () => ({
@@ -45,10 +51,15 @@ const dayWith = (dueDate: Date): DashboardData => ({
 
 const getDashboard = jest.mocked(DashboardService.getDashboard);
 let client: QueryClient;
+/** The tabs refetch the day on the first foreground of a new one. */
+const Tabs = () => {
+  useTimezoneSync();
+  return <HomeScreen />;
+};
 const show = () =>
   render(
     <QueryClientProvider client={client}>
-      <HomeScreen />
+      <Tabs />
     </QueryClientProvider>,
   );
 
@@ -84,36 +95,87 @@ it('says only that the day could not load when offline with nothing saved', asyn
   getDashboard.mockRejectedValue(new Error('offline'));
   show();
   expect(await screen.findByText(/Couldn't load your day/)).toBeTruthy();
-  expect(screen.queryByText(/Nothing on the list/)).toBeNull();
+  expect(screen.queryByText(/Nothing on today's list/)).toBeNull();
   expect(screen.queryByText('0 of 7')).toBeNull();
 });
 
 it('keeps a finished day when the refresh fails', async () => {
-  client.setQueryData(['dashboard'], { ...EMPTY_DAY, todayProgress: { completed: 1, total: 1 } }, { updatedAt: 1 });
+  client.setQueryData(['dashboard'], { ...EMPTY_DAY, todayProgress: { completed: 1, total: 1 } });
   getDashboard.mockRejectedValue(new Error('offline'));
   show();
   await waitFor(() => expect(client.getQueryState(['dashboard'])?.status).toBe('error'));
-  expect(screen.getByText(/All clear/)).toBeTruthy();
-  expect(screen.getByText(/Everything done/)).toBeTruthy();
+  expect(screen.getByText(/Today's list is done/)).toBeTruthy();
+  expect(screen.getByText(/Nothing left for today/)).toBeTruthy();
   expect(screen.queryByText(/Couldn't load your day/)).toBeNull();
+});
+
+it("does not pass yesterday's saved day off as today's", async () => {
+  const finished = { ...EMPTY_DAY, todayProgress: { completed: 1, total: 1 } };
+  client.setQueryData(['dashboard'], finished, { updatedAt: Date.now() - 24 * 60 * 60 * 1000 });
+  let fail!: (reason: Error) => void;
+  getDashboard.mockImplementation(() => new Promise((_, reject) => (fail = reject)));
+  show();
+  expect(screen.queryByText(/Today's list is done/)).toBeNull();
+  expect(screen.getByText(/Loading your day/)).toBeTruthy();
+
+  await act(async () => fail(new Error('offline')));
+  expect(await screen.findByText(/Couldn't load your day/)).toBeTruthy();
+  expect(screen.queryByText(/Today's list is done/)).toBeNull();
 });
 
 it('names a mentor only once one was chosen', async () => {
   getDashboard.mockResolvedValue(EMPTY_DAY);
   const { rerender } = show();
-  await waitFor(() => expect(screen.getByText(/Nothing on the list/)).toBeTruthy());
+  await waitFor(() => expect(screen.getByText(/Nothing on today's list/)).toBeTruthy());
   expect(screen.queryByText('MARCUS')).toBeNull();
 
   mockMentor = personaBySlug('lyra');
   rerender(
     <QueryClientProvider client={client}>
-      <HomeScreen />
+      <Tabs />
     </QueryClientProvider>,
   );
   expect(screen.getByText('LYRA')).toBeTruthy();
+  expect(screen.getByText(/A quiet day counts too/)).toBeTruthy();
   // The name is written; the avatar beside it doesn't say it again. The one
   // other "Lyra" is in the row of three listening.
   expect(screen.getAllByLabelText('Lyra')).toHaveLength(1);
+});
+
+it('spins for a pull, not for a refetch behind the page', async () => {
+  getDashboard.mockResolvedValue(EMPTY_DAY);
+  show();
+  await screen.findByText(/Nothing on today's list/);
+  const control = () => screen.UNSAFE_getByType(RefreshControl).props;
+
+  let done!: (day: DashboardData) => void;
+  getDashboard.mockImplementation(() => new Promise((r) => (done = r)));
+  await act(async () => void client.invalidateQueries({ queryKey: ['dashboard'] }));
+  expect(client.isFetching()).toBe(1);
+  expect(control().refreshing).toBe(false);
+
+  await act(async () => void control().onRefresh());
+  expect(control().refreshing).toBe(true);
+  await act(async () => done(EMPTY_DAY));
+  expect(control().refreshing).toBe(false);
+});
+
+it('shows the new date as the first foreground of a new day refetches', async () => {
+  jest.useFakeTimers({ now: new Date(2026, 11, 26, 22), doNotFake: ['setTimeout', 'setInterval', 'setImmediate'] });
+  try {
+    client.setQueryData(['dashboard'], EMPTY_DAY); // restored from the phone
+    getDashboard.mockResolvedValue(EMPTY_DAY);
+    show();
+    expect(await screen.findByText(/DEC 26/)).toBeTruthy();
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+
+    getDashboard.mockImplementation(() => new Promise(() => {}));
+    jest.setSystemTime(new Date(2026, 11, 27, 7));
+    act(() => jest.mocked(AppState.addEventListener).mock.calls.forEach(([, onChange]) => onChange('active')));
+    expect(await screen.findByText(/DEC 27/)).toBeTruthy();
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 describe("yesterday's unanswered tasks", () => {

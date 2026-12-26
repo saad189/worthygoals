@@ -5,9 +5,8 @@ import { BoardItem } from '@/models';
 interface UseBoardResult {
   items: BoardItem[];
   loading: boolean;
-  refreshing: boolean;
   error: string | null;
-  refresh: () => void;
+  refresh: () => Promise<unknown>;
 }
 
 export default function useBoard(): UseBoardResult {
@@ -24,8 +23,7 @@ export default function useBoard(): UseBoardResult {
     // isLoading is never true with placeholderData (the query is "success"
     // from the first render); "showing the placeholder while fetching" is.
     loading: query.isPlaceholderData && query.isFetching,
-    refreshing: query.isFetching && !query.isPlaceholderData,
     error: query.isError ? 'Could not load your board' : null,
-    refresh: () => { query.refetch(); },
+    refresh: () => query.refetch(),
   };
 }

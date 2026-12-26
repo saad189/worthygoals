@@ -22,7 +22,6 @@ jest.mock('@/hooks/useStatusFeed', () => ({
     loading: false,
     error: null,
     refetch: jest.fn(),
-    refreshing: false,
     loadMore: mockLoadMore,
     loadingMore: false,
   }),

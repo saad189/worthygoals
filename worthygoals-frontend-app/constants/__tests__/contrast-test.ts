@@ -90,6 +90,13 @@ describe('colour contrast (WCAG AA, normal text)', () => {
     }
   }
 
+  // The board writes in white on a photo of any brightness.
+  it('keeps white legible on the overlay over a white photo', () => {
+    const alpha = Number(Colors.light.overlayBlack.match(/([\d.]+)\)$/)![1]);
+    const grey = Math.round(255 * (1 - alpha)).toString(16);
+    expect(contrastRatio(`#${grey.repeat(3)}`, '#FFFFFF')).toBeGreaterThanOrEqual(AA_NORMAL_TEXT);
+  });
+
   it('keeps white legible on the accent fill', () => {
     expect(
       contrastRatio('#FFFFFF', (Colors.light as Record<string, string>).buttonBackground),

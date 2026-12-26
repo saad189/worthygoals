@@ -83,7 +83,7 @@ export const Palette = {
   gradientTerminal:      '#1F1F21',  // dark terminal stop in gradients
 
   // ── Overlay / glass ─────────────────────────────────────────
-  overlayBlack:  'rgba(0,0,0,0.5)',         // fullscreen media overlay
+  overlayBlack:  'rgba(0,0,0,0.55)',        // behind dialogs and white text on photos (4.76:1 on a white one)
 
   // ── Warm gold / chat gradients ────────────────────────────
   warmGold:      '#FFC371',  // mentor name, chat goals gradient end

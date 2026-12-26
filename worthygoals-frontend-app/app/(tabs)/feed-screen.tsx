@@ -25,6 +25,7 @@ import { Button, Header, Screen, Text } from '@/components/ui';
 import StatusReactionCard from '@/components/StatusReactionCard';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useMentors } from '@/hooks/useMentors';
+import { usePull } from '@/hooks/usePull';
 import { useStatusFeed } from '@/hooks/useStatusFeed';
 import conversationsService from '@/services/conversations.service';
 import { formatErrorMessage } from '@/helpers/ErrorFormatter';
@@ -109,8 +110,8 @@ const PostItem = memo(function PostItem({
 export default function FeedScreen() {
   const { colors, space } = useAppTheme();
   const navigation = useNavigation<StackNavigationProp<ParamListBase>>();
-  const { posts, loading, error, refetch, refreshing, loadMore, loadingMore } =
-    useStatusFeed();
+  const { posts, loading, error, refetch, loadMore, loadingMore } = useStatusFeed();
+  const { pulling, pull } = usePull(refetch);
   const { mentors } = useMentors();
   const [openingChat, setOpeningChat] = useState(false);
 
@@ -195,7 +196,7 @@ export default function FeedScreen() {
         onEndReached={loadMore}
         onEndReachedThreshold={0.5}
         refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={refetch} tintColor={colors.textMuted} />
+          <RefreshControl refreshing={pulling} onRefresh={pull} tintColor={colors.textMuted} />
         }
         showsVerticalScrollIndicator={false}
       />

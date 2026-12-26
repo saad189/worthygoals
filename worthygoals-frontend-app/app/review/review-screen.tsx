@@ -13,6 +13,7 @@ import { router } from "expo-router";
 import Svg, { Path } from "react-native-svg";
 import { Screen, Text, Card, Button, Header, MentorAvatar } from "@/components/ui";
 import { useAppTheme } from "@/hooks/useAppTheme";
+import { usePull } from "@/hooks/usePull";
 import { useWeeklyReview } from "@/hooks/useWeeklyReview";
 import { ROUTE_NAMES } from "@/constants/Routes";
 import type { GoalWeekRow, WeekTrend } from "@/models";
@@ -141,7 +142,8 @@ function GoalReviewRow({ row }: { row: GoalWeekRow }) {
 
 const ReviewScreen = () => {
   const { colors, space } = useAppTheme();
-  const { review, loading, refreshing, refetch, error } = useWeeklyReview();
+  const { review, loading, refetch, error } = useWeeklyReview();
+  const { pulling, pull } = usePull(refetch);
 
   const goals = review?.goals ?? [];
   const eyebrow = review
@@ -156,7 +158,7 @@ const ReviewScreen = () => {
       scroll
       padded={false}
       refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={refetch} tintColor={colors.primary} />
+        <RefreshControl refreshing={pulling} onRefresh={pull} tintColor={colors.primary} />
       }
     >
       <View style={{ paddingHorizontal: space["5"] }}>

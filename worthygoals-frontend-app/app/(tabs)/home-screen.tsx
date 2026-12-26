@@ -18,7 +18,9 @@ import { Screen, Text, Card, MentorAvatar, UserAvatar, ProgressRing } from "@/co
 import { useAppTheme } from "@/hooks/useAppTheme";
 import useDashboard from "@/hooks/useDashboard";
 import { useProfile } from "@/hooks/useProfile";
+import { usePull } from "@/hooks/usePull";
 import { ROUTE_NAMES } from "@/constants/Routes";
+import type { PersonalitySlug } from "@/constants/Personalities";
 import type { TaskSummary, GoalSummary } from "@/services/dashboard.service";
 import type { MentorId } from "@/components/ui";
 
@@ -51,21 +53,54 @@ function formatDueTime(iso?: string | null): string | null {
     .toUpperCase();
 }
 
+type DayLines = { empty: string; done: string; one: string; several: (n: number) => string };
+
 /**
- * Client-derived pacing line. Voice stand-in until the backend exposes a real
- * per-mentor narration field (handoff) — kept mentor-neutral so it reads fine
- * under whichever mentor the user matched with, or under none.
+ * The line under the mentor's name, in that mentor's voice (the personas are in
+ * the backend's personalities/data). Each speaks of today only: yesterday's
+ * tasks can still be open below, and `empty` is also the day whose every task
+ * was answered "Not today".
  */
-function narrationLine(remaining: number, total: number): string {
-  if (total === 0) return "Nothing on the list. A quiet day — or a head start on tomorrow.";
-  if (remaining === 0) return "All clear. You showed up today — that's the whole game.";
-  if (remaining === 1) return "One left. Finish it before the day finishes you.";
-  return `${remaining} on the list. One at a time, in order. Don't flip it.`;
+const MENTOR_LINES: Record<PersonalitySlug, DayLines> = {
+  marcus: {
+    empty: "Nothing on today's list. Rest, or choose one thing.",
+    done: "What today asked of you is done. Leave it there.",
+    one: "One thing remains today. Give it your full attention.",
+    several: (n) => `${n} things remain today. Begin with the first.`,
+  },
+  lyra: {
+    empty: "Nothing on today's list. A quiet day counts too.",
+    done: "That's all of today, done. Let it be enough.",
+    one: "One left today. Take your time with it.",
+    several: (n) => `${n} left today. Start with whichever feels lightest.`,
+  },
+  goggs: {
+    empty: "NOTHING ON TODAY'S LIST. REST, OR ADD ONE.",
+    done: "TODAY'S LIST IS DONE. THAT'S THE STANDARD. REST.",
+    one: "ONE LEFT TODAY. GO DO IT.",
+    several: (n) => `${n} LEFT TODAY. TOP OF THE LIST. GO.`,
+  },
+};
+
+/** For a user without a mentor. */
+const PLAIN_LINES: DayLines = {
+  empty: "Nothing on today's list. A quiet day, or a head start on tomorrow.",
+  done: "Today's list is done. You showed up.",
+  one: "One left today.",
+  several: (n) => `${n} left today. One at a time.`,
+};
+
+function narrationLine(remaining: number, total: number, mentor?: PersonalitySlug): string {
+  const lines = mentor ? MENTOR_LINES[mentor] : PLAIN_LINES;
+  if (total === 0) return lines.empty;
+  if (remaining === 0) return lines.done;
+  return remaining === 1 ? lines.one : lines.several(remaining);
 }
 
 const DashboardScreen = () => {
   const { colors, space } = useAppTheme();
-  const { data, loading, refreshing, refresh, error } = useDashboard();
+  const { data, loading, refresh, error } = useDashboard();
+  const { pulling, pull } = usePull(refresh);
 
   // The mentor pacing the day comes from the global profile (derived from the
   // user's goals), so it's the real matched mentor and survives a reinstall.
@@ -96,7 +131,7 @@ const DashboardScreen = () => {
     todayProgress.total === 0 ? 0 : todayProgress.completed / todayProgress.total;
   const remaining = Math.max(0, todayProgress.total - todayProgress.completed);
   // Nothing to show for the day. A saved day with everything done isn't that:
-  // "Couldn't load your day" under "All clear" said both at once.
+  // "Couldn't load your day" under "Today's list is done" said both at once.
   const failed = !!error && todayProgress.total === 0;
   // While loading or failed the zeros aren't the user's day, and "Nothing on
   // the list" would be a guess.
@@ -134,7 +169,7 @@ const DashboardScreen = () => {
               {task.title}
             </Text>
             {meta ? (
-              <Text variant="eyebrow" style={{ marginTop: space["1"] }}>
+              <Text variant="eyebrow" numberOfLines={1} style={{ marginTop: space["1"] }}>
                 {meta}
               </Text>
             ) : null}
@@ -157,8 +192,8 @@ const DashboardScreen = () => {
       edges={["top"]}
       refreshControl={
         <RefreshControl
-          refreshing={refreshing}
-          onRefresh={refresh}
+          refreshing={pulling}
+          onRefresh={pull}
           tintColor={colors.primary}
         />
       }
@@ -196,7 +231,7 @@ const DashboardScreen = () => {
             ) : null}
             <View style={styles.narrationBody}>
               <Text variant="display" style={styles.quote}>
-                {narrationLine(remaining, todayProgress.total)}
+                {narrationLine(remaining, todayProgress.total, mentor?.slug)}
               </Text>
               <ProgressRing progress={progress} size={68} style={{ marginLeft: space["4"] }}>
                 {/* Fixed 68pt ring: scaling would push the label into the stroke. */}
@@ -230,7 +265,7 @@ const DashboardScreen = () => {
             <Text variant="muted">
               {todayProgress.total === 0
                 ? "Nothing scheduled. Add a goal to fill the day."
-                : "Everything done. Rest is part of the work."}
+                : "Nothing left for today. Rest is part of the work."}
             </Text>
           </Card>
         ) : (

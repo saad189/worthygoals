@@ -34,12 +34,21 @@ export type AppTextProps = RNTextProps & {
 };
 
 function variantStyle(variant: TextVariant, t: AppTheme): { style: TextStyle; color: ColorKey } {
-  const { fonts, fontSizes, fontWeights } = t;
+  const { fonts, fontSizes, fontWeights, space } = t;
   switch (variant) {
     case 'display':
       return {
         color: 'text',
-        style: { fontFamily: fonts.serifItalic, fontSize: fontSizes['3xl'], lineHeight: fontSizes['3xl'] * 1.1 },
+        style: {
+          fontFamily: fonts.serifItalic,
+          fontSize: fontSizes['3xl'],
+          lineHeight: fontSizes['3xl'] * 1.1,
+          // iOS clips text to its box, and this italic leans out of it: up to
+          // 0.19em, 9.4pt at the largest text size. Room on both sides, taken
+          // back by the margins so the text doesn't move.
+          paddingHorizontal: space['3'],
+          marginHorizontal: -space['3'],
+        },
       };
     case 'title':
       return {
@@ -100,11 +109,12 @@ export const MAX_SCALE: Record<TextVariant, number> = {
  * is 5.22:1. As *text* it only reaches 4.30:1 on canvas and 3.42:1 in dark
  * mode. Callers write `color="primary"` meaning "the accent one", so the
  * substitution happens here rather than at ~17 call sites, and the fills that
- * genuinely use colors.primary are untouched.
+ * genuinely use colors.primary are untouched. `dangerColor` is the same rust.
  */
 const TEXT_SAFE: Partial<Record<ColorKey, ColorKey>> = {
   primary: 'textAccent',
   tint: 'textAccent',
+  dangerColor: 'textAccent',
 };
 
 export default function Text({ variant = 'body', color, style, ...rest }: AppTextProps) {

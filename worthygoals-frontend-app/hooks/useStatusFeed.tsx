@@ -19,10 +19,7 @@ export function useStatusFeed() {
     posts: query.data?.pages.flat() ?? [],
     loading: query.isLoading,
     error: query.isError ? 'Failed to load the feed' : null,
-    refetch: () => {
-      query.refetch();
-    },
-    refreshing: query.isRefetching && !query.isFetchingNextPage,
+    refetch: () => query.refetch(),
     loadMore: () => {
       if (query.hasNextPage && !query.isFetchingNextPage) query.fetchNextPage();
     },
