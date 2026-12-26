@@ -59,7 +59,8 @@ describe('taskOutbox', () => {
   it('drops an entry the server rejects with a 4xx instead of retrying forever', async () => {
     mockedTasks.complete.mockRejectedValue(httpError(400));
     await enqueueComplete('task-1', { moodScore: 3 } as any);
-    await drainOutbox();
+    // Counted, so that the screens are refetched and lose its tick.
+    expect(await drainOutbox()).toBe(1);
     mockedTasks.complete.mockClear();
     await drainOutbox();
     expect(mockedTasks.complete).not.toHaveBeenCalled();

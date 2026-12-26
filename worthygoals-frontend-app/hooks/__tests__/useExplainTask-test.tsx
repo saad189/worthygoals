@@ -12,13 +12,18 @@ jest.mock('@/services/observability', () => ({
   trackTaskAnswered: jest.fn(),
 }));
 
+const mockToast = jest.fn();
+jest.mock('@/hooks/useToastNotification', () => ({
+  useToast: () => ({ showInfoMessage: mockToast }),
+}));
+
 jest.mock('@/services/tasks.service', () => ({
   tasksService: { explain: jest.fn() },
 }));
 
 jest.mock('@/helpers/taskOutbox', () => ({
   ...jest.requireActual('@/helpers/taskOutbox'),
-  enqueueExplain: jest.fn().mockResolvedValue(undefined),
+  enqueueExplain: jest.fn().mockResolvedValue(true),
 }));
 
 const mockedTasks = tasksService as jest.Mocked<typeof tasksService>;
@@ -83,6 +88,7 @@ describe('useExplainTask', () => {
     // A live request leaves the time to the server's clock.
     expect(mockedTasks.explain).toHaveBeenCalledWith('t1', { reason: 'forgot' });
     expect(onSuccess).toHaveBeenCalledWith('t1', false);
+    expect(mockToast.mock.calls).toEqual([["Your answer is saved. It'll be sent when you're back online."]]);
   });
 
   it('refreshes the goal after "Push harder", which raised its level', async () => {
@@ -109,6 +115,41 @@ describe('useExplainTask', () => {
       }),
     );
   });
+
+  // Answered elsewhere, perhaps the other way: the tick has to give way.
+  it('goes back to what the server has when it refuses the answer', async () => {
+    mockedTasks.explain.mockRejectedValue(
+      new AxiosError('x', 'ERR_BAD_REQUEST', undefined, undefined, { status: 409 } as any),
+    );
+    const invalidate = jest.spyOn(client, 'invalidateQueries');
+    const { result } = renderHook(() => useExplainTask(), { wrapper });
+    act(() => result.current.explain('t1', { reason: 'forgot' } as any));
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['tasks'] }));
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['dashboard'] });
+    expect(enqueueExplain).not.toHaveBeenCalled();
+    expect(mockToast).not.toHaveBeenCalled();
+  });
+
+  // The sheet is about the next task by then, with words in it.
+  it.each([[false, null], [true, 'Call or text 988']])(
+    'lets a late reply into the sheet only for the resources (crisis: %s)',
+    async (safetyFlag, shown) => {
+      const clock = jest.spyOn(Date, 'now').mockReturnValue(1_000);
+      let reply!: (v: any) => void;
+      mockedTasks.explain.mockReturnValue(new Promise((r) => (reply = r)));
+      const onSuccess = jest.fn();
+      const { result } = renderHook(() => useExplainTask(onSuccess), { wrapper });
+      act(() => result.current.explain('t1', { reason: 'forgot' } as any));
+      await waitFor(() => expect(mockedTasks.explain).toHaveBeenCalled());
+      clock.mockReturnValue(2_000);
+      act(() => result.current.clearReaction());
+      await act(async () => reply({ mentorReaction: 'Call or text 988', safetyFlag }));
+      clock.mockRestore();
+      await waitFor(() => expect(onSuccess).toHaveBeenCalledWith('t1', safetyFlag));
+      expect(result.current.mentorReaction).toBe(shown);
+      expect(result.current.safetyFlag).toBe(safetyFlag);
+    },
+  );
 
   // 00:30 on Monday: Sunday's answer belongs to Sunday, whether it is sent now or queued.
   it('counts an answer for an earlier day on that day', async () => {

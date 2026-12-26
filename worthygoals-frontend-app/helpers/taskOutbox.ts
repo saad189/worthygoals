@@ -7,6 +7,9 @@ import { CompleteTaskPayload, ExplainTaskPayload } from '@/models';
 
 const OUTBOX_KEY = 'wg_task_outbox';
 
+/** What the user is told when their answer goes in the queue. */
+export const ANSWER_QUEUED = "Your answer is saved. It'll be sent when you're back online.";
+
 type OutboxEntry =
   | { type: 'complete'; taskId: string; payload: CompleteTaskPayload; queuedAt: number }
   | { type: 'explain'; taskId: string; payload: ExplainTaskPayload; queuedAt: number }
@@ -39,11 +42,6 @@ export function isRetryable(err: unknown): boolean {
   if (!axios.isAxiosError(err)) return false;
   const status = err.response?.status;
   return status === undefined || status >= 500 || status === 408 || isRefusedForNow(err);
-}
-
-/** 409 "already completed/answered": the server has it. */
-export function isAlreadyDone(err: unknown): boolean {
-  return axios.isAxiosError(err) && err.response?.status === 409;
 }
 
 // Every read-modify-write of the queue runs through this chain. drainOutbox
@@ -82,17 +80,21 @@ async function writeQueue(queue: OutboxEntry[]): Promise<void> {
   await AsyncStorage.setItem(OUTBOX_KEY, JSON.stringify(queue));
 }
 
-/** `answeredAt` is when the user tapped, not when the request gave up. */
+/**
+ * `answeredAt` is when the user tapped, not when the request gave up. False when
+ * the user has signed out since, and nothing was kept.
+ */
 export function enqueueComplete(
   taskId: string,
   payload: CompleteTaskPayload,
   answeredAt = Date.now(),
-): Promise<void> {
+): Promise<boolean> {
   return withLock(async () => {
-    if (answeredAt < clearedAt) return;
+    if (answeredAt < clearedAt) return false;
     const queue = await readQueue();
     queue.push({ type: 'complete', taskId, payload, queuedAt: answeredAt });
     await writeQueue(queue);
+    return true;
   });
 }
 
@@ -100,12 +102,13 @@ export function enqueueExplain(
   taskId: string,
   payload: ExplainTaskPayload,
   answeredAt = Date.now(),
-): Promise<void> {
+): Promise<boolean> {
   return withLock(async () => {
-    if (answeredAt < clearedAt) return;
+    if (answeredAt < clearedAt) return false;
     const queue = await readQueue();
     queue.push({ type: 'explain', taskId, payload, queuedAt: answeredAt });
     await writeQueue(queue);
+    return true;
   });
 }
 
@@ -135,8 +138,8 @@ export function enqueueOnboarding(choice: {
 
 /**
  * Drains the outbox — wired to app start + foreground via useOutboxDrain.
- * Returns the number of entries successfully synced so callers can
- * invalidate stale queries only when something actually changed.
+ * Returns the number of entries the server settled, so callers refetch only
+ * when something changed. One it refused counts: its tick has to go.
  */
 export async function drainOutbox(): Promise<number> {
   // Held for the whole drain: enqueues wait for it rather than racing it.
@@ -145,7 +148,7 @@ export async function drainOutbox(): Promise<number> {
     if (!queue.length) return 0;
 
     const remaining: OutboxEntry[] = [];
-    let synced = 0;
+    let settled = 0;
     let resources: string | undefined;
     for (const [i, entry] of queue.entries()) {
       // The day the user answered is the day it counts for, not the day the
@@ -162,24 +165,24 @@ export async function drainOutbox(): Promise<number> {
         } else {
           await userService.updateOnboarding(entry.choice);
         }
-        synced += 1;
+        settled += 1;
       } catch (err) {
-        if (isAlreadyDone(err)) {
-          synced += 1;
-        } else if (isRefusedForNow(err)) {
+        if (isRefusedForNow(err)) {
           // Asking for the rest now is pointless: keep them for the next drain.
           remaining.push(...queue.slice(i));
           break;
         } else if (isRetryable(err)) {
           remaining.push(entry);
+        } else {
+          // A 409: the server has it. Any other 4xx: rejected for good. Drop it.
+          settled += 1;
         }
-        // any other 4xx: the server rejected it for good — drop it
       }
     }
     await writeQueue(remaining);
     // The mentor's reaction to a late answer is dropped, but not this: the sheet
     // it was written in closed offline, before anyone had read the words.
     if (resources) Alert.alert('Resources', resources);
-    return synced;
+    return settled;
   });
 }
