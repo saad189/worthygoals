@@ -1,6 +1,6 @@
 /** Dec 26 QA: things the today screen said that weren't so, and an invitation that couldn't be tapped. */
 import React from 'react';
-import { AppState, RefreshControl } from 'react-native';
+import { AppState, RefreshControl, Settings, StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
@@ -234,4 +234,39 @@ it('keeps a free day it has when the refresh fails', async () => {
   await waitFor(() => expect(client.getQueryState(['dashboard'])?.status).toBe('error'));
   expect(screen.getByText('Nothing to do today.')).toBeTruthy();
   expect(screen.queryByText(/Couldn't load your day/)).toBeNull();
+});
+
+it("writes a task's time the way the phone does", async () => {
+  jest.mocked(Settings.get).mockImplementation((key) => key === 'AppleICUForce24HourTime');
+  getDashboard.mockResolvedValue(dayWith(new Date(2026, 11, 26, 18, 30)));
+  show();
+  expect(await screen.findByText('18:30 · Run a 5k')).toBeTruthy();
+  jest.mocked(Settings.get).mockReset();
+});
+
+it('reads the week out by day, and says how much of it is done', async () => {
+  // A Wednesday.
+  jest.useFakeTimers({ now: new Date(2026, 11, 23, 12), advanceTimers: true });
+  try {
+    getDashboard.mockResolvedValue({ ...EMPTY_DAY, weekCompletions: [2, 0, 0, 0, 0, 0, 0] });
+    show();
+    expect(
+      await screen.findByRole('button', { name: 'Open the weekly review, 1 of 7 days done' }),
+    ).toBeTruthy();
+    ['Monday, done', 'Tuesday, not done', 'Wednesday, today, not done', 'Thursday', 'Sunday'].forEach(
+      (label) => expect(screen.getByLabelText(label)).toBeTruthy(),
+    );
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it.each([
+  ['goggs', "NOTHING ON TODAY'S LIST. REST, OR ADD ONE.", 'JetBrains Mono'],
+  ['marcus', "Nothing on today's list. Rest, or choose one thing.", 'Geist'],
+])("draws %s's line in his own type", async (slug, line, fontFamily) => {
+  mockMentor = personaBySlug(slug);
+  getDashboard.mockResolvedValue(EMPTY_DAY);
+  show();
+  expect(StyleSheet.flatten((await screen.findByText(line)).props.style)).toMatchObject({ fontFamily });
 });

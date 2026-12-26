@@ -26,7 +26,7 @@ import type { TaskSummary, GoalSummary } from "@/services/dashboard.service";
 import type { MentorId } from "@/components/ui";
 
 // weekCompletions is indexed Mon=0 … Sun=6 (backend contract).
-const DAY_LABELS = ["M", "T", "W", "T", "F", "S", "S"];
+const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const ROSTER: MentorId[] = ["marcus", "lyra", "goggs"];
 
 /** JS getDay() (Sun=0) → Mon=0 … Sun=6 to match weekCompletions. */
@@ -136,6 +136,7 @@ const DashboardScreen = () => {
   // While loading or failed the zeros aren't the user's day, and "Nothing on
   // the list" would be a guess.
   const dayKnown = !loading && !failed;
+  const weekKnown = !!data && !loading;
   const daysActive = weekCompletions.filter((c) => c > 0).length;
   const todayIdx = mondayIndex();
 
@@ -295,11 +296,16 @@ const DashboardScreen = () => {
           onPress={() => router.push(`/${ROUTE_NAMES.REVIEW.self}/${ROUTE_NAMES.REVIEW.REVIEW_SCREEN}` as never)}
           style={({ pressed }) => [styles.weekHeader, pressed && { opacity: 0.7 }]}
           accessibilityRole="button"
-          accessibilityLabel="Open the weekly review"
+          accessibilityLabel={[
+            "Open the weekly review",
+            weekKnown && `${daysActive} of 7 days done`,
+          ]
+            .filter(Boolean)
+            .join(", ")}
         >
           <Text variant="eyebrow">THIS WEEK</Text>
           <View style={styles.weekHeaderRight}>
-            {data && !loading ? (
+            {weekKnown ? (
               <Text variant="muted" style={styles.weekCount}>
                 {daysActive} of 7
               </Text>
@@ -312,10 +318,24 @@ const DashboardScreen = () => {
             {weekCompletions.map((count, idx) => {
               const done = count > 0;
               const isToday = idx === todayIdx;
+              // A day still to come is only named: "not done" would count it as missed.
+              const isMissing = !done && weekKnown && idx <= todayIdx;
               return (
-                <View key={idx} style={styles.weekCol}>
+                <View
+                  key={idx}
+                  style={styles.weekCol}
+                  accessible
+                  accessibilityLabel={[
+                    DAYS[idx],
+                    isToday && "today",
+                    done && "done",
+                    isMissing && "not done",
+                  ]
+                    .filter(Boolean)
+                    .join(", ")}
+                >
                   <Text variant="eyebrow" color={isToday ? "text" : undefined}>
-                    {DAY_LABELS[idx]}
+                    {DAYS[idx][0]}
                   </Text>
                   <View
                     style={[
