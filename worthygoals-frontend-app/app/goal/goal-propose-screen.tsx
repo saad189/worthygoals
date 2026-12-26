@@ -7,6 +7,7 @@
  */
 import React, { useEffect, useState } from 'react';
 import {
+  AccessibilityInfo,
   Alert,
   Modal,
   Platform,
@@ -20,7 +21,7 @@ import { router, useNavigation, useLocalSearchParams } from 'expo-router';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { ParamListBase, usePreventRemove } from '@react-navigation/native';
 
-import { Button, Card, Header, Icon, Screen, StepDots, Text, TextInput } from '@/components/ui';
+import { Button, Card, Field, Header, Icon, Screen, StepDots, Text, TextInput } from '@/components/ui';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useGoalProposal } from '@/hooks/useGoalProposal';
 import { useProfile } from '@/hooks/useProfile';
@@ -41,6 +42,7 @@ type FieldKey = 'title' | 'description' | 'costText' | 'benefitText' | 'failureT
 const TITLE_MAX = 255;
 const DESCRIPTION_MAX = 2000;
 export const TEXT_MAX = 1000;
+const STAKE_MAX = 99_999_999.99;
 
 const SKIP_TITLE_MAX = 80;
 /** Step 1's text as a title: all of it, or up to the last sentence or word that fits. */
@@ -92,7 +94,7 @@ function EditableField({
           // On one line it only pushes the text down, more the larger the text.
           ...(multiline && { lineHeight: fontSizes.base * 1.45 }),
           color: colors.text,
-          backgroundColor: colors.surface,
+          backgroundColor: colors.canvas,
           borderRadius: radius.md,
           borderWidth: accent ? 1.5 : StyleSheet.hairlineWidth,
           borderColor: accent ? colors.primary : colors.border,
@@ -195,7 +197,7 @@ export function DeadlineField({ value, onChange }: { value: string; onChange: (v
         <View
           pointerEvents="none"
           style={{
-            backgroundColor: colors.surface,
+            backgroundColor: colors.canvas,
             borderRadius: radius.md,
             borderWidth: StyleSheet.hairlineWidth,
             borderColor: colors.border,
@@ -238,6 +240,8 @@ export function DeadlineField({ value, onChange }: { value: string; onChange: (v
                 value={temp}
                 mode="date"
                 display="spinner"
+                // iOS gives the wheel a width of its own, at the left of the card.
+                style={styles.wheel}
                 minimumDate={today}
                 onChange={(_e, picked) => picked && setTemp(picked)}
               />
@@ -271,15 +275,24 @@ export function StakeField({
   onToggle,
   amount,
   onChange,
+  refused,
   disabled = false,
 }: {
   on: boolean;
   onToggle: (on: boolean) => void;
   amount: string;
   onChange: (v: string) => void;
+  /** How often the form was not sent because of the stake. */
+  refused: number;
   disabled?: boolean;
 }) {
-  const { colors, space, radius, fonts, fontSizes } = useAppTheme();
+  const { colors, space, radius } = useAppTheme();
+  // A blank amount is no mistake until the form is sent; too much is one at once.
+  const shown = refused || isTooMuch(amount) ? stakeProblem(on, amount) : undefined;
+  // Field's live region is Android's alone.
+  useEffect(() => {
+    if (shown && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(shown);
+  }, [shown, refused]);
   return (
     <View style={{ gap: space['5'] }}>
       <Pressable
@@ -311,41 +324,49 @@ export function StakeField({
       </Pressable>
 
       {on ? (
-        <TextInput
+        <Field
+          label="Amount you forfeit if you quit"
           value={amount}
           onChangeText={(v) => onChange(plainNumber(v))}
-          editable={!disabled}
-          maxLength={8} // the column is numeric(10,2)
+          disabled={disabled}
           keyboardType="number-pad"
-          placeholder="Amount you forfeit (e.g. 50)"
-          placeholderTextColor={colors.textMuted}
-          accessibilityLabel="Amount you forfeit if you quit"
-          style={{
-            fontFamily: fonts.mono,
-            fontSize: fontSizes.base,
-            color: colors.text,
-            backgroundColor: colors.surface,
-            borderRadius: radius.md,
-            borderWidth: StyleSheet.hairlineWidth,
-            borderColor: colors.border,
-            paddingHorizontal: space['4'],
-            paddingVertical: space['3'],
-          }}
+          placeholder="e.g. 50"
+          description="A promise to yourself. No money moves."
+          errorText={shown}
+          style={{ marginBottom: 0 }}
         />
       ) : null}
     </View>
   );
 }
 
-/** What was typed, as a plain number: an Arabic or Persian keypad has its own digits. */
+/**
+ * What was typed, as a plain number: an Arabic or Persian keypad has its own
+ * digits, and 12,50 is 12.50 but 1,000 a thousand. Two decimals, as it is kept.
+ */
 const plainNumber = (v: string) =>
   v
     .replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) & 15))
-    .replace(/[^\d.]/g, '');
+    .replace(/,(?=\d{3}(?!\d))/g, '')
+    .replace(/[,\u066b]/g, '.')
+    .replace(/[^\d.]/g, '')
+    .replace(/(\.\d\d)\d+$/, '$1');
 
-/** The amount to store; none when it is off, blank or not a number above 0. */
-export const stakeOf = (on: boolean, amount: string): number | null =>
-  on && Number(amount) > 0 ? Number(amount) : null;
+/** The amount to store; none when it is off or not one that can be kept. The app shows 0 as no stake. */
+export const stakeOf = (on: boolean, amount: string): number | null => {
+  const n = Number(amount);
+  return on && n > 0 && n <= STAKE_MAX ? n : null;
+};
+
+const isTooMuch = (amount: string) => Number(amount) > STAKE_MAX;
+
+/** Why a stake that is on can't be saved as it is. */
+export const stakeProblem = (on: boolean, amount: string): string | undefined => {
+  if (!on || stakeOf(on, amount) !== null) return undefined;
+  return isTooMuch(amount)
+    ? "That's too much. Keep it under 100 million."
+    : 'Put in an amount, or switch it off.';
+};
 
 // The first goal only: when the mentor will turn up. "If notifications are on"
 // is true for everyone. The app asks only after the first finished task, and a
@@ -413,6 +434,7 @@ export default function GoalProposeScreen() {
   const [repeat, setRepeat] = useState(() => toRepeat());
   const [stakeOn, setStakeOn] = useState(false);
   const [stake, setStake] = useState('');
+  const [stakeRefused, setStakeRefused] = useState(0);
 
   // Step 1 keeps its text, but this page is made anew each time: warn before
   // what was changed here goes. Only on a way back: signing removes it too, and
@@ -464,6 +486,10 @@ export default function GoalProposeScreen() {
   const canProceed = fields.title.trim().length >= 2;
 
   const handleNext = () => {
+    if (stakeProblem(stakeOn, stake)) {
+      setStakeRefused((n) => n + 1);
+      return;
+    }
     navigation.navigate(ROUTE_NAMES.GOAL.GOAL_PERSONALITY_SCREEN, {
       goalData: JSON.stringify({
         title: fields.title.trim(),
@@ -560,6 +586,7 @@ export default function GoalProposeScreen() {
             onToggle={edit(setStakeOn)}
             amount={stake}
             onChange={edit(setStake)}
+            refused={stakeRefused}
           />
 
           {onboarding === 'true' ? <CheckInField /> : null}
@@ -568,6 +595,11 @@ export default function GoalProposeScreen() {
 
       <View style={{ marginTop: space['8'], paddingBottom: space['4'] }}>
         <Button label="Looks right →" onPress={handleNext} disabled={loading || !canProceed} />
+        {loading || canProceed ? null : (
+          <Text variant="muted" style={{ textAlign: 'center', marginTop: space['2'] }}>
+            Give the goal a name first.
+          </Text>
+        )}
       </View>
     </Screen>
   );
@@ -591,6 +623,7 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 16,
     borderTopRightRadius: 16,
   },
+  wheel: { alignSelf: 'center' },
   pickerActions: {
     flexDirection: 'row',
     justifyContent: 'space-between',

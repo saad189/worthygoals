@@ -26,7 +26,7 @@ import { useMentors } from '@/hooks/useMentors';
 import { useTasks } from '@/hooks/useTasks';
 import { goalsApiService } from '@/services/goals.service';
 import { tasksService } from '@/services/tasks.service';
-import { DeadlineField, StakeField, stakeOf, TEXT_MAX } from './goal-propose-screen';
+import { DeadlineField, StakeField, stakeOf, stakeProblem, TEXT_MAX } from './goal-propose-screen';
 
 type Params = { kind?: string; id?: string; goalId?: string };
 
@@ -70,6 +70,7 @@ export default function GoalEditScreen() {
   const [deadline, setDeadline] = useState<string>(); // '' once removed
   const [stakeOn, setStakeOn] = useState<boolean>();
   const [stake, setStake] = useState<string>();
+  const [stakeRefused, setStakeRefused] = useState(0);
   const [mentor, setMentor] = useState<PersonalitySlug>();
   const [easedOff, setEasedOff] = useState(false);
   const [repeat, setRepeat] = useState(() => toRepeat());
@@ -98,6 +99,7 @@ export default function GoalEditScreen() {
   const onLine = stakeOn ?? !!oldStake;
   const amount = stake ?? (oldStake ? String(oldStake) : '');
   const newStake = stakeOf(onLine, amount);
+  const badStake = stakeProblem(onLine, amount);
   const goalMentor = mentors.find((m) => m.id === goal?.mentorId)?.slug;
   const pushLevel = goal?.pushLevel ?? 0;
 
@@ -123,8 +125,12 @@ export default function GoalEditScreen() {
   };
 
   const save = async () => {
-    setBusy(true);
     setError('');
+    if (badStake) {
+      setStakeRefused((n) => n + 1);
+      return;
+    }
+    setBusy(true);
     const changed: typeof texts = Object.fromEntries(
       Object.entries(texts).map(([key, v]) => [key, v.trim()]),
     );
@@ -265,6 +271,7 @@ export default function GoalEditScreen() {
                 onToggle={setStakeOn}
                 amount={amount}
                 onChange={setStake}
+                refused={stakeRefused}
                 disabled={busy}
               />
             )}
@@ -317,6 +324,12 @@ export default function GoalEditScreen() {
           style={{ marginBottom: space['3'] }}
         >
           {error}
+        </Text>
+      ) : null}
+      {/* The amount can be off the screen from here. The field reads it out. */}
+      {stakeRefused && badStake ? (
+        <Text variant="muted" color="dangerColor" style={{ marginBottom: space['3'] }}>
+          {badStake}
         </Text>
       ) : null}
       <Button

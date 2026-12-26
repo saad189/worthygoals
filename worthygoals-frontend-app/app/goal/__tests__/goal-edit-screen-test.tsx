@@ -215,7 +215,7 @@ describe('GoalEditScreen', () => {
 
     // The wizard asked for it, the goal page showed it, and nothing changed it.
     describe('the stake', () => {
-      const field = () => screen.queryByLabelText('Amount you forfeit if you quit');
+      const field = () => screen.queryByLabelText(/^Amount you forfeit if you quit/);
       const toggle = () => fireEvent.press(screen.getByText('Put something on the line'));
       const staked = (more = {}) => {
         mockGoals = [{ ...DEAL, stakeAmount: 50, ...more }];
@@ -224,20 +224,37 @@ describe('GoalEditScreen', () => {
 
       it('is changed', async () => {
         staked();
-        expect(field()?.props).toMatchObject({ value: '50', maxLength: 8 });
+        expect(field()?.props).toMatchObject({ value: '50' });
         fireEvent.changeText(field()!, '80');
         await press('Save');
         expect(sent()).toEqual({ stakeAmount: 80 });
       });
 
-      it.each([
-        ['switched off', toggle],
-        ['emptied', () => fireEvent.changeText(field()!, '')],
-      ])('is removed when %s', async (_how, remove) => {
+      it('is removed when switched off', async () => {
         staked();
-        remove();
+        toggle();
         await press('Save');
         expect(sent()).toEqual({ stakeAmount: null });
+      });
+
+      // It was removed without a word.
+      it.each([
+        ['', 'Put in an amount, or switch it off.'],
+        ['0', 'Put in an amount, or switch it off.'],
+        ['100000000', "That's too much. Keep it under 100 million."],
+      ])('is not saved as "%s", and all that was typed stays', async (typed, why) => {
+        staked();
+        fireEvent.changeText(screen.getByLabelText('COST · WHAT IT TAKES'), 'early nights');
+        fireEvent.changeText(field()!, typed);
+        await press('Save');
+        expect(goalsApiService.update).not.toHaveBeenCalled();
+        expect(screen.getAllByText(why)).toHaveLength(2); // by the field and by Save
+        expect(field()?.props.accessibilityLabel).toContain(why);
+
+        fireEvent.changeText(field()!, '80');
+        expect(screen.queryByText(why)).toBeNull();
+        await press('Save');
+        expect(sent()).toEqual({ costText: 'early nights', stakeAmount: 80 });
       });
 
       // An Arabic or Persian keypad types these. They read as no number at all,
