@@ -6,6 +6,7 @@ import React from 'react';
 import { Alert } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { router } from 'expo-router';
+import { format } from 'date-fns';
 
 import { goalsApiService } from '@/services/goals.service';
 import { queryClient } from '@/core/queryClient';
@@ -18,9 +19,20 @@ jest.mock('expo-router', () => ({
   router: { back: jest.fn() },
   useLocalSearchParams: () => mockParams,
 }));
-jest.mock('@/hooks/useGoals', () => ({
-  useGoals: () => ({ goals: [{ id: 'g1', title: 'Run a 5k', description: '' }] }),
+const GOAL = { id: 'g1', title: 'Run a 5k', description: '' };
+let mockGoals: Array<Record<string, unknown>> = [];
+jest.mock('@/hooks/useGoals', () => ({ useGoals: () => ({ goals: mockGoals }) }));
+const mockResolveMentorId = jest.fn();
+jest.mock('@/hooks/useMentors', () => ({
+  useMentors: () => ({
+    mentors: [
+      { id: 1, slug: 'marcus' },
+      { id: 2, slug: 'lyra' },
+    ],
+    resolveMentorId: (slug: string) => mockResolveMentorId(slug),
+  }),
 }));
+jest.mock('@react-native-community/datetimepicker', () => () => null);
 jest.mock('@/hooks/useTasks', () => ({
   useTasks: () => ({
     tasks: [
@@ -33,7 +45,11 @@ jest.mock('@/services/goals.service', () => ({
   goalsApiService: { update: jest.fn().mockResolvedValue({}), remove: jest.fn() },
 }));
 jest.mock('@/services/tasks.service', () => ({
-  tasksService: { update: jest.fn().mockResolvedValue({}), remove: jest.fn() },
+  tasksService: {
+    create: jest.fn().mockResolvedValue({}),
+    update: jest.fn().mockResolvedValue({}),
+    remove: jest.fn(),
+  },
 }));
 jest.mock('@/core/queryClient', () => ({
   queryClient: { invalidateQueries: jest.fn().mockResolvedValue(undefined) },
@@ -45,7 +61,10 @@ const press = (label: string | RegExp) =>
   });
 
 describe('GoalEditScreen', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockGoals = [GOAL];
+  });
 
   it('saves a smaller task and goes back', async () => {
     mockParams = { kind: 'task', id: 't1', goalId: 'g1' };
@@ -53,10 +72,7 @@ describe('GoalEditScreen', () => {
     fireEvent.changeText(screen.getByDisplayValue('Run 5k today'), '  Walk 1k today ');
     await press('Save');
 
-    expect(tasksService.update).toHaveBeenCalledWith('t1', {
-      title: 'Walk 1k today',
-      description: '',
-    });
+    expect(tasksService.update).toHaveBeenCalledWith('t1', { title: 'Walk 1k today' });
     expect(router.back).toHaveBeenCalled();
   });
 
@@ -66,10 +82,7 @@ describe('GoalEditScreen', () => {
     fireEvent.changeText(screen.getByDisplayValue('Run a 5k'), 'Run a 10k');
     await press('Save');
 
-    expect(goalsApiService.update).toHaveBeenCalledWith('g1', {
-      title: 'Run a 10k',
-      description: '',
-    });
+    expect(goalsApiService.update).toHaveBeenCalledWith('g1', { title: 'Run a 10k' });
   });
 
   it('refuses an empty name without calling the API', async () => {
@@ -125,5 +138,122 @@ describe('GoalEditScreen', () => {
     expect(await deleteAndConfirm()).toBe(
       'Only this one goes, and it can’t be undone. The habit carries on until you pause or delete the goal.',
     );
+  });
+
+  describe('the rest of a goal', () => {
+    const DEAL = {
+      ...GOAL,
+      costText: 'sore legs',
+      benefitText: 'energy back',
+      failureText: null,
+      // What the server returns: read as an instant it is June 13 in New York.
+      deadline: '2027-06-14T00:00:00.000Z',
+      mentorId: 1,
+      pushLevel: 2,
+    };
+    beforeEach(() => {
+      mockGoals = [DEAL];
+      mockParams = { kind: 'goal', id: 'g1' };
+      mockResolveMentorId.mockResolvedValue(2);
+    });
+    const sent = () => (goalsApiService.update as jest.Mock).mock.calls[0][1];
+
+    it('sends only what changed: cleared, removed and rewritten', async () => {
+      render(<GoalEditScreen />);
+      expect(screen.getByText(/14.*2027/)).toBeTruthy();
+      fireEvent.changeText(screen.getByLabelText('COST · WHAT IT TAKES'), ' ');
+      fireEvent.changeText(screen.getByLabelText("FAILURE · WHAT'S LOST"), 'another year');
+      await press('Remove the deadline');
+      expect(screen.getByText('Tap to pick a date')).toBeTruthy();
+      await press('Save');
+      expect(sent()).toEqual({ costText: '', failureText: 'another year', deadline: null });
+    });
+
+    // A goal opened before the list loaded used to leave every field empty.
+    it('shows a goal that arrives after the screen opened', async () => {
+      mockGoals = [];
+      const { rerender } = render(<GoalEditScreen />);
+      mockGoals = [DEAL];
+      rerender(<GoalEditScreen />);
+      expect(screen.getByDisplayValue('sore legs')).toBeTruthy();
+      await press('Save');
+      expect(sent()).toEqual({});
+    });
+
+    // The picker shows nothing before today, but OK kept the day that had gone by.
+    it('moves a deadline that has passed to the day the picker shows', async () => {
+      mockGoals = [{ ...DEAL, deadline: '2020-01-01T00:00:00.000Z' }];
+      render(<GoalEditScreen />);
+      fireEvent.press(screen.getByRole('button', { name: 'Deadline' }));
+      await press('OK');
+      await press('Save');
+      expect(sent()).toEqual({ deadline: format(new Date(), 'yyyy-MM-dd') });
+    });
+
+    it('changes the mentor, but not to one it could not confirm', async () => {
+      render(<GoalEditScreen />);
+      expect(screen.getByRole('button', { selected: true }).props.accessibilityLabel).toMatch(
+        /^Marcus/,
+      );
+      mockResolveMentorId.mockResolvedValueOnce(null);
+      fireEvent.press(screen.getByLabelText('Lyra, the steady one'));
+      await press('Save');
+      expect(goalsApiService.update).not.toHaveBeenCalled();
+      expect(screen.getByText(/couldn't confirm Lyra/)).toBeTruthy();
+
+      await press('Save');
+      expect(sent()).toEqual({ mentorId: 2 });
+    });
+
+    it('says how hard the mentor pushes and puts it back to normal', async () => {
+      render(<GoalEditScreen />);
+      expect(screen.getByText(/It's at 2 of 3/)).toBeTruthy();
+      await press('Ease off');
+      expect(screen.getByText('Back to normal once you save.')).toBeTruthy();
+      await press('Save');
+      expect(sent()).toEqual({ pushLevel: 0 });
+    });
+
+    it('offers no ease off at the normal level', () => {
+      mockGoals = [{ ...DEAL, pushLevel: 0 }];
+      render(<GoalEditScreen />);
+      expect(screen.queryByText('Ease off')).toBeNull();
+    });
+  });
+
+  describe('adding a task', () => {
+    beforeEach(() => {
+      mockParams = { kind: 'task', goalId: 'g1' };
+    });
+
+    it('creates it for the goal, with how often, and refreshes every view', async () => {
+      render(<GoalEditScreen />);
+      expect(screen.queryByText(/^Delete/)).toBeNull();
+      expect(screen.queryByText('Give it a name.')).toBeNull();
+      await press('Add it'); // no name yet
+      expect(tasksService.create).not.toHaveBeenCalled();
+
+      fireEvent.changeText(screen.getByLabelText('The task'), ' Stretch ');
+      fireEvent.press(screen.getByRole('button', { name: 'Weekly' }));
+      await press('Add it');
+      expect(tasksService.create).toHaveBeenCalledWith({
+        goalId: 'g1',
+        title: 'Stretch',
+        description: undefined,
+        repeatFrequency: 'weekly',
+      });
+      expect(refreshed()).toEqual(EVERY_VIEW);
+      expect(router.back).toHaveBeenCalled();
+    });
+
+    it('keeps what was typed when it could not be saved', async () => {
+      (tasksService.create as jest.Mock).mockRejectedValueOnce(new Error('No connection'));
+      render(<GoalEditScreen />);
+      fireEvent.changeText(screen.getByLabelText('The task'), 'Stretch');
+      await press('Add it');
+      expect(screen.getByText('No connection')).toBeTruthy();
+      expect(screen.getByDisplayValue('Stretch')).toBeTruthy();
+      expect(router.back).not.toHaveBeenCalled();
+    });
   });
 });

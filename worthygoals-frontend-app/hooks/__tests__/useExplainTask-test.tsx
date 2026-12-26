@@ -85,6 +85,15 @@ describe('useExplainTask', () => {
     expect(onSuccess).toHaveBeenCalledWith('t1', false);
   });
 
+  it('refreshes the goal after "Push harder", which raised its level', async () => {
+    mockedTasks.explain.mockResolvedValue({} as any);
+    const invalidate = jest.spyOn(QueryClient.prototype, 'invalidateQueries');
+    const { result } = renderHook(() => useExplainTask(), { wrapper });
+    act(() => result.current.explain('t1', { reason: 'forgot', pushHarder: true } as any));
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['goals'] }));
+    invalidate.mockRestore();
+  });
+
   it('records task_answered with the miss reason and the reaction latency', async () => {
     mockedTasks.explain.mockResolvedValue({ mentorReaction: 'Tomorrow.', safetyFlag: false } as any);
 

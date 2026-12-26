@@ -7,20 +7,33 @@
  * tells the user to do. One screen for both: the same two fields and the same
  * two actions. The backend PATCH/DELETE routes were already complete; deleting
  * a goal cascades to its tasks, completions and explanations.
+ *
+ * A goal also has what the wizard asked for: cost, reward, cost of quitting,
+ * deadline, mentor. With kind=task and no id the screen adds a task instead.
  */
 import React, { useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 
-import { Button, Field, Header, Screen, Text } from '@/components/ui';
+import RepeatField, { Repeat } from '@/components/RepeatField';
+import { Button, Card, Field, Header, MentorAvatar, Screen, Text } from '@/components/ui';
+import { DEAL_KEYS, DEAL_LABELS, DealKey } from '@/constants/Goals';
+import { PERSONALITIES, PersonalitySlug, personaBySlug } from '@/constants/Personalities';
 import { queryClient } from '@/core/queryClient';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useGoals } from '@/hooks/useGoals';
+import { useMentors } from '@/hooks/useMentors';
 import { useTasks } from '@/hooks/useTasks';
 import { goalsApiService } from '@/services/goals.service';
 import { tasksService } from '@/services/tasks.service';
+import { DeadlineField, TEXT_MAX } from './goal-propose-screen';
 
 type Params = { kind?: string; id?: string; goalId?: string };
+
+type TextKey = 'title' | 'description' | DealKey;
+
+/** The server's cap on "Push harder" (MAX_PUSH_LEVEL). */
+const PUSH_MAX = 3;
 
 const refreshEverywhere = () => {
   // Not awaited: neither is the screen Save goes back to, and the review's
@@ -40,20 +53,27 @@ export default function GoalEditScreen() {
   const { kind, id, goalId } = useLocalSearchParams<Params>();
   const isGoal = kind === 'goal';
 
+  const adding = kind === 'task' && !id && !!goalId;
+
   const { goals } = useGoals();
   const { tasks } = useTasks(isGoal ? null : (goalId ?? null));
-  const item = isGoal
-    ? goals.find((g) => g.id === id)
-    : tasks.find((t) => t.id === id);
+  const { mentors, resolveMentorId } = useMentors();
+  const goal = isGoal ? goals.find((g) => g.id === id) : undefined;
+  const item = isGoal ? goal : tasks.find((t) => t.id === id);
 
-  const [title, setTitle] = useState(item?.title ?? '');
-  const [description, setDescription] = useState(item?.description ?? '');
+  // Only what was changed, on top of the item: one that loads after the screen
+  // opened isn't shown empty, and Save can't clear a field nobody touched.
+  const [texts, setTexts] = useState<Partial<Record<TextKey, string>>>({});
+  const [deadline, setDeadline] = useState<string>(); // '' once removed
+  const [mentor, setMentor] = useState<PersonalitySlug>();
+  const [easedOff, setEasedOff] = useState(false);
+  const [repeat, setRepeat] = useState<Repeat>('none');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   const noun = isGoal ? 'goal' : 'task';
 
-  if (!id || !item) {
+  if (!adding && (!id || !item)) {
     return (
       <Screen>
         <Header eyebrow={`edit ${noun}`} title="Not found." onBack={() => router.back()} />
@@ -62,18 +82,51 @@ export default function GoalEditScreen() {
     );
   }
 
-  const save = async () => {
-    const trimmed = title.trim();
-    if (!trimmed) {
-      setError('Give it a name.');
-      return;
+  const title = texts.title ?? item?.title ?? '';
+  const description = texts.description ?? item?.description ?? '';
+  const setText = (key: TextKey) => (v: string) => setTexts((t) => ({ ...t, [key]: v }));
+  // The day itself: read as an instant it can land on the one before.
+  const day = deadline ?? goal?.deadline?.slice(0, 10) ?? '';
+  const goalMentor = mentors.find((m) => m.id === goal?.mentorId)?.slug;
+  const pushLevel = goal?.pushLevel ?? 0;
+
+  const saveGoal = async (goalId: string, changed: Partial<Record<TextKey, string>>) => {
+    let mentorId: number | undefined;
+    if (mentor && mentor !== goalMentor) {
+      const found = await resolveMentorId(mentor).catch(() => null);
+      // As at signing: never save the goal to a mentor we couldn't confirm.
+      if (found == null) {
+        throw new Error(
+          `We couldn't confirm ${personaBySlug(mentor)?.name} with the server. Check your connection and try again.`,
+        );
+      }
+      mentorId = found;
     }
+    await goalsApiService.update(goalId, {
+      ...changed,
+      ...(deadline !== undefined && { deadline: deadline || null }),
+      ...(mentorId !== undefined && { mentorId }),
+      ...(easedOff && { pushLevel: 0 }),
+    });
+  };
+
+  const save = async () => {
     setBusy(true);
     setError('');
-    const payload = { title: trimmed, description: description.trim() };
+    const changed: typeof texts = Object.fromEntries(
+      Object.entries(texts).map(([key, v]) => [key, v.trim()]),
+    );
     try {
-      if (isGoal) await goalsApiService.update(id, payload);
-      else await tasksService.update(id, payload);
+      if (isGoal) await saveGoal(id!, changed);
+      else if (id) await tasksService.update(id, changed);
+      else {
+        await tasksService.create({
+          goalId: goalId!,
+          title: title.trim(),
+          description: description.trim() || undefined,
+          repeatFrequency: repeat,
+        });
+      }
       await refreshEverywhere();
       router.back();
     } catch (e: any) {
@@ -83,6 +136,7 @@ export default function GoalEditScreen() {
   };
 
   const remove = async () => {
+    if (!id) return;
     setBusy(true);
     setError('');
     try {
@@ -121,8 +175,8 @@ export default function GoalEditScreen() {
         style={styles.flex}
       >
         <Header
-          eyebrow={`edit ${noun}`}
-          title={isGoal ? 'Reshape the goal.' : 'Reshape the task.'}
+          eyebrow={adding ? 'new task' : `edit ${noun}`}
+          title={adding ? 'Add a task.' : isGoal ? 'Reshape the goal.' : 'Reshape the task.'}
           onBack={busy ? undefined : () => router.back()}
         />
 
@@ -130,31 +184,109 @@ export default function GoalEditScreen() {
           <Field
             label={isGoal ? 'The goal' : 'The task'}
             value={title}
-            onChangeText={(t: string) => {
-              setTitle(t);
-              if (error) setError('');
-            }}
+            onChangeText={setText('title')}
             maxLength={255}
             disabled={busy}
-            errorText={error}
+            errorText={!adding && !title.trim() ? 'Give it a name.' : undefined}
           />
           <Field
             label="Detail"
             value={description}
-            onChangeText={setDescription}
+            onChangeText={setText('description')}
             multiline
             maxLength={2000}
             disabled={busy}
           />
+          {adding ? <RepeatField value={repeat} onChange={setRepeat} /> : null}
+          {goal ? (
+            <>
+              {DEAL_KEYS.map((key) => (
+                <Field
+                  key={key}
+                  label={DEAL_LABELS[key]}
+                  value={texts[key] ?? goal[key] ?? ''}
+                  onChangeText={setText(key)}
+                  multiline
+                  maxLength={TEXT_MAX}
+                  disabled={busy}
+                />
+              ))}
+              <View>
+                <DeadlineField value={day} onChange={setDeadline} />
+                {day ? (
+                  <Button
+                    label="Remove the deadline"
+                    variant="link"
+                    onPress={() => setDeadline('')}
+                    disabled={busy}
+                  />
+                ) : null}
+              </View>
+              <View style={{ gap: space['2'] }}>
+                <Text variant="eyebrow">WHO HOLDS YOU TO THIS</Text>
+                {PERSONALITIES.map((p) => (
+                  <Card
+                    key={p.slug}
+                    selected={p.slug === (mentor ?? goalMentor)}
+                    onPress={() => setMentor(p.slug)}
+                    accessibilityLabel={`${p.name}, ${p.role}`}
+                    style={{ padding: space['3'] }}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space['3'] }}>
+                      <MentorAvatar mentor={p.slug} size={36} decorative />
+                      <View style={styles.flex}>
+                        <Text variant="title">{p.name}</Text>
+                        <Text variant="muted">{p.role}</Text>
+                      </View>
+                    </View>
+                  </Card>
+                ))}
+              </View>
+              {pushLevel > 0 ? (
+                <View style={{ gap: space['2'] }}>
+                  <Text variant="eyebrow">PUSH HARDER</Text>
+                  <Text accessibilityLiveRegion="polite">
+                    {easedOff
+                      ? 'Back to normal once you save.'
+                      : `You asked your mentor to push harder on this goal. It's at ${pushLevel} of ${PUSH_MAX}.`}
+                  </Text>
+                  <Button
+                    label={easedOff ? 'Keep pushing' : 'Ease off'}
+                    variant="secondary"
+                    onPress={() => setEasedOff((e) => !e)}
+                    disabled={busy}
+                  />
+                </View>
+              ) : null}
+            </>
+          ) : null}
         </View>
 
-        <Button label="Save" onPress={save} loading={busy} disabled={busy} />
+        {error ? (
+          <Text
+            variant="muted"
+            color="dangerColor"
+            accessibilityLiveRegion="polite"
+            role="alert"
+            style={{ marginBottom: space['3'] }}
+          >
+            {error}
+          </Text>
+        ) : null}
         <Button
-          label={`Delete this ${noun}`}
-          variant="link"
-          onPress={confirmRemove}
-          disabled={busy}
+          label={adding ? 'Add it' : 'Save'}
+          onPress={save}
+          loading={busy}
+          disabled={busy || !title.trim()}
         />
+        {adding ? null : (
+          <Button
+            label={`Delete this ${noun}`}
+            variant="link"
+            onPress={confirmRemove}
+            disabled={busy}
+          />
+        )}
       </KeyboardAvoidingView>
     </Screen>
   );

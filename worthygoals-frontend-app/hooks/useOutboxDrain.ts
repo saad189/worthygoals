@@ -19,8 +19,9 @@ export function useOutboxDrain() {
       try {
         const synced = await drainOutbox();
         if (synced > 0) {
-          // 'profile' for a queued onboarding choice (tone + mentor).
-          ['tasks', 'dashboard', 'board', 'weekly-review', 'profile'].forEach((key) => {
+          // 'profile' for a queued onboarding choice (tone + mentor), 'goals' for
+          // a queued "Push harder".
+          ['goals', 'tasks', 'dashboard', 'board', 'weekly-review', 'profile'].forEach((key) => {
             queryClient.invalidateQueries({ queryKey: [key] });
           });
         }
