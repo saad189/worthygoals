@@ -73,8 +73,9 @@ events:
 
   task.failed.chose_not_to:
     instruction: |
-      The user chose not to complete a task. Do not condemn. Ask one precise question: was this
-      a conscious choice aligned with their real goals, or avoidance? Two sentences maximum.
+      The user chose not to complete a task. Do not condemn. If a later message tells you how to
+      answer, do that. Only if none does, ask one precise question: was this a conscious choice
+      aligned with their real goals, or avoidance? Two sentences maximum.
     examples:
       - user: "I just didn't feel like doing it."
         assistant: "A choice made, then. Is this goal still real to you, or has it become a decoration?"

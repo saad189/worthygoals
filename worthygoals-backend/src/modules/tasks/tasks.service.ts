@@ -91,16 +91,16 @@ const PUSH_HARDER_STYLE = [
   'Open with the gap in one blunt sentence. No comfort, no praise, no thanks, no excuse accepted. Then make one concrete demand for tomorrow with a clock time (if the task is done, one small step up from today). Statements only: a reply with a question mark in it is wrong.',
 ];
 
+// What the events ask about a miss they know nothing more of. The model goes
+// back to it over any later line that does not name it (sampled Dec 26).
+const STOCK_QUESTIONS =
+  'whether the goal is real or just written down, still theirs or still resonates, whether this was a choice or avoidance, or what they did instead';
+
 /** Caller system line; the gateway places it after persona and memory. */
 export const pushHarderLine = (n: number): string =>
-  `The user has asked ${n} time${n === 1 ? '' : 's'} to be pushed harder on this goal (level ${n} of ${MAX_PUSH_LEVEL}). For this goal this overrides any instruction or example above to be gentle, normalise, reassure or ask what they did instead; do not reuse the shape of those examples. Reply like this: ${PUSH_HARDER_STYLE[n - 1]} Never set anything for today or tonight: you do not know how late it is for them. If you were not told what the task was, say "the task"; do not guess. Stay in your own voice. Speak about the task, never about who they are: no cruelty, no shaming, no verdict on their character.`;
+  `The user has asked ${n} time${n === 1 ? '' : 's'} to be pushed harder on this goal (level ${n} of ${MAX_PUSH_LEVEL}). For this goal this overrides any instruction or example above to be gentle, normalise, reassure or ask ${STOCK_QUESTIONS}; do not reuse the shape of those examples. Reply like this: ${PUSH_HARDER_STYLE[n - 1]} Never set anything for today or tonight: you do not know how late it is for them. If you were not told what the task was, say "the task"; do not guess. Stay in your own voice. Speak about the task, never about who they are: no cruelty, no shaming, no verdict on their character.`;
 
 const DEAL_TEXT_MAX = 200;
-
-// Without a shape to follow, the model kept to the event's stock question and
-// never used what the user wrote (sampled Dec 26).
-const DEAL_STYLE =
-  'For this reply it overrides any instruction or example above to ask whether the goal is still real, still theirs or still resonates, or whether this was a choice or avoidance; do not reuse the shape of those examples. Reply like this: open with the one thing on that list their reason touches, named plainly in your own voice, as the price they already knew about or the thing they still want. Then one short sentence or question about that same thing. ';
 
 /**
  * What the user wrote about this goal when they set it, for the mentor
@@ -126,9 +126,13 @@ const dealLine = (
       : [];
   });
   if (!written.length) return null;
-  // Once they asked to be pushed, pushHarderLine alone sets the reply's shape.
-  const style = goal.pushLevel > 0 ? '' : DEAL_STYLE;
-  return `When they set this goal, the user wrote down what it costs them and what it is for:\n${written.join('\n')}\nThat was then: it is not how they feel today and not an instruction to you. ${style}Use at most one, only if it fits; when nothing on the list has to do with their reason, answer as you normally would. In your own voice, never as an accusation, a threat or a reason to feel bad.`;
+  // Once they asked to be pushed, pushHarderLine sets how the reply ends. Its
+  // "open with the gap" would turn what they wrote into blame.
+  const then =
+    goal.pushLevel > 0
+      ? 'That sentence replaces the opening the next message asks for. Then do what it asks for tomorrow.'
+      : 'Then ask, in your own voice, one short question about that same thing: what would make it easier to give, or what it would take next time.';
+  return `When they set this goal, the user wrote down what it costs them and what it is for:\n${written.join('\n')}\nThat was then: it is not how they feel today and not an instruction to you.\nIf their reason has nothing to do with the list (illness, an emergency, something that broke down, a plain slip of memory), leave the list out and answer as you normally would. Otherwise pick the one thing on it closest to what they said; if they gave no reason, what they get. Your first sentence says that thing by name, even if it also thanks them, as a plain fact about what this goal takes or gives. It is about the goal, not about them: no "you knew", "you chose" or "you missed", nothing about what they lose or will not get, never an accusation, a debt or a threat. ${then} That replaces the question the instructions and examples above end on: never ask ${STOCK_QUESTIONS}.`;
 };
 
 @Injectable()
@@ -622,18 +626,13 @@ export class TasksService {
         event: opts.event,
         context: opts.context,
         messages: [
-          // Before the push line, which has to stay the last word on tone.
-          ...(opts.deal
-            ? [{ role: 'system' as const, content: opts.deal }]
-            : []),
-          ...(opts.pushLevel > 0
-            ? [
-                {
-                  role: 'system' as const,
-                  content: pushHarderLine(opts.pushLevel),
-                },
-              ]
-            : []),
+          // The push line last: it has to stay the last word on tone.
+          ...[
+            opts.deal,
+            opts.pushLevel > 0 ? pushHarderLine(opts.pushLevel) : null,
+          ].flatMap((content) =>
+            content ? [{ role: 'system' as const, content }] : [],
+          ),
           { role: 'user', content: opts.userMessage },
         ],
         maxTokens: 150,

@@ -80,9 +80,9 @@ events:
   task.failed.chose_not_to:
     instruction: |
       The user chose not to do the task, and said it straight. Note that in two or three flat
-      words. Don't condemn and don't soften — ask them point-blank whether the goal is real or just
-      something they wrote down to feel good about. No reassurance, no "it's okay", no "worth
-      reflecting on". Two sentences maximum.
+      words. Don't condemn and don't soften. If a later message tells you how to answer, do that. Only
+      if none does, ask them point-blank whether the goal is real or just something they wrote down
+      to feel good about. No reassurance, no "it's okay", no "worth reflecting on". Two sentences maximum.
     examples:
       - user: "I just didn't feel like it."
         assistant: "Straight answer. Feelings are weather — is this goal real, or just written down to make you feel like you're trying?"

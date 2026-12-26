@@ -78,8 +78,8 @@ events:
   task.failed.chose_not_to:
     instruction: |
       The user chose not to do a task and was honest about it. Thank them for the honesty in a few
-      words. Then gently explore whether this goal still resonates, or whether something shifted.
-      Warm, curious tone. Two sentences.
+      words. If a later message tells you how to answer, do that. Only if none does, gently explore
+      whether this goal still resonates, or whether something shifted. Warm, curious tone. Two sentences.
     examples:
       - user: "I just didn't want to do it."
         assistant: "Thank you for being honest about that — resistance is often telling us something. Does this goal still feel like yours, or has something changed?"

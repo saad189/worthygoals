@@ -732,16 +732,17 @@ describe('TasksService', () => {
       expect(deal).toContain('What it costs them: "sore legs"');
       expect(deal).toContain('What they get: "energy back"');
       expect(deal).toContain(`"${'f'.repeat(200)}"`);
-      expect(deal).toContain('at most one');
+      expect(deal).toContain('the one thing on it');
       expect(deal).toContain('not how they feel today');
       expect(push).toBe(pushHarderLine(2));
       expect(rest).toEqual([]);
-      // Two lines saying "Reply like this" cancel out; the push line's wins.
-      expect(deal).not.toContain('Reply like this');
+      // The push line decides how the reply ends; its opening gives way, or
+      // "open with the gap" turns what they wrote into blame.
+      expect(deal).toContain('replaces the opening the next message asks for');
 
       aiGateway.chat.mockClear();
       await miss(DEAL);
-      expect(systemLines()[0]).toContain('Reply like this');
+      expect(systemLines()[0]).toContain('one short question about that same');
     });
 
     // Half an emoji is not valid text: it reaches the provider as a lone \ud83c.
