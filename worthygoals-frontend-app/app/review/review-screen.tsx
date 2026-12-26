@@ -83,23 +83,23 @@ function TrendIcon({ trend, color }: { trend: WeekTrend; color: string }) {
   );
 }
 
-/** One goal's week. Calls useAppTheme(slug) so the commentary speaks in the
- *  mentor's own colour + type (Marcus ink/sans, Lyra blue/serif, Goggs rust/mono). */
+/** One goal's week. The commentary is in the mentor's own type (Marcus sans, Lyra
+ *  serif, Goggs mono), not colour: as text, Lyra's blue and the rust are under
+ *  4.5:1 on the card. */
 function GoalReviewRow({ row }: { row: GoalWeekRow }) {
   const slug = row.mentorPersonalityId;
-  const { colors, accent, space, radius, fonts } = useAppTheme(slug);
+  const { colors, space, radius, fonts } = useAppTheme();
 
-  const titleColor = row.danger ? colors.primary : colors.text;
-  const metaColor = row.danger ? colors.primary : colors.textMuted;
-  const trendColor = row.danger ? colors.primary : colors.text;
+  const metaColor = row.danger ? colors.text : colors.textMuted;
+  const trendColor = row.danger ? colors.textAccent : colors.text;
 
   const isGoggs = slug === "goggs";
   const isLyra = slug === "lyra";
   const commentaryStyle = isGoggs
-    ? { color: accent, fontFamily: fonts.mono, letterSpacing: 0.3 }
+    ? { fontFamily: fonts.mono, letterSpacing: 0.3 }
     : isLyra
-      ? { color: accent, fontFamily: fonts.serifItalic, fontStyle: "italic" as const }
-      : { color: colors.text };
+      ? { fontFamily: fonts.serifItalic, fontStyle: "italic" as const }
+      : null;
 
   const skips = skipLine(row.skipReasons);
 
@@ -117,7 +117,7 @@ function GoalReviewRow({ row }: { row: GoalWeekRow }) {
     <Card style={cardStyle}>
       <View style={styles.rowTop}>
         <MentorAvatar mentor={slug} size={26} />
-        <Text variant="label" style={[styles.rowTitle, { color: titleColor }]} numberOfLines={1}>
+        <Text variant="label" style={styles.rowTitle} numberOfLines={1}>
           {row.title}
         </Text>
         <Text variant="mono" style={{ color: metaColor, marginRight: space["2"] }}>
@@ -132,6 +132,7 @@ function GoalReviewRow({ row }: { row: GoalWeekRow }) {
       ) : null}
       <Text
         variant={isGoggs ? "mono" : "body"}
+        color="text"
         style={[{ marginTop: space["2"] }, commentaryStyle, { borderRadius: radius.xs }]}
       >
         {row.commentary}
