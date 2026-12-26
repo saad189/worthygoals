@@ -19,6 +19,7 @@ import { useAppTheme } from "@/hooks/useAppTheme";
 import useDashboard from "@/hooks/useDashboard";
 import { useProfile } from "@/hooks/useProfile";
 import { usePull } from "@/hooks/usePull";
+import { formatHour } from "@/helpers/DateUtil";
 import { ROUTE_NAMES } from "@/constants/Routes";
 import type { PersonalitySlug } from "@/constants/Personalities";
 import type { TaskSummary, GoalSummary } from "@/services/dashboard.service";
@@ -48,9 +49,7 @@ function formatDueTime(iso?: string | null): string | null {
   // shows its old midnight ("5:00 AM") until its next occurrence. A flag from
   // the server is the exact answer, once a task can be given a time in the app.
   if (d.getHours() === 0 && d.getMinutes() === 0) return null;
-  return d
-    .toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
-    .toUpperCase();
+  return formatHour(d.getHours(), d.getMinutes()).toUpperCase();
 }
 
 type DayLines = { empty: string; done: string; one: string; several: (n: number) => string };

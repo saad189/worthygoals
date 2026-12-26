@@ -17,6 +17,12 @@ jest.mock('expo-notifications', () => ({
 }));
 jest.mock('expo-device', () => ({ isDevice: false }));
 
+// The phone's own settings (formatHour's 24-hour switch): no native module here.
+jest.mock('react-native/Libraries/Settings/Settings', () => ({
+  __esModule: true,
+  default: { get: jest.fn() },
+}));
+
 // The sheet's own scroll view needs the worklets plugin, which jest doesn't run
 // on this library. The rest of the library stays real.
 jest.mock('@gorhom/bottom-sheet', () => {

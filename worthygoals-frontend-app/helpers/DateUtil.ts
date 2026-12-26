@@ -32,19 +32,19 @@ export const formatDateToTime = (oldDate: Date): string => {
 }
 
 /**
- * A whole hour as this phone writes it: "8 PM" or "20:00".
+ * A time as this phone writes it: "8 PM", "8:30 PM" or "20:00".
  *
  * JavaScript goes by the language alone, so an English iPhone with the 24-hour
  * switch on would still read "8 PM". iOS keeps that switch in these two keys.
  * ponytail: Android keeps it where only a native module can read it, so there
  * the language decides. expo-localization has it, if that is ever installed.
  */
-export const formatHour = (hour: number): string => {
+export const formatHour = (hour: number, minute = 0): string => {
     const isSet = (key: string) => Platform.OS === 'ios' && !!Settings.get(key);
     const hour12 = isSet('AppleICUForce24HourTime') ? false
         : isSet('AppleICUForce12HourTime') ? true
             : undefined;
-    return new Date(2000, 0, 1, hour)
+    return new Date(2000, 0, 1, hour, minute)
         .toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12 })
         .replace(/:00(?=\s)/, '');
 }

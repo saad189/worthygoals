@@ -29,6 +29,7 @@ import { useMentors } from '@/hooks/useMentors';
 import { usePull } from '@/hooks/usePull';
 import { useStatusFeed } from '@/hooks/useStatusFeed';
 import conversationsService from '@/services/conversations.service';
+import { formatHour } from '@/helpers/DateUtil';
 import { formatErrorMessage } from '@/helpers/ErrorFormatter';
 import { ROUTE_NAMES } from '@/constants/Routes';
 import { Mentor, StatusPost, StatusReaction } from '@/models';
@@ -37,9 +38,7 @@ import { Mentor, StatusPost, StatusReaction } from '@/models';
 function postTime(iso: string): string {
   const d = new Date(iso);
   if (isNaN(d.getTime())) return '';
-  return d
-    .toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-    .toUpperCase();
+  return formatHour(d.getHours(), d.getMinutes()).toUpperCase();
 }
 
 /**
