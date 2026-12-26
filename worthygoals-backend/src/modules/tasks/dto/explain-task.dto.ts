@@ -1,5 +1,6 @@
 import {
   IsBoolean,
+  IsDateString,
   IsEnum,
   IsOptional,
   IsString,
@@ -34,4 +35,13 @@ export class ExplainTaskDto {
   @IsOptional()
   @IsBoolean()
   pushHarder?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'When the user answered, for an answer sent late (offline). Ignored, in favour of now, if it is in the future, before the task existed, or over 7 days old',
+    example: '2026-06-01T21:30:00.000Z',
+  })
+  @IsOptional()
+  @IsDateString()
+  answeredAt?: string;
 }

@@ -19,17 +19,28 @@ type OutboxEntry =
     };
 
 /**
- * Worth queueing for later: the request never got an answer, or the server
- * failed. A 4xx is an answer — replaying it can only get the same one, and
- * used to sit in the queue forever, re-sent on every foreground.
+ * Refused because of the session or the rate limit, not the entry, so every
+ * other entry would be refused too. A 401 gets here when the token refresh
+ * itself failed on the network or a 5xx; a session that is really over signs
+ * the user out, which clears the queue.
+ */
+function isRefusedForNow(err: unknown): boolean {
+  return axios.isAxiosError(err) && [401, 429].includes(err.response?.status ?? 0);
+}
+
+/**
+ * Worth queueing for later: the request never got an answer, the server
+ * failed or timed out, or it said "not now". Any other 4xx is an answer —
+ * replaying it can only get the same one, and used to sit in the queue
+ * forever, re-sent on every foreground.
  */
 export function isRetryable(err: unknown): boolean {
   if (!axios.isAxiosError(err)) return false;
   const status = err.response?.status;
-  return status === undefined || status >= 500;
+  return status === undefined || status >= 500 || status === 408 || isRefusedForNow(err);
 }
 
-/** 409 "already completed/explained today": the server has it. */
+/** 409 "already completed/answered": the server has it. */
 export function isAlreadyDone(err: unknown): boolean {
   return axios.isAxiosError(err) && err.response?.status === 409;
 }
@@ -44,9 +55,16 @@ function withLock<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
+/**
+ * When the queue was last cleared. A request still in flight at sign-out can
+ * fail afterwards; its answer belongs to the user who left, so it isn't queued.
+ */
+let clearedAt = 0;
+
 /** Called on sign-out: the queue holds the previous user's reflections and
  * onboarding choice, and would otherwise replay them under the next user. */
 export function clearOutbox(): Promise<void> {
+  clearedAt = Date.now();
   return withLock(() => AsyncStorage.removeItem(OUTBOX_KEY));
 }
 
@@ -63,13 +81,16 @@ async function writeQueue(queue: OutboxEntry[]): Promise<void> {
   await AsyncStorage.setItem(OUTBOX_KEY, JSON.stringify(queue));
 }
 
+/** `answeredAt` is when the user tapped, not when the request gave up. */
 export function enqueueComplete(
   taskId: string,
   payload: CompleteTaskPayload,
+  answeredAt = Date.now(),
 ): Promise<void> {
   return withLock(async () => {
+    if (answeredAt < clearedAt) return;
     const queue = await readQueue();
-    queue.push({ type: 'complete', taskId, payload, queuedAt: Date.now() });
+    queue.push({ type: 'complete', taskId, payload, queuedAt: answeredAt });
     await writeQueue(queue);
   });
 }
@@ -77,10 +98,12 @@ export function enqueueComplete(
 export function enqueueExplain(
   taskId: string,
   payload: ExplainTaskPayload,
+  answeredAt = Date.now(),
 ): Promise<void> {
   return withLock(async () => {
+    if (answeredAt < clearedAt) return;
     const queue = await readQueue();
-    queue.push({ type: 'explain', taskId, payload, queuedAt: Date.now() });
+    queue.push({ type: 'explain', taskId, payload, queuedAt: answeredAt });
     await writeQueue(queue);
   });
 }
@@ -122,19 +145,29 @@ export async function drainOutbox(): Promise<number> {
 
     const remaining: OutboxEntry[] = [];
     let synced = 0;
-    for (const entry of queue) {
+    for (const [i, entry] of queue.entries()) {
+      // The day the user answered is the day it counts for, not the day the
+      // phone got back online. Live requests leave it to the server's clock.
+      const answeredAt = new Date(entry.queuedAt).toISOString();
       try {
         if (entry.type === 'complete') {
-          await tasksService.complete(entry.taskId, entry.payload);
+          await tasksService.complete(entry.taskId, { ...entry.payload, answeredAt });
         } else if (entry.type === 'explain') {
-          await tasksService.explain(entry.taskId, entry.payload);
+          await tasksService.explain(entry.taskId, { ...entry.payload, answeredAt });
         } else {
           await userService.updateOnboarding(entry.choice);
         }
         synced += 1;
       } catch (err) {
-        if (isAlreadyDone(err)) synced += 1;
-        else if (isRetryable(err)) remaining.push(entry);
+        if (isAlreadyDone(err)) {
+          synced += 1;
+        } else if (isRefusedForNow(err)) {
+          // Asking for the rest now is pointless: keep them for the next drain.
+          remaining.push(...queue.slice(i));
+          break;
+        } else if (isRetryable(err)) {
+          remaining.push(entry);
+        }
         // any other 4xx: the server rejected it for good — drop it
       }
     }
