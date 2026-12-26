@@ -94,12 +94,18 @@ export default function GoalEditScreen() {
     }
   };
 
+  // Each occurrence of a repeating task is its own row, so deleting one skips
+  // that day only.
+  const repeats = !isGoal && tasks.some((t) => t.id === id && t.repeatFrequency !== 'none');
+
   const confirmRemove = () =>
     Alert.alert(
       `Delete this ${noun}?`,
       isGoal
         ? 'Its tasks, streak and reflections go with it. This can’t be undone.'
-        : 'This can’t be undone.',
+        : repeats
+          ? 'Only this one goes. The habit carries on until you pause or delete the goal.'
+          : 'This can’t be undone.',
       [
         { text: 'Keep it', style: 'cancel' },
         { text: 'Delete', style: 'destructive', onPress: remove },

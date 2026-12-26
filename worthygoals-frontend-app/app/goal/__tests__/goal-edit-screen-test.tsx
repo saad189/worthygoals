@@ -118,4 +118,12 @@ describe('GoalEditScreen', () => {
     await press('Save');
     expect(router.back).toHaveBeenCalled();
   });
+
+  it('says the habit carries on when one repeating task is deleted', async () => {
+    mockParams = { kind: 'task', id: 't2', goalId: 'g1' };
+    render(<GoalEditScreen />);
+    expect(await deleteAndConfirm()).toBe(
+      'Only this one goes. The habit carries on until you pause or delete the goal.',
+    );
+  });
 });
