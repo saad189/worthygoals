@@ -21,6 +21,11 @@ export function useTimezoneSync() {
   const queryClient = useQueryClient();
 
   useEffect(() => {
+    const refetchDay = () => {
+      for (const key of DAY_DEPENDENT_QUERIES) {
+        queryClient.invalidateQueries({ queryKey: [key] });
+      }
+    };
     const sync = async () => {
       const tz = deviceTimeZone();
       const session = synced;
@@ -30,17 +35,22 @@ export function useTimezoneSync() {
         session.tz = tz;
         // The server may have held another zone (the app was closed during
         // the move), so what was fetched before this may be the wrong day.
-        for (const key of DAY_DEPENDENT_QUERIES) {
-          queryClient.invalidateQueries({ queryKey: [key] });
-        }
+        refetchDay();
       } catch {
         // Retried on the next foreground; the server keeps the last zone.
       }
     };
 
     sync();
+    // The tabs stay mounted overnight and nothing else refetches them, so the
+    // first foreground of a new day has to.
+    let day = new Date().toDateString();
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') sync();
+      if (state !== 'active') return;
+      sync();
+      const now = new Date().toDateString();
+      if (now !== day) refetchDay();
+      day = now;
     });
     return () => sub.remove();
   }, [queryClient]);
