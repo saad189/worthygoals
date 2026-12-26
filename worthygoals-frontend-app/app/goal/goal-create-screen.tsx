@@ -63,6 +63,7 @@ export default function GoalCreateScreen() {
           ref={inputRef}
           value={raw}
           onChangeText={setRaw}
+          maxLength={1000} // ProposeGoalDto.raw
           multiline
           autoFocus
           placeholder="run a 5k three times a week before the wedding in june"
