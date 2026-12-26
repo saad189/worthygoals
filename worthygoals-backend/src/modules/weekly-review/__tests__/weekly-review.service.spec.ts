@@ -185,6 +185,71 @@ describe('WeeklyReviewService', () => {
       });
       expect(review.goals[0].danger).toBe(true);
     });
+
+    // The job moves an unanswered one-off to today every night, so a goal left
+    // for weeks read "Nothing to count yet" and was on track.
+    describe('an open one-off', () => {
+      const oneOff = (dueOn: string, createdAt: string) => ({
+        ...open(dueOn),
+        repeatFrequency: 'none',
+        createdAt: new Date(createdAt),
+      });
+
+      it.each([
+        // now, due, made, missed
+        ['a day passed', '2026-10-06T10:00Z', '10-06', '10-05T10:00Z', true],
+        ['last on Sunday', '2026-10-04T18:59Z', '10-04', '10-02T10:00Z', true],
+        ['new week', '2026-10-04T19:01Z', '10-05', '09-20T10:00Z', false],
+        // Tuesday 00:10 in Karachi, still Monday in UTC.
+        ['made today', '2026-10-06T10:00Z', '10-06', '10-05T19:10Z', false],
+        // Wednesday 00:01: before the hourly job moves it, and after.
+        ['before the job', '2026-10-06T19:01Z', '10-06', '10-06T10:00Z', true],
+        ['after the job', '2026-10-06T19:01Z', '10-07', '10-06T10:00Z', true],
+      ])('%s', async (_, now, due, made, danger) => {
+        const task = oneOff(`2026-${due}`, `2026-${made}`);
+        const review = await at(now, task);
+        expect(review.goals[0].danger).toBe(danger);
+      });
+
+      it("is not missed on Monday as the retry of Sunday's skip", async () => {
+        const review = await at(
+          '2026-10-05T04:00:00Z',
+          {
+            dueOn: '2026-10-04',
+            status: 'skipped',
+            repeatFrequency: 'none',
+            explanations: [
+              { createdAt: new Date('2026-10-04T15:00Z'), reason: 'forgot' },
+            ],
+          },
+          oneOff('2026-10-05', '2026-10-04T15:00Z'),
+        );
+        expect(review.goals[0].danger).toBe(false);
+      });
+
+      // Its row is made the day before it is due, or a week before.
+      it('is not how a repeating task is read', async () => {
+        const review = await at('2026-10-06T10:00:00Z', {
+          ...oneOff('2026-10-06', '2026-09-29T10:00Z'),
+          repeatFrequency: 'weekly',
+        });
+        expect(review.goals[0].danger).toBe(false);
+      });
+
+      it('is something the mentor knows can still be done today', async () => {
+        const told = () =>
+          JSON.stringify(gateway.chat.mock.lastCall[0].messages).includes(
+            'still open today',
+          );
+        await at(
+          '2026-10-06T10:00:00Z',
+          oneOff('2026-10-06', '2026-10-05T10:00Z'),
+        );
+        expect(told()).toBe(true);
+        await at('2026-10-06T10:00:00Z', open('2026-10-05'));
+        expect(told()).toBe(false);
+      });
+    });
   });
 
   it("resolves the goal's mentor and falls back to marcus when none is set", async () => {

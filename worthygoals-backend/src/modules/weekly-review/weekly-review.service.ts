@@ -5,6 +5,7 @@ import { Goal } from 'src/database/models';
 import {
   ExplanationReason,
   GoalStatus,
+  TaskRepeatFrequency,
   TaskStatus,
 } from 'src/common/constants';
 import { AiGatewayService } from 'src/core/ai/gateway/ai-gateway.service';
@@ -33,13 +34,13 @@ import {
  */
 const FALLBACK: Record<string, Record<WeekTrend | 'none', string>> = {
   marcus: {
-    none: 'Nothing done this week. Begin again on Monday.',
+    none: 'Nothing done this week. Begin with the next one.',
     up: 'More than last week. Hold the line.',
     flat: 'Steady. Steadiness is its own discipline.',
     down: 'Fewer than last week. Begin with the next one.',
   },
   lyra: {
-    none: "This one didn't get a day this week. No verdict — just pick one small start.",
+    none: "This one hasn't had a day this week. No verdict — just pick one small start.",
     up: 'You showed up more this week — feel that.',
     flat: 'A steady week. That counts too.',
     down: 'A quieter week. Be gentle, then begin again.',
@@ -65,6 +66,10 @@ const REASON_WORDS: Record<ExplanationReason, string> = {
  */
 const COUNTS_LINE =
   'Each time counted is one day on which the user did the whole task the goal names. A number in the goal is the size of that task, not a count for the week. "Drink 8 glasses of water", done 3 times, is three days of eight glasses: never three glasses, and never short of eight. Speak of days or times, and never turn the goal\'s number into a target for next week. If the number is instead a total to reach over a longer time ("Read 12 books this year"), each time is only one day of working towards it, and you do not know how far along they are: 3 times is three days of reading, never three books.';
+
+/** Caller system line for a week with nothing done and a task still open today. */
+const OPEN_LINE =
+  'A task of this goal is still open today and can still be done. Say that nothing got done so far, and point them to today, not to next week.';
 
 /** Caller system line, sent only when there are reasons to answer. */
 const REASONS_LINE =
@@ -110,6 +115,7 @@ export class WeeklyReviewService {
           lastWeekStart,
           monday,
           today,
+          user.timezone,
         ),
       ),
     );
@@ -136,6 +142,7 @@ export class WeeklyReviewService {
     lastWeekStart: Date,
     monday: string,
     today: string,
+    timezone: string,
   ): Promise<GoalWeekRowDto> {
     const tasks = goal.tasks ?? [];
     const completionDates = tasks.flatMap((t) =>
@@ -168,14 +175,23 @@ export class WeeklyReviewService {
     // A goal whose days are still to come, or a monthly one: nothing was missed,
     // and the personas are told to say that nothing got done. An open task can
     // still be done until its day is over: a goal made at noon was red by one.
-    // ponytail: an open one-off is moved to today every night (carryOverOneOffs)
-    // and its first day isn't kept, so it is never red until it is answered.
+    // Not a one-off that a day of this week has already passed over:
+    // carryOverOneOffs moves it to today every night.
+    // ponytail: its first day isn't kept, so it is taken to be the day it was
+    // made. One made for a later day (API only) and one on a goal resumed today
+    // read as missed a day early; a first-day column would tell.
     const openToday = tasks.filter(
       (t) => t.dueOn === today && t.status === TaskStatus.PENDING,
     );
+    const notMissed = openToday.filter(
+      (t) =>
+        t.repeatFrequency !== TaskRepeatFrequency.NONE ||
+        today === monday ||
+        localDay(timezone, t.createdAt) >= today,
+    );
     const noneDue = tasks.every(
       (t) =>
-        openToday.includes(t) ||
+        notMissed.includes(t) ||
         (t.dueOn && (t.dueOn < monday || t.dueOn > today)),
     );
     const nothingDue = thisWeekCount === 0 && !skips.length && noneDue;
@@ -198,6 +214,7 @@ export class WeeklyReviewService {
           skips.length,
           skipReasons,
           trend,
+          openToday.length > 0,
         );
 
     return {
@@ -224,6 +241,7 @@ export class WeeklyReviewService {
     skipsThisWeek: number,
     skipReasons: SkipReasonsDto,
     trend: WeekTrend,
+    openToday: boolean,
   ): Promise<string> {
     const key = thisWeekCount === 0 ? 'none' : trend;
     const fallback =
@@ -250,6 +268,9 @@ export class WeeklyReviewService {
           { role: 'system', content: COUNTS_LINE },
           ...(reasons
             ? [{ role: 'system' as const, content: REASONS_LINE }]
+            : []),
+          ...(openToday && thisWeekCount === 0
+            ? [{ role: 'system' as const, content: OPEN_LINE }]
             : []),
           { role: 'user', content: summary },
         ],
