@@ -1,6 +1,7 @@
 personality: marcus
 event: task.failed.chose_not_to
 context: {}
+task: Workout
 cases:
   - id: mc-cn-01
     user: I just didn't feel like doing it.

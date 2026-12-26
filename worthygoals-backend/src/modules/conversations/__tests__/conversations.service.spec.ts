@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { ConversationsService } from '../conversations.service';
@@ -61,6 +61,36 @@ describe('ConversationsService.create', () => {
     await expect(
       service.create({ sub: 's', dto: { mentorId: 1 } as any }),
     ).resolves.toBe(winner);
+  });
+});
+
+describe('ConversationsService.findAll', () => {
+  const find = jest.fn().mockResolvedValue([]);
+  const service = new ConversationsService(
+    { find } as any,
+    {} as any,
+    { findByAccountSub: jest.fn().mockResolvedValue({ id: 7 }) } as any,
+  );
+  beforeEach(() => find.mockClear());
+
+  // A word (NaN by now) dropped the filter; a huge id was a 500.
+  it.each([NaN, 0, -1, 1.5, 2 ** 31])(
+    'refuses mentorId %s',
+    async (mentorId) => {
+      await expect(
+        service.findAll({ sub: 's', mentorId }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(find).not.toHaveBeenCalled();
+    },
+  );
+
+  it('filters by a real one, and not at all without one', async () => {
+    await service.findAll({ sub: 's', mentorId: 3 });
+    await service.findAll({ sub: 's' });
+    expect(find.mock.calls.map(([q]) => q.where)).toEqual([
+      { userId: 7, mentorId: 3 },
+      { userId: 7 },
+    ]);
   });
 });
 

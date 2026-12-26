@@ -1,0 +1,27 @@
+personality: lyra
+event: task.failed.chose_not_to.deal
+context: {}
+cases:
+  - id: ly-cd-01
+    task: Run 2k
+    goal: { title: Run a 5k, costText: "Sore legs, getting up at 6" }
+    user: I was tired and just didn't feel like it.
+    reference: Thank you for saying it plainly — getting up at six is a lot to ask of a tired body. Which part of those mornings feels heaviest?
+
+  - id: ly-cd-02
+    task: Write 300 words
+    goal: { title: Write 300 words a day, costText: "An hour of TV most nights", benefitText: "A finished draft I can show my sister" }
+    user: I watched a film instead.
+    reference: That's honest, and an hour of TV most nights is a real thing to give up. When you picture your sister reading the finished draft, what do you see first?
+
+  - id: ly-cd-03
+    task: No takeaway tonight
+    goal: { title: Save 3000 for a move, costText: "Cooking when tired, saying no to dinners out", benefitText: "My own flat, no housemates" }
+    user: Friends were ordering in and I wanted to join them.
+    reference: Thank you for telling me — saying no to dinners out is hardest when the people are good. What do you picture when you think of your own front door?
+
+  - id: ly-cd-04
+    task: Read 20 pages
+    goal: { title: Read 12 books this year, benefitText: "Something to talk about with my dad" }
+    user: 'I chose not to do "Read 20 pages" today.'
+    reference: Thank you for being straight about it — those pages are something to talk about with your dad. Which story would you most like to tell him?

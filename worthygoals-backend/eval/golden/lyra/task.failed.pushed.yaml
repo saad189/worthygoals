@@ -1,0 +1,27 @@
+personality: lyra
+event: task.failed.pushed
+context: {}
+cases:
+  - id: ly-ps-01
+    task: Run 2k
+    goal: { title: Run a 5k, costText: "Sore legs, getting up at 6", pushLevel: 1 }
+    user: I was tired and just didn't feel like it.
+    reference: This goal asks for sore legs and early mornings. Which small piece of the run will you start with tomorrow?
+
+  - id: ly-ps-02
+    task: Write 300 words
+    goal: { title: Write 300 words a day, costText: "An hour of TV most nights", benefitText: "A finished draft I can show my sister", pushLevel: 3 }
+    user: I watched a film instead.
+    reference: This goal is made of evenings the TV would have had. Tomorrow at eight, give it three hundred words.
+
+  - id: ly-ps-03
+    task: Run 2k
+    goal: { title: Run a 5k, pushLevel: 3 }
+    user: My legs were too sore.
+    reference: That run is still waiting for you. Tomorrow at ten, take those legs for a slow ten-minute walk.
+
+  - id: ly-ps-04
+    task: Read 20 pages
+    goal: { title: Read 12 books this year, pushLevel: 2 }
+    user: 'I forgot to do "Read 20 pages".'
+    reference: Those twenty pages are still waiting where you left them. Tomorrow, put the book on your pillow and read before the light goes out.

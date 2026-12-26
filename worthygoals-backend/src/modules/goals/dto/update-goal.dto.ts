@@ -5,11 +5,12 @@ import {
   IsInt,
   IsNumber,
   IsOptional,
+  Max,
   Min,
   ValidateIf,
 } from 'class-validator';
 import { GoalStatus } from 'src/common/constants';
-import { CreateGoalDto } from './create-goal.dto';
+import { CreateGoalDto, STAKE_MAX } from './create-goal.dto';
 
 export class UpdateGoalDto extends PartialType(
   OmitType(CreateGoalDto, ['deadline', 'stakeAmount'] as const),
@@ -36,6 +37,8 @@ export class UpdateGoalDto extends PartialType(
   })
   @IsOptional()
   @IsNumber()
+  @Min(0)
+  @Max(STAKE_MAX)
   stakeAmount?: number | null;
 
   @ApiPropertyOptional({

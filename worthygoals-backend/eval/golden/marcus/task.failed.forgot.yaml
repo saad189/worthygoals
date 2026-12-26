@@ -1,6 +1,7 @@
 personality: marcus
 event: task.failed.forgot
 context: {}
+task: Workout
 cases:
   - id: mc-ff-01
     user: I just forgot about it.

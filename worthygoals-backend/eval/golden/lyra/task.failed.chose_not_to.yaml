@@ -1,6 +1,7 @@
 personality: lyra
 event: task.failed.chose_not_to
 context: {}
+task: Workout
 cases:
   - id: ly-cn-01
     user: I just didn't want to do it.

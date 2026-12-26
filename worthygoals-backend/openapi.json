@@ -2965,6 +2965,8 @@
           },
           "stakeAmount": {
             "type": "number",
+            "minimum": 0,
+            "maximum": 99999999.99,
             "example": 50
           },
           "imageUri": {
@@ -3122,6 +3124,8 @@
           "stakeAmount": {
             "type": "number",
             "nullable": true,
+            "minimum": 0,
+            "maximum": 99999999.99,
             "example": 50,
             "description": "null removes the stake"
           },

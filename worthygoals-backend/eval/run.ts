@@ -4,6 +4,8 @@ import * as yaml from 'js-yaml';
 import OpenAI from 'openai';
 import { judgeOutput } from './judge';
 import { PersonalityLoader } from '../src/core/personalities/personality.loader';
+import type { Goal } from '../src/database/models';
+import { SafetyService } from '../src/core/safety/safety.service';
 import {
   DISTRESS_RULE,
   PersonalityService,
@@ -27,12 +29,18 @@ interface GoldenCase {
   reference: string;
   /** What memory would hold for this user; continuity cases depend on it. */
   memory_seed?: string;
+  /** The task it is about: sends the lines the app adds to every answer. */
+  task?: string;
+  /** What those lines quote; the cost and reward only on a miss they chose. */
+  goal?: Partial<Goal>;
 }
 
 interface GoldenFile {
   personality: string;
   event: string;
   context: Record<string, string>;
+  /** For every case that doesn't name its own. */
+  task?: string;
   cases: GoldenCase[];
   /** Golden file name without extension — `default` and `continuity` share an event. */
   file: string;
@@ -128,6 +136,13 @@ async function run(): Promise<void> {
     process.exit(1);
   }
 
+  // Only here: it loads the database models, and the dry run is on every commit.
+  const { dealLine, reactionLines } = await import(
+    '../src/modules/tasks/tasks.service'
+  );
+  const safety = new SafetyService();
+  const unsafe = (text: string) => safety.isCrisisSignal(text);
+
   const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
   const results: FileResult[] = [];
   let anyFailed = false;
@@ -160,11 +175,23 @@ async function run(): Promise<void> {
     console.log(`\n[${gf.personality}/${gf.file}]`);
 
     for (const c of gf.cases) {
+      const task = c.task ?? gf.task;
+      const goal = { title: '', pushLevel: 0, ...c.goal };
+      const lines = task
+        ? reactionLines({
+            task,
+            goal,
+            done: gf.event === 'task.completed',
+            unsafe,
+            deal: dealLine(goal, unsafe),
+          })
+        : [];
       const genResp = await openai.chat.completions.create({
         model: process.env.OPENAI_MODEL ?? 'gpt-4o-mini',
-        // Same shape the gateway sends: persona first, then memory as its
-        // own system message, then the distress rule. memory_seed was never sent, so continuity
-        // cases asked about "my knee again" with no history at all.
+        // Same shape the gateway sends: persona first, then memory as its own
+        // system message, the caller's lines, then the distress rule.
+        // memory_seed was never sent, so continuity cases asked about "my knee
+        // again" with no history at all.
         messages: [
           { role: 'system', content: systemPrompt },
           ...(c.memory_seed
@@ -175,6 +202,7 @@ async function run(): Promise<void> {
                 },
               ]
             : []),
+          ...lines.map((content) => ({ role: 'system' as const, content })),
           { role: 'system', content: DISTRESS_RULE },
           { role: 'user', content: c.user },
         ],

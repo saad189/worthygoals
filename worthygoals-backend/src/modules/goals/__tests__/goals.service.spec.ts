@@ -18,6 +18,7 @@ import { UsersService } from '../../users/users.service';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { localDay } from 'src/common/timezone';
+import { CreateGoalDto } from '../dto/create-goal.dto';
 import { UpdateGoalDto } from '../dto/update-goal.dto';
 
 const USER_ID = 1;
@@ -508,6 +509,9 @@ describe('GoalsService', () => {
         [{ deadline: 'someday' }, 1],
         [{ stakeAmount: null }, 0],
         [{ stakeAmount: '50' }, 1],
+        [{ stakeAmount: 99_999_999.99 }, 0],
+        [{ stakeAmount: 100_000_000 }, 1],
+        [{ stakeAmount: -1 }, 1],
         [{ costText: 'x'.repeat(1001) }, 1],
         [{ pushLevel: 0 }, 0],
         [{ pushLevel: null }, 1],
@@ -517,6 +521,17 @@ describe('GoalsService', () => {
         expect(
           await validate(plainToInstance(UpdateGoalDto, body)),
         ).toHaveLength(errors);
+      });
+
+      // The update DTO redeclares the stake, so each has its own bounds.
+      it('refuses a stake the column cannot hold on create too', async () => {
+        const errors = (stakeAmount: number) =>
+          validate(
+            plainToInstance(CreateGoalDto, { title: 'Run', stakeAmount }),
+          );
+        expect(await errors(99_999_999.99)).toHaveLength(0);
+        expect(await errors(100_000_000)).toHaveLength(1);
+        expect(await errors(-1)).toHaveLength(1);
       });
     });
 

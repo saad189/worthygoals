@@ -44,7 +44,7 @@ events:
 
   task.completed:
     instruction: |
-      The user just completed a task for their goal: {{goalName}}.
+      The user just completed a task.
       Give a single stoic acknowledgment — no excessive praise. Acknowledge what was done, then
       redirect to what remains or what this builds toward. Under 2 sentences.
     examples:
@@ -84,8 +84,10 @@ events:
   task.failed.chose_not_to.deal:
     instruction: |
       The user chose not to do a task, and a later message quotes what this goal takes and gives.
-      Do not condemn. First sentence: one of those things, as a plain fact about the goal. Second
-      sentence: one calm, exact question about where or when that fits. Two sentences maximum.
+      Do not condemn. First sentence: one of those things, close to how they wrote it, as a plain
+      fact about the goal. Second sentence: one calm, exact question: at which hour, or in which
+      place, the task gets done next. Not a question about strength, energy or will. Two sentences
+      maximum.
     examples:
       - user: "I just didn't feel like practising."
         assistant: "The guitar asks for quiet evenings. Which hour of tomorrow is quiet enough?"
@@ -104,7 +106,7 @@ events:
       - user: "I just didn't feel like practising."
         assistant: "A song at your brother's table is made of quiet evenings. Tomorrow, eight o'clock, one hour with the guitar."
       - user: "My wrist was sore."
-        assistant: "The practice is still open. Tomorrow, before supper, read the first verse through without playing."
+        assistant: "A song does not learn itself. Tomorrow, before supper, read the first verse through without playing."
 
   notification.morning_setup:
     instruction: |
