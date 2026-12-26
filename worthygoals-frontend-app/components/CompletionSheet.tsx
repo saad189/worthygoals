@@ -5,7 +5,6 @@ import {
   Image,
   ScrollView,
   StyleSheet,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -17,21 +16,15 @@ import BottomSheet, {
 import { MotiView } from 'moti';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
-import { Button, MentorAvatar, Text } from '@/components/ui';
+import { Button, Icon, MentorAvatar, Text, TextInput } from '@/components/ui';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { CompleteTaskPayload } from '@/models';
 import { uploadImage } from '@/services/media.service';
+import { MOODS } from '@/constants/Moods';
 import { personaBySlug } from '@/constants/Personalities';
 import { triggerPersonalityHaptic, triggerSelectionHaptic } from '@/helpers/haptics';
 
 // Hi-Fi screen 09 (SUCCESS → REFLECT): mood + memory pic + in-voice reaction.
-const MOODS: { score: 1 | 2 | 3 | 4; emoji: string; label: string }[] = [
-  { score: 1, emoji: '😣', label: 'Tough' },
-  { score: 2, emoji: '😐', label: 'Okay' },
-  { score: 3, emoji: '🙂', label: 'Good' },
-  { score: 4, emoji: '🔥', label: 'Great' },
-];
-
 const MAX_IMAGE_DIMENSION = 1024;
 
 const CRISIS_RESOURCES =
@@ -182,7 +175,6 @@ const CompletionSheet = forwardRef<CompletionSheetHandle, Props>(
         borderRadius: radius.md,
         borderWidth: 1.5,
       },
-      moodEmoji: { fontSize: 26 },
       input: {
         borderWidth: 1,
         borderRadius: radius.md,
@@ -238,7 +230,7 @@ const CompletionSheet = forwardRef<CompletionSheetHandle, Props>(
         style={s.reactionCard}
       >
         <View style={s.mentorRow}>
-          <MentorAvatar mentor={personalityId ?? 'marcus'} size={32} />
+          <MentorAvatar mentor={personalityId ?? undefined} size={32} decorative={!showingCrisis} />
           <Text variant="eyebrow">{showingCrisis ? 'Resources' : mentorName}</Text>
         </View>
         <Text variant="body" style={showingCrisis ? s.crisisText : [voice, s.reactionText]}>
@@ -274,14 +266,14 @@ const CompletionSheet = forwardRef<CompletionSheetHandle, Props>(
             <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
               <Text variant="display">Done.</Text>
               <Text variant="eyebrow" style={s.taskEyebrow} numberOfLines={1}>
-                {(taskTitle ?? 'Task').toUpperCase()} · LOGGED
+                {(taskTitle ?? 'Task').toUpperCase()}
               </Text>
 
               <Text variant="eyebrow" style={s.sectionLabel}>
                 How did it feel?
               </Text>
               <View style={s.moodRow}>
-                {MOODS.map(({ score, emoji, label }) => {
+                {MOODS.map(({ score, icon, label }) => {
                   const selected = mood === score;
                   return (
                     <TouchableOpacity
@@ -298,7 +290,7 @@ const CompletionSheet = forwardRef<CompletionSheetHandle, Props>(
                       accessibilityRole="button"
                       accessibilityState={{ selected }}
                     >
-                      <Text style={s.moodEmoji}>{emoji}</Text>
+                      <Icon name={icon} size={26} color={selected ? 'text' : 'textMuted'} />
                       <Text
                         variant="label"
                         color={selected ? 'text' : 'textMuted'}
@@ -349,6 +341,7 @@ const CompletionSheet = forwardRef<CompletionSheetHandle, Props>(
               <TextInput
                 style={[s.input, { borderColor: colors.border, color: colors.text, backgroundColor: colors.canvas }]}
                 placeholder="Reflection (optional)"
+                accessibilityLabel="Reflection, optional"
                 placeholderTextColor={colors.textFaint}
                 value={reflection}
                 onChangeText={setReflection}

@@ -12,7 +12,6 @@ import {
   Platform,
   Pressable,
   StyleSheet,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -21,7 +20,7 @@ import { useNavigation, useLocalSearchParams } from 'expo-router';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { ParamListBase } from '@react-navigation/native';
 
-import { Button, Card, Header, Screen, StepDots, Text } from '@/components/ui';
+import { Button, Card, Header, Icon, Screen, StepDots, Text, TextInput } from '@/components/ui';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useGoalProposal } from '@/hooks/useGoalProposal';
 import { ROUTE_NAMES } from '@/constants/Routes';
@@ -33,10 +32,16 @@ type Category = (typeof CATEGORIES)[number];
 
 type FieldKey = 'title' | 'description' | 'costText' | 'benefitText' | 'failureText' | 'deadline';
 
+// CreateGoalDto's limits: longer text is a 400 the wizard can't recover from.
+const TITLE_MAX = 255;
+const DESCRIPTION_MAX = 2000;
+const TEXT_MAX = 1000;
+
 function EditableField({
   label,
   value,
   onChange,
+  maxLength,
   placeholder,
   accent = false,
   multiline = true,
@@ -44,6 +49,7 @@ function EditableField({
   label: string;
   value: string;
   onChange: (v: string) => void;
+  maxLength: number;
   placeholder?: string;
   accent?: boolean;
   multiline?: boolean;
@@ -57,6 +63,7 @@ function EditableField({
       <TextInput
         value={value}
         onChangeText={onChange}
+        maxLength={maxLength}
         multiline={multiline}
         placeholder={placeholder}
         placeholderTextColor={colors.textMuted}
@@ -99,14 +106,16 @@ function CategoryField({ value, onChange }: { value: Category; onChange: (c: Cat
       <Text variant="eyebrow" color="textMuted">
         CATEGORY
       </Text>
-      <View style={{ flexDirection: 'row', gap: space['2'] }}>
+      {/* Three equal columns while every word fits its own; at large text a
+          card is as wide as its word and the row wraps, so no word is split. */}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space['2'] }}>
         {CATEGORIES.map((c) => (
           <Card
             key={c}
             selected={c === value}
             onPress={() => onChange(c)}
             accessibilityLabel={c}
-            style={{ flex: 1, alignItems: 'center', padding: space['3'] }}
+            style={{ flexGrow: 1, minWidth: '30%', alignItems: 'center', padding: space['3'] }}
           >
             <Text variant="label" style={{ textTransform: 'capitalize' }}>
               {c}
@@ -237,8 +246,9 @@ export default function GoalProposeScreen() {
   const isSkip = skip === 'true';
   const [fields, setFields] = useState<Record<FieldKey, string>>({
     // Skipping the AI draft still keeps what was typed on step 1.
-    title: isSkip ? raw ?? '' : '',
-    description: '',
+    // Too long for a title: the whole of it stays in the detail.
+    title: isSkip ? (raw ?? '').slice(0, TITLE_MAX) : '',
+    description: isSkip && raw && raw.length > TITLE_MAX ? raw.slice(0, DESCRIPTION_MAX) : '',
     costText: '',
     benefitText: '',
     failureText: '',
@@ -256,13 +266,16 @@ export default function GoalProposeScreen() {
 
   useEffect(() => {
     if (proposal) {
+      // Only a day the field can show: "June 14, 2027" is a 400 at signing.
+      const due = parseYmd((proposal.deadline ?? '').slice(0, 10));
+      // maxLength only limits typing, not text set from here.
       setFields({
-        title: proposal.title ?? '',
-        description: proposal.description ?? '',
-        costText: proposal.costText ?? '',
-        benefitText: proposal.benefitText ?? '',
-        failureText: proposal.failureText ?? '',
-        deadline: proposal.deadline ?? '',
+        title: (proposal.title ?? '').slice(0, TITLE_MAX),
+        description: (proposal.description ?? '').slice(0, DESCRIPTION_MAX),
+        costText: (proposal.costText ?? '').slice(0, TEXT_MAX),
+        benefitText: (proposal.benefitText ?? '').slice(0, TEXT_MAX),
+        failureText: (proposal.failureText ?? '').slice(0, TEXT_MAX),
+        deadline: due ? toYmd(due) : '',
       });
       setCategory(optCategory(proposal.category));
     }
@@ -329,6 +342,7 @@ export default function GoalProposeScreen() {
               label="THE GOAL"
               value={fields.title}
               onChange={set('title')}
+              maxLength={TITLE_MAX}
               placeholder="Run 5k 3×/week by June 14"
               multiline={false}
             />
@@ -336,24 +350,28 @@ export default function GoalProposeScreen() {
               label="DETAIL"
               value={fields.description}
               onChange={set('description')}
+              maxLength={DESCRIPTION_MAX}
               placeholder="Anything that makes it concrete"
             />
             <EditableField
               label="COST · WHAT IT TAKES"
               value={fields.costText}
               onChange={set('costText')}
+              maxLength={TEXT_MAX}
               placeholder="shoes · 90 min/wk · sore legs"
             />
             <EditableField
               label="BENEFIT · WHY IT MATTERS"
               value={fields.benefitText}
               onChange={set('benefitText')}
+              maxLength={TEXT_MAX}
               placeholder="energy back · wedding photos"
             />
             <EditableField
               label="FAILURE · WHAT'S LOST"
               value={fields.failureText}
               onChange={set('failureText')}
+              maxLength={TEXT_MAX}
               placeholder="another summer of the same loop"
               accent
             />
@@ -363,6 +381,7 @@ export default function GoalProposeScreen() {
             <Pressable
               onPress={() => setStakeOn((s) => !s)}
               accessibilityRole="switch"
+              accessibilityLabel="Put something on the line"
               accessibilityState={{ checked: stakeOn }}
               style={{ flexDirection: 'row', alignItems: 'center', gap: space['3'] }}
             >
@@ -379,9 +398,7 @@ export default function GoalProposeScreen() {
                 }}
               >
                 {stakeOn ? (
-                  <Text variant="label" color="white" style={{ fontSize: 13, lineHeight: 16 }}>
-                    ✓
-                  </Text>
+                  <Icon name="check" size={13} color="white" />
                 ) : null}
               </View>
               <Text variant="label">Put something on the line</Text>
@@ -391,6 +408,7 @@ export default function GoalProposeScreen() {
               <TextInput
                 value={stake}
                 onChangeText={setStake}
+                maxLength={8} // the column is numeric(10,2)
                 keyboardType="number-pad"
                 placeholder="Amount you forfeit if you quit (e.g. 50)"
                 placeholderTextColor={colors.textMuted}

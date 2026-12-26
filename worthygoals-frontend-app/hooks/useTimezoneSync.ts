@@ -4,8 +4,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import ApiService from '@/services/api.service';
 
 // The zone the server last accepted, for this app run. Module-level so a
-// remount doesn't re-send it.
-let synced: string | null = null;
+// remount doesn't re-send it. An object, replaced on sign-out, so a request
+// still in flight then can't mark the next user as synced.
+let synced: { tz: string | null } = { tz: null };
 
 export const deviceTimeZone = (): string =>
   Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
@@ -22,10 +23,11 @@ export function useTimezoneSync() {
   useEffect(() => {
     const sync = async () => {
       const tz = deviceTimeZone();
-      if (tz === synced) return;
+      const session = synced;
+      if (tz === session.tz) return;
       try {
         await ApiService.put('/users/profile', { timezone: tz });
-        synced = tz;
+        session.tz = tz;
         // The server may have held another zone (the app was closed during
         // the move), so what was fetched before this may be the wrong day.
         for (const key of DAY_DEPENDENT_QUERIES) {
@@ -46,7 +48,7 @@ export function useTimezoneSync() {
 
 const DAY_DEPENDENT_QUERIES = ['dashboard', 'tasks', 'weekly-review', 'board'];
 
-/** Test seam: forget what was synced. */
+/** Called on sign-out: the next user's zone has not been sent yet. */
 export const resetTimezoneSync = () => {
-  synced = null;
+  synced = { tz: null };
 };

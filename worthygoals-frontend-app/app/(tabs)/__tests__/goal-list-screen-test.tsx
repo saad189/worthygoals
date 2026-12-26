@@ -17,7 +17,8 @@
  * instead of shipping.
  */
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { AppState } from 'react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import GoalListScreen from '../goal-list-screen';
 
@@ -122,6 +123,76 @@ describe('GoalListScreen', () => {
     render(<GoalListScreen />);
     fireEvent.press(screen.getByLabelText(`Open goal ${GOAL.title}`));
     expect(screen.queryByText(`Did you do it: ${TASK.title}`)).toBeNull();
+  });
+
+  // The next occurrence of a repeating task exists before its day comes.
+  // Answering it today left nothing for tomorrow.
+  describe('a task due on a later day', () => {
+    const on = (dueOn: string | null) => ({ ...TASK, dueOn });
+    const openGoal = () => fireEvent.press(screen.getByLabelText(`Open goal ${GOAL.title}`));
+
+    beforeEach(() => jest.useFakeTimers({ now: new Date(2026, 9, 21, 23, 30) }));
+    afterEach(() => {
+      jest.restoreAllMocks();
+      jest.useRealTimers();
+    });
+
+    it("shows tomorrow's as tomorrow, for VoiceOver too, and can't be answered", () => {
+      mockTasks = [on('2026-10-22')];
+      render(<GoalListScreen />);
+      openGoal();
+
+      expect(screen.getByText('tomorrow')).toBeTruthy();
+      expect(screen.queryByText('tap to answer ›')).toBeNull();
+      expect(screen.queryByLabelText(`Answer for ${TASK.title}`)).toBeNull();
+      const card = screen.getByLabelText(`${TASK.title}, tomorrow`);
+      expect(card.props.accessibilityState).toEqual({ disabled: true });
+      fireEvent.press(card);
+      expect(screen.queryByText(`Did you do it: ${TASK.title}`)).toBeNull();
+    });
+
+    it('shows a further day as a short date', () => {
+      mockTasks = [on('2026-10-28')];
+      render(<GoalListScreen />);
+      openGoal();
+      expect(screen.getByLabelText(/^Run 5k, .*28/)).toBeTruthy();
+      expect(screen.queryByText('tomorrow')).toBeNull();
+    });
+
+    it.each([['today', '2026-10-21'], ['an earlier day', '2026-10-20'], ['no day', null]])(
+      'still answers a task due %s',
+      (_when, dueOn) => {
+        mockTasks = [on(dueOn)];
+        render(<GoalListScreen />);
+        openGoal();
+        fireEvent.press(screen.getByLabelText(`Answer for ${TASK.title}`));
+        expect(screen.getByText(`Did you do it: ${TASK.title}`)).toBeTruthy();
+      },
+    );
+
+    it('is not opened by a link either', () => {
+      mockParams = { goalId: GOAL.id, taskId: TASK.id };
+      mockTasks = [on('2026-10-22')];
+      render(<GoalListScreen />);
+      expect(screen.getByLabelText('Back to goals')).toBeTruthy();
+      expect(screen.queryByText(`Did you do it: ${TASK.title}`)).toBeNull();
+      expect(mockSetParams).toHaveBeenCalledWith({ goalId: undefined, taskId: undefined });
+    });
+
+    it('becomes answerable when the app is reopened on its day', () => {
+      const listeners: Array<(state: string) => void> = [];
+      jest.spyOn(AppState, 'addEventListener').mockImplementation((_, fn) => {
+        listeners.push(fn as (state: string) => void);
+        return { remove: jest.fn() } as never;
+      });
+      mockTasks = [on('2026-10-22')];
+      render(<GoalListScreen />);
+      openGoal();
+
+      jest.setSystemTime(new Date(2026, 9, 22, 7, 0));
+      act(() => listeners.forEach((fn) => fn('active')));
+      expect(screen.getByLabelText(`Answer for ${TASK.title}`)).toBeTruthy();
+    });
   });
 
   describe('pause / let it go', () => {
