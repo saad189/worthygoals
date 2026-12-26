@@ -17,10 +17,11 @@ import { useAppTheme } from '@/hooks/useAppTheme';
 import { useGoals } from '@/hooks/useGoals';
 
 // In-voice "will confirm" lines (Hi-Fi: picking a personality feels like signing).
+// No day or clock time: the first task can be due today, or there may be none yet.
 const CONFIRM_LINE: Record<PersonalitySlug, string> = {
-  marcus: "I've got it. See you tomorrow at 8. Don't make me come looking.",
-  lyra: "I've got you. We start tomorrow — gently, but we start.",
-  goggs: 'LOCKED IN. 8AM. NO SNOOZE. SEE YOU THERE.',
+  marcus: "I've got it. You say it, I hold you to it. Don't make me come looking.",
+  lyra: "I've got you. We start when you're ready — gently, but we start.",
+  goggs: "LOCKED IN. NO SNOOZE. LET'S MOVE.",
 };
 
 export default function ConfirmScreen() {
@@ -62,12 +63,12 @@ export default function ConfirmScreen() {
   const { goals, loading } = useGoals();
   const needsFirstGoal = !loading && goals.length === 0;
 
-  // replace() alone swapped only the journey route: the root stack kept
-  // register-profile underneath, so Back from Home reopened the (already
-  // submitted) profile form. Clear the stack first.
+  // dismissTo, not dismissAll() + replace(): dismissAll pops only the journey's
+  // own nested stack. This drops the whole journey, back to the tabs when it was
+  // opened from the me tab, or puts the tabs in its place for a new user (the
+  // profile form has already replaced itself with the journey).
   const enter = (withGoal: boolean) => {
-    if (router.canDismiss()) router.dismissAll();
-    router.replace(
+    router.dismissTo(
       `/${ROUTE_NAMES.TABS.self}/${ROUTE_NAMES.TABS.HOME_SCREEN}` as never,
     );
     // Pushed on top of today, so Back (or Android's hardware back) from the

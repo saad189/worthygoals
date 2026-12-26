@@ -99,7 +99,7 @@ export default function NewPasswordScreen() {
 
             if (isPasswordResetSuccessful) {
                 showSuccessMessage('Password updated successfully!');
-                navigation.navigate(ROUTE_NAMES.AUTH.LOGIN);
+                navigation.navigate(ROUTE_NAMES.AUTH.LOGIN, { email });
             }
         } catch (error: any) {
             showErrorMessage(error.message);

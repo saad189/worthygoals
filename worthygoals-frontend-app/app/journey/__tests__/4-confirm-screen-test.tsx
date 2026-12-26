@@ -1,7 +1,8 @@
 /**
  * PRD §7.1: onboarding ends with a first goal. Confirming the mentor leads a
  * user with no goals into the wizard (mentor pre-selected) on top of today; a
- * user re-running onboarding with goals lands on today as before.
+ * user re-running onboarding with goals lands on today as before. What is left
+ * in the stack is onboardingNavigation-test's job: the router is a mock here.
  */
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react-native';
@@ -9,9 +10,7 @@ import { fireEvent, render, screen } from '@testing-library/react-native';
 import ConfirmScreen from '../4-confirm-screen';
 
 const mockRouter = {
-  canDismiss: jest.fn(() => true),
-  dismissAll: jest.fn(),
-  replace: jest.fn(),
+  dismissTo: jest.fn(),
   push: jest.fn(),
 };
 let mockGoals = { goals: [] as unknown[], loading: false, error: null as string | null };
@@ -40,11 +39,10 @@ describe('ConfirmScreen', () => {
     mockGoals = { goals: [], loading: false, error: null };
   });
 
-  it('clears the stack, lands on today, then opens the wizard with the mentor', () => {
+  it('lands on today, then opens the wizard with the mentor', () => {
     render(<ConfirmScreen />);
     fireEvent.press(screen.getByText("Let's go"));
-    expect(mockRouter.dismissAll).toHaveBeenCalled();
-    expect(mockRouter.replace).toHaveBeenCalledWith(TODAY);
+    expect(mockRouter.dismissTo).toHaveBeenCalledWith(TODAY);
     expect(mockRouter.push).toHaveBeenCalledWith({
       pathname: '/goal/goal-create-screen',
       params: { mentor: 'goggs', onboarding: 'true' },
@@ -54,7 +52,7 @@ describe('ConfirmScreen', () => {
   it('"Later" goes to today without the wizard', () => {
     render(<ConfirmScreen />);
     fireEvent.press(screen.getByText('Later'));
-    expect(mockRouter.replace).toHaveBeenCalledWith(TODAY);
+    expect(mockRouter.dismissTo).toHaveBeenCalledWith(TODAY);
     expect(mockRouter.push).not.toHaveBeenCalled();
   });
 
@@ -62,7 +60,7 @@ describe('ConfirmScreen', () => {
     mockGoals = { goals: [], loading: true, error: null };
     const { rerender } = render(<ConfirmScreen />);
     fireEvent.press(screen.getByRole('button', { name: "Let's go" }));
-    expect(mockRouter.replace).not.toHaveBeenCalled();
+    expect(mockRouter.dismissTo).not.toHaveBeenCalled();
 
     mockGoals = { goals: [], loading: false, error: null };
     rerender(<ConfirmScreen />);
@@ -79,7 +77,7 @@ describe('ConfirmScreen', () => {
     render(<ConfirmScreen />);
     expect(screen.getByText('Later')).toBeTruthy();
     fireEvent.press(screen.getByText("Let's go"));
-    expect(mockRouter.replace).toHaveBeenCalledWith(TODAY);
+    expect(mockRouter.dismissTo).toHaveBeenCalledWith(TODAY);
     expect(mockRouter.push).toHaveBeenCalledWith(
       expect.objectContaining({ pathname: '/goal/goal-create-screen' }),
     );
@@ -93,7 +91,7 @@ describe('ConfirmScreen', () => {
     render(<ConfirmScreen />);
     expect(screen.queryByText('Later')).toBeNull();
     fireEvent.press(screen.getByText("Let's go"));
-    expect(mockRouter.replace).toHaveBeenCalledWith(TODAY);
+    expect(mockRouter.dismissTo).toHaveBeenCalledWith(TODAY);
     expect(mockRouter.push).not.toHaveBeenCalled();
   });
 });
