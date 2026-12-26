@@ -148,12 +148,13 @@ export async function drainOutbox(): Promise<number> {
     for (const [i, entry] of queue.entries()) {
       // The day the user answered is the day it counts for, not the day the
       // phone got back online. Live requests leave it to the server's clock.
+      // A payload that names its own time (a task from an earlier day) keeps it.
       const answeredAt = new Date(entry.queuedAt).toISOString();
       try {
         if (entry.type === 'complete') {
-          await tasksService.complete(entry.taskId, { ...entry.payload, answeredAt });
+          await tasksService.complete(entry.taskId, { answeredAt, ...entry.payload });
         } else if (entry.type === 'explain') {
-          await tasksService.explain(entry.taskId, { ...entry.payload, answeredAt });
+          await tasksService.explain(entry.taskId, { answeredAt, ...entry.payload });
         } else {
           await userService.updateOnboarding(entry.choice);
         }

@@ -4,6 +4,7 @@ import { tasksService } from '@/services/tasks.service';
 import { enqueueExplain, isAlreadyDone, isRetryable } from '@/helpers/taskOutbox';
 import { ExplainTaskPayload } from '@/models';
 import { markTaskStatus } from '@/hooks/useTasks';
+import { endOfPastDay } from '@/helpers/DateUtil';
 import { track, trackTaskAnswered } from '@/services/observability';
 
 export function useExplainTask(
@@ -46,9 +47,12 @@ export function useExplainTask(
     },
   });
 
+  // `day` is the task's own ("YYYY-MM-DD"): an answer for an earlier one counts there.
   const explain = useCallback(
-    (taskId: string, payload: ExplainTaskPayload) => {
+    (taskId: string, answer: ExplainTaskPayload, day?: string | null) => {
       submittedAt.current = Date.now();
+      const answeredAt = endOfPastDay(day);
+      const payload = answeredAt ? { ...answer, answeredAt } : answer;
       void trackTaskAnswered({ outcome: 'not_done', miss_reason: payload.reason });
       mutation.mutate({ taskId, payload, answeredAt: submittedAt.current });
     },

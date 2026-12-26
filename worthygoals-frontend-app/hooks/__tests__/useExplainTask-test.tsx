@@ -100,4 +100,20 @@ describe('useExplainTask', () => {
       }),
     );
   });
+
+  // 00:30 on Monday: Sunday's answer belongs to Sunday, whether it is sent now or queued.
+  it('counts an answer for an earlier day on that day', async () => {
+    jest.useFakeTimers({ now: new Date(2026, 9, 19, 0, 30), doNotFake: ['setTimeout', 'setInterval', 'setImmediate'] });
+    mockedTasks.explain.mockRejectedValue(new AxiosError('Network Error', 'ERR_NETWORK'));
+    const { result } = renderHook(() => useExplainTask(), { wrapper });
+
+    act(() => result.current.explain('t1', { reason: 'forgot', freeText: 'Phone died.' }, '2026-10-18'));
+    const late = { ...{ reason: 'forgot', freeText: 'Phone died.' }, answeredAt: new Date(2026, 9, 18, 23, 59, 59, 999).toISOString() };
+    await waitFor(() => expect(mockedTasks.explain).toHaveBeenCalledWith('t1', late));
+    await waitFor(() => expect(enqueueExplain).toHaveBeenCalledWith('t1', late, Date.now()));
+
+    act(() => result.current.explain('t2', { reason: 'forgot', freeText: 'Phone died.' }, '2026-10-19'));
+    await waitFor(() => expect(mockedTasks.explain).toHaveBeenLastCalledWith('t2', { reason: 'forgot', freeText: 'Phone died.' }));
+    jest.useRealTimers();
+  });
 });

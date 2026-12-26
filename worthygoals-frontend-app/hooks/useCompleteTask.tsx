@@ -5,6 +5,7 @@ import { enqueueComplete, isAlreadyDone, isRetryable } from '@/helpers/taskOutbo
 import { syncPushToken } from '@/services/push.service';
 import { CompleteTaskPayload } from '@/models';
 import { markTaskStatus } from '@/hooks/useTasks';
+import { endOfPastDay } from '@/helpers/DateUtil';
 import { track, trackTaskAnswered } from '@/services/observability';
 
 export function useCompleteTask(
@@ -51,9 +52,12 @@ export function useCompleteTask(
     },
   });
 
+  // `day` is the task's own ("YYYY-MM-DD"): an answer for an earlier one counts there.
   const complete = useCallback(
-    (taskId: string, payload: CompleteTaskPayload) => {
+    (taskId: string, answer: CompleteTaskPayload, day?: string | null) => {
       submittedAt.current = Date.now();
+      const answeredAt = endOfPastDay(day);
+      const payload = answeredAt ? { ...answer, answeredAt } : answer;
       void trackTaskAnswered({ outcome: 'done' });
       mutation.mutate({ taskId, payload, answeredAt: submittedAt.current });
     },

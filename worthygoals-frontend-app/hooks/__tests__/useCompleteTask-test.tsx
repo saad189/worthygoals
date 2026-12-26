@@ -125,4 +125,20 @@ describe('useCompleteTask', () => {
     await waitFor(() => expect(result.current.safetyFlag).toBe(true));
     expect(track).not.toHaveBeenCalled();
   });
+
+  // 00:30 on Monday: Sunday's answer belongs to Sunday, whether it is sent now or queued.
+  it('counts an answer for an earlier day on that day', async () => {
+    jest.useFakeTimers({ now: new Date(2026, 9, 19, 0, 30), doNotFake: ['setTimeout', 'setInterval', 'setImmediate'] });
+    mockedTasks.complete.mockRejectedValue(new AxiosError('Network Error', 'ERR_NETWORK'));
+    const { result } = renderHook(() => useCompleteTask(), { wrapper });
+
+    act(() => result.current.complete('t1', { moodScore: 3 }, '2026-10-18'));
+    const late = { ...{ moodScore: 3 }, answeredAt: new Date(2026, 9, 18, 23, 59, 59, 999).toISOString() };
+    await waitFor(() => expect(mockedTasks.complete).toHaveBeenCalledWith('t1', late));
+    await waitFor(() => expect(enqueueComplete).toHaveBeenCalledWith('t1', late, Date.now()));
+
+    act(() => result.current.complete('t2', { moodScore: 3 }, '2026-10-19'));
+    await waitFor(() => expect(mockedTasks.complete).toHaveBeenLastCalledWith('t2', { moodScore: 3 }));
+    jest.useRealTimers();
+  });
 });

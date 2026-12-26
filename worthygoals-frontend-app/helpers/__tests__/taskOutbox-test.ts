@@ -102,6 +102,19 @@ describe('taskOutbox', () => {
     expect(mockedTasks.explain).toHaveBeenCalledWith('task-2', { reason: 'forgot', answeredAt });
   });
 
+  // An answer for yesterday's task, given today while offline.
+  it('keeps the note, and the day an entry names itself', async () => {
+    mockedTasks.explain.mockResolvedValue({} as any);
+    const payload = {
+      reason: 'forgot' as const,
+      freeText: 'Phone died.',
+      answeredAt: '2026-10-17T18:59:59.999Z',
+    };
+    await enqueueExplain('task-1', payload);
+    await drainOutbox();
+    expect(mockedTasks.explain).toHaveBeenCalledWith('task-1', payload);
+  });
+
   it('keeps an entry enqueued while a drain is in flight', async () => {
     let release: (() => void) | undefined;
     mockedTasks.complete.mockImplementationOnce(
