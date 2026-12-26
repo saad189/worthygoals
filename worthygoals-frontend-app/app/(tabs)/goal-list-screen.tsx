@@ -372,6 +372,12 @@ export default function GoalListScreen() {
     useLocalSearchParams<{ goalId?: string; taskId?: string }>();
   useEffect(() => {
     if (!linkGoalId) return;
+    // A sheet still up asks about the goal they were on, and acts on the one
+    // that's selected.
+    if (linkGoalId !== selectedGoalId) {
+      completionRef.current?.close();
+      explanationRef.current?.close();
+    }
     setSelectedGoalId(linkGoalId);
     if (goals.some((g: ApiGoal) => g.id === linkGoalId)) return;
     // Set on another device since the list was fetched: look once more, then

@@ -54,9 +54,10 @@ jest.mock('@/components/DidYouDoIt', () => ({
   },
 }));
 let mockFocused = true;
+let mockParams: { goalId?: string; taskId?: string } = {};
 jest.mock('expo-router', () => ({
   router: { setParams: jest.fn() },
-  useLocalSearchParams: () => ({}),
+  useLocalSearchParams: () => mockParams,
   useNavigation: () => ({
     navigate: jest.fn(),
     goBack: jest.fn(),
@@ -66,11 +67,12 @@ jest.mock('expo-router', () => ({
 }));
 
 const mockGoal = { id: 'g1', title: 'Run', status: 'active', mentorId: null };
+const mockOtherGoal = { ...mockGoal, id: 'g2', title: 'Read' };
 const mockTask = { id: 't1', title: '5k run', status: 'pending', updatedAt: new Date().toISOString() };
 let mockTasks: unknown[] = [mockTask];
 
 jest.mock('@/hooks/useGoals', () => ({
-  useGoals: () => ({ goals: [mockGoal], loading: false, error: null, refetch: jest.fn() }),
+  useGoals: () => ({ goals: [mockGoal, mockOtherGoal], loading: false, error: null, refetch: jest.fn() }),
   useSetGoalStatus: () => ({ setStatus: jest.fn(), updating: false }),
 }));
 jest.mock('@/hooks/useMentors', () => ({ useMentors: () => ({ mentors: [] }) }));
@@ -228,6 +230,21 @@ it.each([
   act(() => mockAnswered['Not today']('t1', false, recorded));
   expect(mockCloseExplain).toHaveBeenCalledTimes(closes);
   jest.useRealTimers();
+});
+
+// The tab bar stays in reach: with "Do you actually want this?" still up, a task
+// tapped on today showed it over that task's goal, and "Let it go" let that one go.
+it('closes a sheet about one goal when today opens another', () => {
+  mockTasks = [];
+  const { rerender } = render(<GoalListScreen />);
+  fireEvent.press(screen.getByLabelText(`Open goal ${mockGoal.title}`));
+  mockCloseExplain.mockClear();
+  mockCloseComplete.mockClear();
+  mockParams = { goalId: 'g2', taskId: 't9' };
+  rerender(<GoalListScreen />);
+  mockParams = {};
+  expect(mockCloseExplain).toHaveBeenCalledTimes(1);
+  expect(mockCloseComplete).toHaveBeenCalledTimes(1);
 });
 
 // The server may read the words after the user has gone back to the list, where
