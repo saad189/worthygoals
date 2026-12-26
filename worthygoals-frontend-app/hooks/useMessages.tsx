@@ -27,6 +27,8 @@ function makeClientMessageId() {
 export function useMessages(conversationId?: string) {
   const [messages, setMessages] = useState<ApiMessage[]>([]);
   const [loading, setLoading] = useState(false);
+  // The history has arrived at least once, so no messages means a new chat.
+  const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isMentorTyping, setIsMentorTyping] = useState(false);
 
@@ -90,6 +92,7 @@ export function useMessages(conversationId?: string) {
           )
           .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
       );
+      setLoaded(true);
     } catch (e: any) {
       setError(e?.message ?? "Failed to load messages");
     } finally {
@@ -264,6 +267,7 @@ export function useMessages(conversationId?: string) {
   return {
     messages,
     loading,
+    loaded,
     error,
     isMentorTyping,
     refresh,

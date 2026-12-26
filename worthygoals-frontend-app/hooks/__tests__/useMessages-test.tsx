@@ -278,3 +278,15 @@ describe('reconnect', () => {
     expect(result.current.isMentorTyping).toBe(true);
   });
 });
+
+it('does not call the chat loaded when its history failed to load', async () => {
+  mockList.mockRejectedValueOnce(new Error('offline'));
+  const { result, unmount } = await openChat();
+  // Connecting cleared the error, so nothing else says the load failed.
+  expect(result.current).toMatchObject({ loading: false, error: null, loaded: false });
+  unmount();
+
+  const second = await openChat();
+  expect(second.result.current.loaded).toBe(true);
+  second.unmount();
+});
