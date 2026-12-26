@@ -3,6 +3,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { Goal } from 'src/database/models';
 import { AiGatewayService } from 'src/core/ai/gateway/ai-gateway.service';
+import { SafetyService } from 'src/core/safety/safety.service';
 import { WeeklyReviewService } from '../weekly-review.service';
 import { UsersService } from '../../users/users.service';
 
@@ -55,6 +56,7 @@ describe('WeeklyReviewService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         WeeklyReviewService,
+        SafetyService,
         { provide: getRepositoryToken(Goal), useValue: goalRepo },
         { provide: UsersService, useValue: usersService },
         { provide: AiGatewayService, useValue: gateway },
@@ -95,6 +97,20 @@ describe('WeeklyReviewService', () => {
     expect(row.danger).toBe(false);
     expect(review.onTrackCount).toBe(1);
     expect(review.totalGoals).toBe(1);
+  });
+
+  it('answers a title that reads as a crisis with the help lines, not a mentor', async () => {
+    goalRepo.find.mockResolvedValue([
+      goal('g1', 'Stop thinking I want to die', [completionAt(0)], {
+        personalityId: 'goggs',
+        name: 'Goggs',
+      }),
+    ]);
+
+    const review = await service.getReview(USER_SUB);
+
+    expect(gateway.chat).not.toHaveBeenCalled();
+    expect(review.goals[0].commentary).toContain('988');
   });
 
   it('flags a goal with no completions this week as danger / down', async () => {

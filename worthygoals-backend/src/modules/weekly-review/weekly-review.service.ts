@@ -9,6 +9,7 @@ import {
   TaskStatus,
 } from 'src/common/constants';
 import { AiGatewayService } from 'src/core/ai/gateway/ai-gateway.service';
+import { SafetyService } from 'src/core/safety/safety.service';
 import { UsersService } from '../users/users.service';
 import {
   addDays,
@@ -86,6 +87,7 @@ export class WeeklyReviewService {
     @InjectRepository(Goal) private readonly goalRepo: Repository<Goal>,
     private readonly usersService: UsersService,
     private readonly gateway: AiGatewayService,
+    private readonly safety: SafetyService,
   ) {}
 
   async getReview(sub: string): Promise<WeeklyReviewDto> {
@@ -243,6 +245,11 @@ export class WeeklyReviewService {
     trend: WeekTrend,
     openToday: boolean,
   ): Promise<string> {
+    // The help lines, as when a task under this title is answered: neither a
+    // mentor nor a line below about reps should comment on it.
+    if (this.safety.isCrisisSignal(goalTitle))
+      return this.safety.getCrisisResponse();
+
     const key = thisWeekCount === 0 ? 'none' : trend;
     const fallback =
       FALLBACK[personalityId]?.[key] ?? FALLBACK[DEFAULT_PERSONALITY][key];
