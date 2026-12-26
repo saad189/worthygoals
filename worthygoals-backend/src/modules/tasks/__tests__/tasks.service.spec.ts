@@ -715,6 +715,14 @@ describe('TasksService', () => {
       expect(systemLines()[0]).toContain('Reply like this');
     });
 
+    // Half an emoji is not valid text: it reaches the provider as a lone \ud83c.
+    it('never cuts an emoji in half', async () => {
+      await miss({ costText: `x${'🏃'.repeat(300)}` });
+      const [deal] = systemLines();
+      expect(deal).toContain('🏃"');
+      expect(deal).not.toMatch(/\p{Surrogate}/u);
+    });
+
     it('is not sent when nothing was written, nor on a completion', async () => {
       await miss({ costText: ' ', benefitText: undefined });
       expect(systemLines()).toEqual([]);

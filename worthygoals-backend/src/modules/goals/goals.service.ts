@@ -188,9 +188,8 @@ export class GoalsService {
     timezone: string,
     em: EntityManager,
   ): Promise<void> {
-    // No recognisable cadence (every hand-filled "Skip" goal, and AI drafts the
-    // model read as one-off) still gets one one-off task: the app has no way to
-    // add a task, so a goal without one could never be worked on or completed.
+    // No recognisable cadence (the user left "how often" at once) still gets one
+    // one-off task, so a new goal has something to do today.
     // NONE is excluded from roll-forward, so this stays a single task.
     const frequency =
       this.mapRepeatFrequency(goal.repeatRule) ?? TaskRepeatFrequency.NONE;

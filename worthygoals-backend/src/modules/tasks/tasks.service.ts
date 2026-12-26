@@ -116,8 +116,9 @@ const dealLine = (
   ].flatMap(([label, text]) => {
     const said = text?.trim().replace(/\s+/g, ' ');
     // A text that reads as a crisis is never something to hold them to.
+    // Cut by whole characters: slice() would send half an emoji.
     return said && !unsafe(said)
-      ? [`${label}: "${said.slice(0, DEAL_TEXT_MAX)}"`]
+      ? [`${label}: "${[...said].slice(0, DEAL_TEXT_MAX).join('')}"`]
       : [];
   });
   if (!written.length) return null;
