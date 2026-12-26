@@ -24,6 +24,16 @@ class UserService {
             await setUserInStorage(data);
             return data;
         } catch (error: any) {
+            // The profile is already there (a first attempt that timed out here
+            // but finished on the server): use it, or the form is a dead end.
+            // A 409 for someone else's profile finds none and still throws.
+            if (error?.response?.status === HttpStatusCode.Conflict) {
+                const existing = await this.getProfile().catch(() => null);
+                if (existing) {
+                    identifyUser(existing.id);
+                    return existing;
+                }
+            }
             throw new Error(formatErrorMessage(error));
         }
     }
