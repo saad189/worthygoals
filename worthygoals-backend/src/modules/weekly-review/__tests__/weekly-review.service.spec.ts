@@ -115,6 +115,28 @@ describe('WeeklyReviewService', () => {
     expect(review.onTrackCount).toBe(0);
   });
 
+  // Signed on Saturday for Tuesdays and Thursdays: Sunday's review was red and
+  // told by the mentor that nothing got done. Oct 3 2026 is a Saturday.
+  it.each([
+    ['2026-10-06', false], // still to come
+    ['2026-09-24', false], // last week's
+    ['2026-10-01', true], // Thursday, unanswered
+  ])('with only a task due on %s, danger is %s', async (dueOn, danger) => {
+    jest.useFakeTimers({ now: new Date('2026-10-04T18:00:00Z') });
+    goalRepo.find.mockResolvedValue([
+      { id: 'g1', title: 'Swim', tasks: [{ dueOn }] },
+    ]);
+    const review = await service.getReview(USER_SUB);
+    jest.useRealTimers();
+    expect(review.goals[0].danger).toBe(danger);
+    expect(review.onTrackCount).toBe(danger ? 0 : 1);
+    expect(gateway.chat).toHaveBeenCalledTimes(danger ? 1 : 0);
+    if (!danger)
+      expect(review.goals[0].commentary).toBe(
+        'Nothing has been due so far this week.',
+      );
+  });
+
   it("resolves the goal's mentor and falls back to marcus when none is set", async () => {
     goalRepo.find.mockResolvedValue([
       goal('g3', 'lift', [completionAt(0)], {
