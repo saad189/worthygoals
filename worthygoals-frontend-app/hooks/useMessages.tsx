@@ -67,11 +67,16 @@ export function useMessages(conversationId?: string) {
 
     setLoading(true);
     setError(null);
+    const typing = typingTimeoutRef.current;
     try {
       const data = await messagesService.list({ conversationId });
       data.forEach(settleSend);
       // The reply came while we were away; its messageCreated never will.
-      if (data[data.length - 1]?.role === "mentor") {
+      // Typing that began since is for a newer message than this page holds.
+      if (
+        data[data.length - 1]?.role === "mentor" &&
+        typingTimeoutRef.current === typing
+      ) {
         clearTypingTimeout();
         setIsMentorTyping(false);
       }

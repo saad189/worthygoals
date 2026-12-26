@@ -263,4 +263,18 @@ describe('reconnect', () => {
 
     expect(result.current.isMentorTyping).toBe(false);
   });
+
+  it('keeps the indicator for a reply that started while the reload was loading', async () => {
+    const { result } = await openChat();
+    let finish!: (page: ApiMessage[]) => void;
+    mockList.mockReturnValue(new Promise((r) => (finish = r)));
+    await socket.open();
+    await socket.joined();
+
+    // The resent message is being answered; the page was read before it.
+    await socket.receive('mentorTyping', { conversationId: CONV });
+    await act(async () => finish([message('m1')]));
+
+    expect(result.current.isMentorTyping).toBe(true);
+  });
 });
