@@ -455,6 +455,14 @@ describe('GoalsService', () => {
         expect(taskRepo.remove).toHaveBeenCalledWith([older]);
       });
 
+      it('locks the tasks it reads, so an answer landing meanwhile survives', async () => {
+        taskRepo.find.mockResolvedValue([]);
+        await resume(GoalStatus.PAUSED);
+        expect(taskRepo.find).toHaveBeenCalledWith(
+          expect.objectContaining({ lock: { mode: 'pessimistic_write' } }),
+        );
+      });
+
       it('leaves a goal that already has work today alone, minus stale rows', async () => {
         const stale = task({
           id: 'a',

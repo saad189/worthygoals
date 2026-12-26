@@ -282,6 +282,9 @@ export class GoalsService {
     const tasks = await em.find(Task, {
       where: { goalId: goal.id },
       order: { occurrenceIndex: 'DESC', createdAt: 'DESC' },
+      // An answer landing meanwhile (the app syncs offline ones as it opens)
+      // would otherwise be undone by the save below, or deleted as unanswered.
+      lock: { mode: 'pessimistic_write' },
     });
     const parents = new Set(tasks.map((t) => t.parentTaskId));
     const older: Task[] = [];
