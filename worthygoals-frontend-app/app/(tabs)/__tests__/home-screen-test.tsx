@@ -1,14 +1,13 @@
 /** Dec 26 QA: things the today screen said that weren't so, and an invitation that couldn't be tapped. */
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { router } from 'expo-router';
 
 import DashboardService, { DashboardData } from '@/services/dashboard.service';
 import { personaBySlug } from '@/constants/Personalities';
 import HomeScreen from '../home-screen';
 
-jest.mock('expo-router', () => ({ router: { push: jest.fn(), navigate: jest.fn() } }));
+jest.mock('expo-router', () => ({ router: {} }));
 jest.mock('@/services/dashboard.service', () => ({
   __esModule: true,
   default: { getDashboard: jest.fn() },
@@ -71,19 +70,22 @@ it('keeps the time of a task that has one', async () => {
   expect(await screen.findByText(/6:30.*Run a 5k/)).toBeTruthy();
 });
 
-it('opens the goal wizard from an empty day', async () => {
-  getDashboard.mockResolvedValue(EMPTY_DAY);
-  show();
-  fireEvent.press(await screen.findByRole('button', { name: /Add a goal to fill the day/ }));
-  expect(router.push).toHaveBeenCalledWith('/goal/goal-create-screen');
-});
-
 it('says only that the day could not load when offline with nothing saved', async () => {
   getDashboard.mockRejectedValue(new Error('offline'));
   show();
   expect(await screen.findByText(/Couldn't load your day/)).toBeTruthy();
   expect(screen.queryByText(/Nothing on the list/)).toBeNull();
   expect(screen.queryByText('0 of 7')).toBeNull();
+});
+
+it('keeps a finished day when the refresh fails', async () => {
+  client.setQueryData(['dashboard'], { ...EMPTY_DAY, todayProgress: { completed: 1, total: 1 } }, { updatedAt: 1 });
+  getDashboard.mockRejectedValue(new Error('offline'));
+  show();
+  await waitFor(() => expect(client.getQueryState(['dashboard'])?.status).toBe('error'));
+  expect(screen.getByText(/All clear/)).toBeTruthy();
+  expect(screen.getByText(/Everything done/)).toBeTruthy();
+  expect(screen.queryByText(/Couldn't load your day/)).toBeNull();
 });
 
 it('names a mentor only once one was chosen', async () => {

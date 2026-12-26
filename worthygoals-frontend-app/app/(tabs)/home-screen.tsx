@@ -92,15 +92,18 @@ const DashboardScreen = () => {
   const progress =
     todayProgress.total === 0 ? 0 : todayProgress.completed / todayProgress.total;
   const remaining = Math.max(0, todayProgress.total - todayProgress.completed);
-  const failed = !!error && upNext.length === 0;
-  // Still loading, or failed with nothing cached: the zeros aren't the user's
-  // day, and "Nothing on the list" would be a guess.
-  const dayKnown = !loading && !(error && todayProgress.total === 0);
+  // Nothing to show for the day. A saved day with everything done isn't that:
+  // "Couldn't load your day" under "All clear" said both at once.
+  const failed = !!error && todayProgress.total === 0;
+  // While loading or failed the zeros aren't the user's day, and "Nothing on
+  // the list" would be a guess.
+  const dayKnown = !loading && !failed;
   const daysActive = weekCompletions.filter((c) => c > 0).length;
   const todayIdx = mondayIndex();
 
+  // navigate, not push: a double tap opened two wizards.
   const openGoalWizard = () =>
-    router.push(`/${ROUTE_NAMES.GOAL.self}/${ROUTE_NAMES.GOAL.GOAL_CREATE_SCREEN}` as never);
+    router.navigate(`/${ROUTE_NAMES.GOAL.self}/${ROUTE_NAMES.GOAL.GOAL_CREATE_SCREEN}` as never);
 
   const renderTask = (task: TaskSummary) => {
     const due = formatDueTime(task.dueDate);
