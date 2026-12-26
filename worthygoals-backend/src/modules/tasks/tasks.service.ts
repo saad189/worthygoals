@@ -546,15 +546,15 @@ export class TasksService {
       userMessage: string;
     },
   ): Promise<void> {
-    if (!personalityId) return;
-
+    // Before anything about the mentor: the resources are shown whoever it is,
+    // also when the app doesn't know.
     if (this.safetyService.isCrisisSignal(opts.safetyText)) {
       result.mentorReaction = this.safetyService.getCrisisResponse();
       result.safetyFlag = true;
       return;
     }
 
-    if (!this.aiGateway) return;
+    if (!personalityId || !this.aiGateway) return;
 
     try {
       const aiResp = await this.aiGateway.chat({

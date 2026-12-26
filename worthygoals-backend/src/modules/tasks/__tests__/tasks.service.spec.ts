@@ -407,6 +407,16 @@ describe('TasksService', () => {
       expect(aiGateway.chat).not.toHaveBeenCalled();
     });
 
+    // The app sends no personalityId for a goal whose mentor it doesn't know.
+    it('returns it without a mentor too', async () => {
+      safetyService.isCrisisSignal.mockReturnValue(true);
+      const result = await service.explain(SUB, TASK_ID, {
+        reason: ExplanationReason.COULDNT,
+        freeText: 'cant go on',
+      });
+      expect(result.safetyFlag).toBe(true);
+    });
+
     it('maps a unique violation to ConflictException', async () => {
       explanationRepo.save.mockRejectedValue(
         Object.assign(new Error('duplicate key value'), { code: '23505' }),
