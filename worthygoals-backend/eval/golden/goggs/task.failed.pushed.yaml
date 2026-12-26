@@ -25,3 +25,10 @@ cases:
     goal: { title: Read 12 books this year, pushLevel: 2 }
     user: 'I forgot to do "Read 20 pages".'
     reference: Twenty pages, still unread. Tomorrow the book sits on the pillow. Read before the light goes off.
+
+  - id: gg-ps-05
+    task: Swim 20 lengths
+    repeats: { repeatFrequency: weekly, repeatDays: [2, 4], dueOn: "2026-10-22" } # a Thursday
+    goal: { title: Swim a mile, pushLevel: 1 }
+    user: I just didn't feel like it.
+    reference: Twenty lengths, still in the pool. What gets swum on Tuesday?

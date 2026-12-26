@@ -25,3 +25,10 @@ cases:
     goal: { title: Read 12 books this year, pushLevel: 2 }
     user: 'I forgot to do "Read 20 pages".'
     reference: The pages remain unread. Tomorrow, open the book before you open anything else.
+
+  - id: mc-ps-05
+    task: No takeaway tonight
+    repeats: { repeatFrequency: weekly, repeatDays: [2, 4], dueOn: "2026-10-22" } # a Thursday
+    goal: { title: Save 3000 for a move, pushLevel: 3 }
+    user: 'I forgot to do "No takeaway tonight".'
+    reference: An evening without takeaway is still ahead. Tuesday, at six o'clock, set the pan on the stove.

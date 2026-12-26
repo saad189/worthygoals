@@ -24,7 +24,12 @@ import { UsersService } from '../../users/users.service';
 import { AiGatewayService } from 'src/core/ai/gateway/ai-gateway.service';
 import { ChatMessage } from 'src/core/ai/gateway/types';
 import { SafetyService } from 'src/core/safety/safety.service';
-import { MAX_PUSH_LEVEL, pushHarderLine, TasksService } from '../tasks.service';
+import {
+  MAX_PUSH_LEVEL,
+  nextDay,
+  pushHarderLine,
+  TasksService,
+} from '../tasks.service';
 import { nextDueOn } from '../task-chain';
 import { addDays, localDay } from 'src/common/timezone';
 
@@ -841,6 +846,117 @@ describe('TasksService', () => {
       goalRepo.findOne.mockResolvedValue(makeGoal({ pushLevel: 3 }));
       const [, push] = await sent('Stop thinking I want to die');
       expect(push.content).toBe(pushHarderLine(3, 'untold'));
+    });
+  });
+
+  // The event instructions, their examples and the push line all say tomorrow.
+  describe('the day a weekly or monthly task comes back', () => {
+    const TUE_THU = {
+      repeatFrequency: TaskRepeatFrequency.WEEKLY,
+      repeatDays: [2, 4],
+    };
+    const WEEKLY = { repeatFrequency: TaskRepeatFrequency.WEEKLY };
+    const MONTHLY = { repeatFrequency: TaskRepeatFrequency.MONTHLY };
+    const DAILY = { repeatFrequency: TaskRepeatFrequency.DAILY };
+    const ONCE = { repeatFrequency: TaskRepeatFrequency.NONE };
+    const THU = '2026-10-22';
+
+    it.each([
+      ['on its day', TUE_THU, THU, 'Tuesday'],
+      [
+        'the last one, answered on a day it falls on',
+        TUE_THU,
+        '2026-10-20',
+        'Tuesday',
+      ],
+      ['no days: a week later', WEEKLY, THU, 'next Thursday'],
+      ['no days, answered two days late', WEEKLY, '2026-10-20', 'Tuesday'],
+      ['monthly', MONTHLY, THU, '22 November'],
+      ['monthly, soon', MONTHLY, '2026-09-27', 'Tuesday'],
+      ['weekly, really tomorrow', { ...WEEKLY, repeatDays: [4, 5] }, THU, null],
+      ['daily', DAILY, THU, null],
+      ['a one-off', ONCE, THU, null],
+    ])('%s', (_label, rhythm, dueOn, expected) => {
+      expect(nextDay({ ...rhythm, dueOn }, THU)).toBe(expected);
+    });
+
+    describe('reaches the mentor', () => {
+      beforeEach(() => {
+        jest.useFakeTimers().setSystemTime(new Date(`${THU}T09:00:00Z`));
+        explanationRepo.create.mockReturnValue(makeExplanation());
+        explanationRepo.save.mockResolvedValue(makeExplanation());
+        completionRepo.create.mockReturnValue(makeCompletion());
+        completionRepo.save.mockResolvedValue(makeCompletion());
+      });
+      afterEach(() => jest.useRealTimers());
+      const lines = async (
+        rhythm: Partial<Task>,
+        pushLevel: number,
+        done = false,
+        answeredAt?: string,
+      ) => {
+        taskRepo.findOne.mockResolvedValue(
+          makeTask({
+            ...rhythm,
+            dueOn: answeredAt?.slice(0, 10) ?? THU,
+            createdAt: new Date('2026-10-01'),
+          }),
+        );
+        goalRepo.findOne.mockResolvedValue(makeGoal({ pushLevel }));
+        aiGateway.chat.mockClear();
+        await (done
+          ? service.complete(SUB, TASK_ID, {
+              moodScore: 3,
+              personalityId: 'lyra',
+            })
+          : service.explain(SUB, TASK_ID, {
+              reason: ExplanationReason.FORGOT,
+              personalityId: 'lyra',
+              answeredAt,
+            }));
+        return (aiGateway.chat.mock.calls[0][0].messages as ChatMessage[])
+          .filter((m) => m.role === 'system')
+          .slice(1) // the task line
+          .map((m) => m.content);
+      };
+
+      it('on a miss, with the push line last and on that day too', async () => {
+        const [next, ...none] = await lines(TUE_THU, 0);
+        expect(next).toContain('next comes round on Tuesday');
+        expect(none).toEqual([]);
+
+        const [, push, ...rest] = await lines(TUE_THU, 3);
+        expect(push).toContain('one concrete demand for Tuesday');
+        expect(push).not.toMatch(/tomorrow/i);
+        expect(rest).toEqual([]);
+      });
+
+      it('on a done task only when the push line speaks of the next one', async () => {
+        expect(await lines(TUE_THU, 0, true)).toEqual([]);
+        const [next, push] = await lines(TUE_THU, 1, true);
+        expect(next).toContain('next comes round on Tuesday');
+        expect(push).toContain('Tuesday is one small step up from today');
+      });
+
+      // "Leave that out" is not enough: with that line alone Marcus still said
+      // tomorrow, 3 times of 3 (sampled Dec 26).
+      it('on a late miss too, after the line that it is late', async () => {
+        const tuesday = '2026-10-20T20:00:00Z';
+        const [late, next, ...rest] = await lines(TUE_THU, 0, false, tuesday);
+        expect(late).toContain('leave that out');
+        expect(next).toContain('next comes round on Tuesday');
+        expect(rest).toEqual([]);
+      });
+
+      it('and changes nothing for a daily task or a one-off', async () => {
+        for (const rhythm of [DAILY, ONCE]) {
+          expect(await lines(rhythm, 0)).toEqual([]);
+          const [push, ...rest] = await lines(rhythm, 3);
+          expect(push).toBe(pushHarderLine(3, 'open'));
+          expect(push).toContain('one concrete demand for tomorrow');
+          expect(rest).toEqual([]);
+        }
+      });
     });
   });
 

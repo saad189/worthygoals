@@ -76,6 +76,39 @@ const lateLine = (day: string, today: string): string | null =>
     ? null
     : `The user is answering for ${day === addDays(today, -1) ? 'yesterday' : 'a day before yesterday'}, not for today. Never say it happened today. What the instructions above say about when the task comes back does not hold here: leave that out.`;
 
+/**
+ * The day a weekly or monthly task comes back, in words, when that is not
+ * tomorrow. Null for a daily one, and for a one-off: a missed one really is
+ * back tomorrow.
+ *
+ * Counted past today, not from it: an answer given late can fall on a day the
+ * task comes round again, and that one is already on the list.
+ */
+export const nextDay = (
+  task: Pick<Task, 'repeatFrequency' | 'repeatDays' | 'dueOn'>,
+  today: string,
+): string | null => {
+  if (
+    task.repeatFrequency !== TaskRepeatFrequency.WEEKLY &&
+    task.repeatFrequency !== TaskRepeatFrequency.MONTHLY
+  )
+    return null;
+  const tomorrow = addDays(today, 1);
+  const next = nextDueOn(task.dueOn ?? today, task, tomorrow);
+  if (next === tomorrow) return null;
+  const week = addDays(today, 7);
+  const words = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'UTC',
+    ...(next <= week ? { weekday: 'long' } : { day: 'numeric', month: 'long' }),
+  }).format(new Date(next));
+  // A week from today has today's own name.
+  return next === week ? `next ${words}` : words;
+};
+
+/** Caller system line: the event instructions and their examples say tomorrow. */
+const nextLine = (day: string): string =>
+  `This task is not on tomorrow's list: after today it next comes round on ${day}. Wherever the instructions or examples above say tomorrow, ${day} is meant: say ${day}, never tomorrow.`;
+
 type Unsafe = (text: string) => boolean;
 
 /**
@@ -144,8 +177,13 @@ const PUSH_HARDER_STYLE = [
 export const pushHarderLine = (
   n: number,
   opening: keyof typeof PUSH_OPENING,
+  /** nextDay. Said here too: the last line won over nextLine (sampled Dec 26). */
+  day?: string | null,
 ): string =>
-  `The user has asked ${n} time${n === 1 ? '' : 's'} to be pushed harder on this goal (level ${n} of ${MAX_PUSH_LEVEL}). For this goal this overrides any instruction or example above to be gentle, normalise, reassure or ask what they did instead; do not reuse the shape of those examples. Reply like this: ${PUSH_OPENING[opening]} ${PUSH_HARDER_STYLE[n - 1]} Never set anything for today or tonight: you do not know how late it is for them. Stay in your own voice. Speak about the task, never about who they are or what they "chose", "skipped" or "didn't" do: no cruelty, no shaming, no verdict on their character.`;
+  `The user has asked ${n} time${n === 1 ? '' : 's'} to be pushed harder on this goal (level ${n} of ${MAX_PUSH_LEVEL}). For this goal this overrides any instruction or example above to be gentle, normalise, reassure or ask what they did instead; do not reuse the shape of those examples. Reply like this: ${PUSH_OPENING[opening]} ${PUSH_HARDER_STYLE[n - 1]} Never set anything for today or tonight: you do not know how late it is for them. Stay in your own voice. Speak about the task, never about who they are or what they "chose", "skipped" or "didn't" do: no cruelty, no shaming, no verdict on their character.`.replace(
+    /tomorrow/gi,
+    day ?? '$&',
+  );
 
 const DEAL_TEXT_MAX = 200;
 
@@ -186,6 +224,8 @@ export const reactionLines = (o: {
   unsafe: Unsafe;
   /** lateLine */
   late?: string | null;
+  /** nextDay */
+  next?: string | null;
   /** dealLine, for a miss they chose. */
   deal?: string | null;
 }): string[] => {
@@ -194,9 +234,11 @@ export const reactionLines = (o: {
   return [
     taskLine(task, quoted(o.goal.title, TITLE_MAX, o.unsafe)),
     o.late,
+    // A finished task is only told about tomorrow by the push line.
+    o.next && (!o.done || o.goal.pushLevel > 0) ? nextLine(o.next) : null,
     o.deal,
     o.goal.pushLevel > 0
-      ? pushHarderLine(o.goal.pushLevel, o.done ? 'done' : miss)
+      ? pushHarderLine(o.goal.pushLevel, o.done ? 'done' : miss, o.next)
       : null,
   ].filter((line): line is string => !!line);
 };
@@ -394,6 +436,7 @@ export class TasksService {
 
     const { answeredAt, ...fields } = dto;
     const at = answerTime(answeredAt, task);
+    const today = localDay(user.timezone);
     // Each occurrence of a repeating task is its own row, so it completes like
     // any other; materializeRecurringTasks creates the next one. Leaving
     // repeating tasks pending meant the scheduler never rolled them forward.
@@ -414,7 +457,8 @@ export class TasksService {
         goal,
         done: true,
         unsafe: this.unsafe,
-        late: lateLine(localDay(user.timezone, at), localDay(user.timezone)),
+        late: lateLine(localDay(user.timezone, at), today),
+        next: nextDay(task, today),
       }),
       event: 'task.completed',
       userMessage: dto.reflection || 'I completed the task.',
@@ -515,6 +559,7 @@ export class TasksService {
         done: false,
         unsafe: this.unsafe,
         late: lateLine(day, today),
+        next: nextDay(task, today),
         deal,
       }),
       event,
