@@ -253,9 +253,11 @@ export class WeeklyReviewService {
       .map((r) => `${REASON_WORDS[r]}: ${skipReasons[r]}`)
       .join(', ');
 
+    // With the difference: 3 against 1 was told "one more than last week".
+    const by = Math.abs(thisWeekCount - lastWeekCount);
     const summary =
       `Goal: ${goalTitle}. This week: whole task done ${thisWeekCount} time(s), ` +
-      `skipped ${skipsThisWeek} time(s); last week: done ${lastWeekCount} time(s). Trend: ${trend}.` +
+      `skipped ${skipsThisWeek} time(s); last week: done ${lastWeekCount} time(s). Trend: ${trend}${by ? ` by ${by}` : ''}.` +
       (reasons ? ` Reasons given for the skips: ${reasons}.` : '');
 
     try {

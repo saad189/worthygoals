@@ -341,7 +341,7 @@ describe('WeeklyReviewService', () => {
       await service.getReview(USER_SUB);
       expect(gateway.chat.mock.calls[0][0].messages).toEqual([
         { role: 'system', content: expect.stringContaining('is one day') },
-        { role: 'user', content: expect.stringMatching(/Trend: up\.$/) },
+        { role: 'user', content: expect.stringMatching(/Trend: up by 1\.$/) },
       ]);
     });
   });
