@@ -250,6 +250,82 @@ export function DeadlineField({ value, onChange }: { value: string; onChange: (v
   );
 }
 
+/** Something on the line, or not. Also on goal edit; the wizard and it each keep the two values. */
+export function StakeField({
+  on,
+  onToggle,
+  amount,
+  onChange,
+  disabled = false,
+}: {
+  on: boolean;
+  onToggle: (on: boolean) => void;
+  amount: string;
+  onChange: (v: string) => void;
+  disabled?: boolean;
+}) {
+  const { colors, space, radius, fonts, fontSizes } = useAppTheme();
+  return (
+    <View style={{ gap: space['5'] }}>
+      <Pressable
+        onPress={() => onToggle(!on)}
+        disabled={disabled}
+        accessibilityRole="switch"
+        accessibilityLabel="Put something on the line"
+        accessibilityState={{ checked: on, disabled }}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: space['3'] }}
+      >
+        <View
+          style={{
+            width: 22,
+            height: 22,
+            borderRadius: radius.sm,
+            borderWidth: 1.5,
+            borderColor: on ? colors.primary : colors.border,
+            backgroundColor: on ? colors.primary : 'transparent',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          {on ? <Icon name="check" size={13} color="white" /> : null}
+        </View>
+        {/* Wraps: at the largest text it ran off the right edge. */}
+        <Text variant="label" style={styles.flex}>
+          Put something on the line
+        </Text>
+      </Pressable>
+
+      {on ? (
+        <TextInput
+          value={amount}
+          onChangeText={onChange}
+          editable={!disabled}
+          maxLength={8} // the column is numeric(10,2)
+          keyboardType="number-pad"
+          placeholder="Amount you forfeit if you quit (e.g. 50)"
+          placeholderTextColor={colors.textMuted}
+          accessibilityLabel="Stake amount"
+          style={{
+            fontFamily: fonts.mono,
+            fontSize: fontSizes.base,
+            color: colors.text,
+            backgroundColor: colors.surface,
+            borderRadius: radius.md,
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: colors.border,
+            paddingHorizontal: space['4'],
+            paddingVertical: space['3'],
+          }}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+/** The amount to store; none when it is off, blank or not a number above 0. */
+export const stakeOf = (on: boolean, amount: string): number | null =>
+  on && Number(amount) > 0 ? Number(amount) : null;
+
 // The first goal only: when the mentor will turn up. "If notifications are on"
 // is true for everyone. The app asks only after the first finished task, and a
 // person on their second account here may have said no already. The mentor is
@@ -293,7 +369,7 @@ function CheckInField() {
 }
 
 export default function GoalProposeScreen() {
-  const { colors, space, radius, fonts, fontSizes } = useAppTheme();
+  const { space } = useAppTheme();
   const navigation = useNavigation<StackNavigationProp<ParamListBase>>();
   const { raw, skip, mentor, onboarding } = useLocalSearchParams<{ raw: string; skip?: string; mentor?: string; onboarding?: string }>();
   const { proposal, loading, error, propose } = useGoalProposal();
@@ -344,7 +420,6 @@ export default function GoalProposeScreen() {
   const canProceed = fields.title.trim().length >= 2;
 
   const handleNext = () => {
-    const stakeAmount = stakeOn ? Number(stake) : undefined;
     navigation.navigate(ROUTE_NAMES.GOAL.GOAL_PERSONALITY_SCREEN, {
       goalData: JSON.stringify({
         title: fields.title.trim(),
@@ -353,7 +428,7 @@ export default function GoalProposeScreen() {
         benefitText: fields.benefitText.trim() || undefined,
         failureText: fields.failureText.trim() || undefined,
         deadline: fields.deadline.trim() || undefined,
-        stakeAmount: stakeAmount && stakeAmount > 0 ? stakeAmount : undefined,
+        stakeAmount: stakeOf(stakeOn, stake) ?? undefined,
         category,
         repeatRule: draftRepeats
           ? proposal?.repeatRule
@@ -439,54 +514,7 @@ export default function GoalProposeScreen() {
           {draftRepeats ? null : <RepeatField value={repeat} onChange={setRepeat} />}
           <CategoryField value={category} onChange={setCategory} />
 
-          <Pressable
-            onPress={() => setStakeOn((s) => !s)}
-            accessibilityRole="switch"
-            accessibilityLabel="Put something on the line"
-            accessibilityState={{ checked: stakeOn }}
-            style={{ flexDirection: 'row', alignItems: 'center', gap: space['3'] }}
-          >
-            <View
-              style={{
-                width: 22,
-                height: 22,
-                borderRadius: radius.sm,
-                borderWidth: 1.5,
-                borderColor: stakeOn ? colors.primary : colors.border,
-                backgroundColor: stakeOn ? colors.primary : 'transparent',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-            >
-              {stakeOn ? (
-                <Icon name="check" size={13} color="white" />
-              ) : null}
-            </View>
-            <Text variant="label">Put something on the line</Text>
-          </Pressable>
-
-          {stakeOn ? (
-            <TextInput
-              value={stake}
-              onChangeText={setStake}
-              maxLength={8} // the column is numeric(10,2)
-              keyboardType="number-pad"
-              placeholder="Amount you forfeit if you quit (e.g. 50)"
-              placeholderTextColor={colors.textMuted}
-              accessibilityLabel="Stake amount"
-              style={{
-                fontFamily: fonts.mono,
-                fontSize: fontSizes.base,
-                color: colors.text,
-                backgroundColor: colors.surface,
-                borderRadius: radius.md,
-                borderWidth: StyleSheet.hairlineWidth,
-                borderColor: colors.border,
-                paddingHorizontal: space['4'],
-                paddingVertical: space['3'],
-              }}
-            />
-          ) : null}
+          <StakeField on={stakeOn} onToggle={setStakeOn} amount={stake} onChange={setStake} />
 
           {onboarding === 'true' ? <CheckInField /> : null}
         </View>

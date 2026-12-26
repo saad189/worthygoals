@@ -9,7 +9,7 @@
  * a goal cascades to its tasks, completions and explanations.
  *
  * A goal also has what the wizard asked for: cost, reward, cost of quitting,
- * deadline, mentor. With kind=task and no id the screen adds a task instead.
+ * deadline, stake, mentor. With kind=task and no id the screen adds a task instead.
  */
 import React, { useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
@@ -26,7 +26,7 @@ import { useMentors } from '@/hooks/useMentors';
 import { useTasks } from '@/hooks/useTasks';
 import { goalsApiService } from '@/services/goals.service';
 import { tasksService } from '@/services/tasks.service';
-import { DeadlineField, TEXT_MAX } from './goal-propose-screen';
+import { DeadlineField, StakeField, stakeOf, TEXT_MAX } from './goal-propose-screen';
 
 type Params = { kind?: string; id?: string; goalId?: string };
 
@@ -68,6 +68,8 @@ export default function GoalEditScreen() {
   // opened isn't shown empty, and Save can't clear a field nobody touched.
   const [texts, setTexts] = useState<Partial<Record<TextKey, string>>>({});
   const [deadline, setDeadline] = useState<string>(); // '' once removed
+  const [stakeOn, setStakeOn] = useState<boolean>();
+  const [stake, setStake] = useState<string>();
   const [mentor, setMentor] = useState<PersonalitySlug>();
   const [easedOff, setEasedOff] = useState(false);
   const [repeat, setRepeat] = useState<Repeat>('none');
@@ -90,6 +92,10 @@ export default function GoalEditScreen() {
   const setText = (key: TextKey) => (v: string) => setTexts((t) => ({ ...t, [key]: v }));
   // The day itself: read as an instant it can land on the one before.
   const day = deadline ?? goal?.deadline?.slice(0, 10) ?? '';
+  const oldStake = goal?.stakeAmount && goal.stakeAmount > 0 ? goal.stakeAmount : null;
+  const onLine = stakeOn ?? !!oldStake;
+  const amount = stake ?? (oldStake ? String(oldStake) : '');
+  const newStake = stakeOf(onLine, amount);
   const goalMentor = mentors.find((m) => m.id === goal?.mentorId)?.slug;
   const pushLevel = goal?.pushLevel ?? 0;
 
@@ -108,6 +114,7 @@ export default function GoalEditScreen() {
     await goalsApiService.update(goalId, {
       ...changed,
       ...(deadline !== undefined && { deadline: deadline || null }),
+      ...(newStake !== oldStake && { stakeAmount: newStake }),
       ...(mentorId !== undefined && { mentorId }),
       ...(easedOff && { pushLevel: 0 }),
     });
@@ -176,7 +183,8 @@ export default function GoalEditScreen() {
       <Header
         eyebrow={adding ? 'new task' : `edit ${noun}`}
         title={adding ? 'Add a task.' : isGoal ? 'Reshape the goal.' : 'Reshape the task.'}
-        onBack={busy ? undefined : () => router.back()}
+        onBack={() => router.back()}
+        backDisabled={busy}
       />
 
       {/* Nothing in the form takes a tap while saving: it would look chosen
@@ -226,6 +234,16 @@ export default function GoalEditScreen() {
                 />
               ) : null}
             </View>
+            {/* Not on a goal they let go: it would read as money owed. */}
+            {goal.status === 'archived' ? null : (
+              <StakeField
+                on={onLine}
+                onToggle={setStakeOn}
+                amount={amount}
+                onChange={setStake}
+                disabled={busy}
+              />
+            )}
             <View style={{ gap: space['2'] }}>
               <Text variant="eyebrow">WHO HOLDS YOU TO THIS</Text>
               {PERSONALITIES.map((p) => (

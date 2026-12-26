@@ -441,6 +441,8 @@ describe('GoalsService', () => {
       it.each([
         [{ deadline: null }, 0],
         [{ deadline: 'someday' }, 1],
+        [{ stakeAmount: null }, 0],
+        [{ stakeAmount: '50' }, 1],
         [{ costText: 'x'.repeat(1001) }, 1],
         [{ pushLevel: 0 }, 0],
         [{ pushLevel: null }, 1],

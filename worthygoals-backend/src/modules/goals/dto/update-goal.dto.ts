@@ -3,6 +3,7 @@ import {
   IsDateString,
   IsEnum,
   IsInt,
+  IsNumber,
   IsOptional,
   Min,
   ValidateIf,
@@ -11,7 +12,7 @@ import { GoalStatus } from 'src/common/constants';
 import { CreateGoalDto } from './create-goal.dto';
 
 export class UpdateGoalDto extends PartialType(
-  OmitType(CreateGoalDto, ['deadline'] as const),
+  OmitType(CreateGoalDto, ['deadline', 'stakeAmount'] as const),
 ) {
   @IsOptional()
   @IsEnum(GoalStatus)
@@ -26,6 +27,16 @@ export class UpdateGoalDto extends PartialType(
   @IsOptional()
   @IsDateString()
   deadline?: string | null;
+
+  @ApiPropertyOptional({
+    type: Number,
+    nullable: true,
+    example: 50,
+    description: 'null removes the stake',
+  })
+  @IsOptional()
+  @IsNumber()
+  stakeAmount?: number | null;
 
   @ApiPropertyOptional({
     example: 0,

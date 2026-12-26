@@ -212,6 +212,60 @@ describe('GoalEditScreen', () => {
       ).toMatch(/14.*2027/);
     });
 
+    // The wizard asked for it, the goal page showed it, and nothing changed it.
+    describe('the stake', () => {
+      const field = () => screen.queryByLabelText('Stake amount');
+      const toggle = () => fireEvent.press(screen.getByText('Put something on the line'));
+      const staked = (more = {}) => {
+        mockGoals = [{ ...DEAL, stakeAmount: 50, ...more }];
+        render(<GoalEditScreen />);
+      };
+
+      it('is changed', async () => {
+        staked();
+        expect(field()?.props).toMatchObject({ value: '50', maxLength: 8 });
+        fireEvent.changeText(field()!, '80');
+        await press('Save');
+        expect(sent()).toEqual({ stakeAmount: 80 });
+      });
+
+      it.each([
+        ['switched off', toggle],
+        ['emptied', () => fireEvent.changeText(field()!, '')],
+      ])('is removed when %s', async (_how, remove) => {
+        staked();
+        remove();
+        await press('Save');
+        expect(sent()).toEqual({ stakeAmount: null });
+      });
+
+      it('is added to a goal that had none', async () => {
+        staked({ stakeAmount: undefined });
+        expect(field()).toBeNull();
+        toggle();
+        fireEvent.changeText(field()!, '20');
+        await press('Save');
+        expect(sent()).toEqual({ stakeAmount: 20 });
+      });
+
+      it('is left as it is on a goal they let go', async () => {
+        staked({ status: 'archived' });
+        expect(screen.queryByText('Put something on the line')).toBeNull();
+        await press('Save');
+        expect(sent()).toEqual({});
+      });
+    });
+
+    it('keeps BACK in its place, but dead, while saving', async () => {
+      let done!: (v: unknown) => void;
+      (goalsApiService.update as jest.Mock).mockReturnValueOnce(new Promise((r) => (done = r)));
+      render(<GoalEditScreen />);
+      await press('Save');
+      fireEvent.press(screen.getByRole('button', { name: 'Go back' }));
+      expect(router.back).not.toHaveBeenCalled();
+      await act(async () => done({}));
+    });
+
     // Tapped while saving, it looked chosen and was never sent.
     it('takes no changes while it is saving', async () => {
       let done!: (v: unknown) => void;
