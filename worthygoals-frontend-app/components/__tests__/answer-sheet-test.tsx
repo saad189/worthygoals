@@ -5,13 +5,13 @@ import { Text, View } from 'react-native';
 
 import AnswerSheet, { once } from '../AnswerSheet';
 
-let mockOnAnimate: (from: number, to: number) => void;
+let mockSheet: { onAnimate: (from: number, to: number) => void; onClose: () => void };
 jest.mock('@gorhom/bottom-sheet', () => {
   const { ScrollView } = require('react-native');
   return {
     __esModule: true,
-    default: (p: { children: unknown; onAnimate: typeof mockOnAnimate }) => {
-      mockOnAnimate = p.onAnimate;
+    default: (p: typeof mockSheet & { children: unknown }) => {
+      mockSheet = p;
       return p.children;
     },
     BottomSheetScrollView: ScrollView,
@@ -49,8 +49,12 @@ it('is all VoiceOver finds while open, and nothing of it while closed', () => {
   expect(found()).toEqual([true, false]);
   // iOS reads this one; the query above is satisfied by Android's as well.
   expect(screen.UNSAFE_getByProps({ accessibilityElementsHidden: true })).toBeTruthy();
-  act(() => mockOnAnimate(-1, 0));
+  act(() => mockSheet.onAnimate(-1, 0));
   expect(found()).toEqual([false, true]);
-  act(() => mockOnAnimate(0, -1));
+  // On its way down it can still come back, with the resources or caught by the
+  // finger, and gorhom says nothing about that: it never got to closed.
+  act(() => mockSheet.onAnimate(0, -1));
+  expect(found()).toEqual([false, true]);
+  act(() => mockSheet.onClose());
   expect(found()).toEqual([true, false]);
 });

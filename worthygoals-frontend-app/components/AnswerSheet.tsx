@@ -140,11 +140,16 @@ const AnswerSheet = forwardRef<AnswerSheetHandle, Props>(
           // which hid every option from VoiceOver (and from the E2E flows).
           accessible={false}
           backdropComponent={renderBackdrop}
-          onClose={onClose}
+          // Closed only once it's down: one caught on its way, by the finger or
+          // by the resources, comes back up without another onAnimate.
+          onClose={() => {
+            setIsOpen(false);
+            onClose();
+          }}
           // However it closes, the keyboard goes with it.
           onAnimate={(_from, to) => {
-            setIsOpen(to !== -1);
             if (to === -1) Keyboard.dismiss();
+            else setIsOpen(true);
           }}
           keyboardBlurBehavior="restore"
           handleIndicatorStyle={{ backgroundColor: colors.border }}
