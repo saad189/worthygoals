@@ -9,9 +9,8 @@ import { StyleSheet, TextInput as RNTextInput, View } from 'react-native';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { ParamListBase } from '@react-navigation/native';
-import Svg, { Path } from 'react-native-svg';
 
-import { Button, Header, Screen, StepDots, Text, TextInput } from '@/components/ui';
+import { Button, Header, Icon, Screen, StepDots, Text, TextInput } from '@/components/ui';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { ROUTE_NAMES } from '@/constants/Routes';
 import { track } from '@/services/observability';
@@ -86,17 +85,7 @@ export default function GoalCreateScreen() {
             label="Hold to talk"
             variant="secondary"
             onPress={() => inputRef.current?.focus()}
-            icon={
-              <Svg width={14} height={14} viewBox="0 0 14 14">
-                <Path
-                  d="M7 1.5v8 M3.5 5v3a3.5 3.5 0 007 0V5 M2 12.5h10"
-                  stroke={colors.text}
-                  strokeWidth={1.4}
-                  fill="none"
-                  strokeLinecap="round"
-                />
-              </Svg>
-            }
+            icon={<Icon name="microphone" size={14} />}
             style={{ flex: 1 }}
           />
           <Button label="Next →" onPress={() => goPropose()} disabled={!canProceed} style={{ flex: 1 }} />
