@@ -57,6 +57,12 @@ export class GoalWeekRowDto {
     description: "The goal's mentor reacting to the week, in voice.",
   })
   commentary!: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Set when the title reads as a crisis. commentary is then the help lines, from no mentor.',
+  })
+  safetyFlag?: boolean;
 }
 
 export class WeeklyReviewDto {

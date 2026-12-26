@@ -1470,6 +1470,8 @@ export interface components {
             danger: boolean;
             /** @description The goal's mentor reacting to the week, in voice. */
             commentary: string;
+            /** @description Set when the title reads as a crisis. commentary is then the help lines, from no mentor. */
+            safetyFlag?: boolean;
         };
         WeeklyReviewDto: {
             /** @description Monday 00:00 of the week under review (ISO). */

@@ -87,6 +87,18 @@ it.each([
   expect(screen.queryByText('—')).toBeNull();
 });
 
+// The help lines came under the mentor's face and in the mentor's type.
+it.each([
+  [true, 1, 0],
+  [false, 0, 1],
+])('gives the help lines in no mentor\'s name: safetyFlag %s', (safetyFlag, resources, faces) => {
+  mockGoals = [{ ...row(), safetyFlag, commentary: 'Call or text 988.' }];
+  render(<ReviewScreen />);
+  expect(screen.getByText('Call or text 988.')).toBeTruthy();
+  expect(screen.queryAllByText('Resources')).toHaveLength(resources);
+  expect(screen.queryAllByText('M')).toHaveLength(faces);
+});
+
 describe('why the week had skips', () => {
   it.each([
     [{ couldnt: 0, forgot: 2, chose_not_to: 1 }, '3 skips: forgot twice, chose not to once.'],

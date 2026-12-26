@@ -110,7 +110,10 @@ describe('WeeklyReviewService', () => {
     const review = await service.getReview(USER_SUB);
 
     expect(gateway.chat).not.toHaveBeenCalled();
-    expect(review.goals[0].commentary).toContain('988');
+    expect(review.goals[0]).toMatchObject({
+      safetyFlag: true,
+      commentary: expect.stringContaining('988'),
+    });
   });
 
   it('flags a goal with no completions this week as danger / down', async () => {

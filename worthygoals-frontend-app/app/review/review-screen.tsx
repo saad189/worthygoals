@@ -12,6 +12,7 @@ import { View, StyleSheet, RefreshControl, ViewStyle } from "react-native";
 import { router } from "expo-router";
 import Svg, { Path } from "react-native-svg";
 import { Screen, Text, Card, Button, Header, MentorAvatar } from "@/components/ui";
+import CrisisResources from "@/components/CrisisResources";
 import { useAppTheme } from "@/hooks/useAppTheme";
 import { usePull } from "@/hooks/usePull";
 import { useWeeklyReview } from "@/hooks/useWeeklyReview";
@@ -110,8 +111,12 @@ function GoalReviewRow({ row }: { row: GoalWeekRow }) {
   return (
     <Card style={cardStyle}>
       <View style={styles.rowTop}>
-        <MentorAvatar mentor={slug} size={26} />
-        <Text variant="label" style={styles.rowTitle} numberOfLines={1}>
+        {row.safetyFlag ? null : <MentorAvatar mentor={slug} size={26} />}
+        <Text
+          variant="label"
+          style={[styles.rowTitle, row.safetyFlag ? { marginLeft: 0 } : null]}
+          numberOfLines={1}
+        >
           {row.title}
         </Text>
         {/* No change is the flat icon alone: a dash beside it read "- -". */}
@@ -127,13 +132,17 @@ function GoalReviewRow({ row }: { row: GoalWeekRow }) {
           {skips}
         </Text>
       ) : null}
-      <Text
-        variant="body"
-        color="text"
-        style={[{ marginTop: space["2"] }, voice, { borderRadius: radius.xs }]}
-      >
-        {row.commentary}
-      </Text>
+      {row.safetyFlag ? (
+        <CrisisResources text={row.commentary} style={{ marginTop: space["2"] }} />
+      ) : (
+        <Text
+          variant="body"
+          color="text"
+          style={[{ marginTop: space["2"] }, voice, { borderRadius: radius.xs }]}
+        >
+          {row.commentary}
+        </Text>
+      )}
     </Card>
   );
 }

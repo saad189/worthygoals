@@ -205,19 +205,24 @@ export class WeeklyReviewService {
     const nothingDueLine = openToday.length
       ? 'Nothing to count yet. Today is still open.'
       : 'Nothing has been due so far this week.';
+    // The help lines, as when a task under this title is answered: neither a
+    // mentor nor a fallback line about reps should comment on it.
+    const safetyFlag = !nothingDue && this.safety.isCrisisSignal(goal.title);
     const commentary = nothingDue
       ? nothingDueLine
-      : await this.generateCommentary(
-          userId,
-          personalityId,
-          goal.title,
-          thisWeekCount,
-          lastWeekCount,
-          skips.length,
-          skipReasons,
-          trend,
-          openToday.length > 0,
-        );
+      : safetyFlag
+        ? this.safety.getCrisisResponse()
+        : await this.generateCommentary(
+            userId,
+            personalityId,
+            goal.title,
+            thisWeekCount,
+            lastWeekCount,
+            skips.length,
+            skipReasons,
+            trend,
+            openToday.length > 0,
+          );
 
     return {
       goalId: goal.id,
@@ -231,6 +236,7 @@ export class WeeklyReviewService {
       trend,
       danger,
       commentary,
+      safetyFlag,
     };
   }
 
@@ -245,11 +251,6 @@ export class WeeklyReviewService {
     trend: WeekTrend,
     openToday: boolean,
   ): Promise<string> {
-    // The help lines, as when a task under this title is answered: neither a
-    // mentor nor a line below about reps should comment on it.
-    if (this.safety.isCrisisSignal(goalTitle))
-      return this.safety.getCrisisResponse();
-
     const key = thisWeekCount === 0 ? 'none' : trend;
     const fallback =
       FALLBACK[personalityId]?.[key] ?? FALLBACK[DEFAULT_PERSONALITY][key];

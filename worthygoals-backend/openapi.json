@@ -4070,6 +4070,10 @@
           "commentary": {
             "type": "string",
             "description": "The goal's mentor reacting to the week, in voice."
+          },
+          "safetyFlag": {
+            "type": "boolean",
+            "description": "Set when the title reads as a crisis. commentary is then the help lines, from no mentor."
           }
         },
         "required": [
