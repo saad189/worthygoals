@@ -298,7 +298,7 @@ export function StakeField({
       {on ? (
         <TextInput
           value={amount}
-          onChangeText={onChange}
+          onChangeText={(v) => onChange(plainNumber(v))}
           editable={!disabled}
           maxLength={8} // the column is numeric(10,2)
           keyboardType="number-pad"
@@ -321,6 +321,12 @@ export function StakeField({
     </View>
   );
 }
+
+/** What was typed, as a plain number: an Arabic or Persian keypad has its own digits. */
+const plainNumber = (v: string) =>
+  v
+    .replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) & 15))
+    .replace(/[^\d.]/g, '');
 
 /** The amount to store; none when it is off, blank or not a number above 0. */
 export const stakeOf = (on: boolean, amount: string): number | null =>

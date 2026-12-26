@@ -240,6 +240,16 @@ describe('GoalEditScreen', () => {
         expect(sent()).toEqual({ stakeAmount: null });
       });
 
+      // An Arabic or Persian keypad types these. They read as no number at all,
+      // so changing the amount removed it.
+      it.each(['\u0668\u0660', '\u06f8\u06f0', ' 80\u200f'])('is changed when typed as %s', async (typed) => {
+        staked();
+        fireEvent.changeText(field()!, typed);
+        expect(field()?.props.value).toBe('80');
+        await press('Save');
+        expect(sent()).toEqual({ stakeAmount: 80 });
+      });
+
       it('is added to a goal that had none', async () => {
         staked({ stakeAmount: undefined });
         expect(field()).toBeNull();
