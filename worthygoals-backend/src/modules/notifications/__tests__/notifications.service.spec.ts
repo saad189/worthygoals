@@ -392,12 +392,16 @@ describe('NotificationsService', () => {
     const ask = (
       lastTs: string | null,
       goals: { total: number; active: number; lastTs: string | null },
+      tasks: object = { next: null, missed: null },
     ) => {
       (logRepo.manager as any).query.mockResolvedValueOnce(
         lastTs ? [{ userId: USER_ID, lastTs }] : [],
       );
-      (tokenRepo.manager as any).query.mockResolvedValueOnce([goals]);
-      return service.shouldReEngage(USER_ID);
+      (tokenRepo.manager as any).query
+        .mockReset()
+        .mockResolvedValueOnce([goals])
+        .mockResolvedValueOnce([tasks]);
+      return service.shouldReEngage(USER_ID, 'UTC');
     };
 
     it.each([
@@ -410,6 +414,16 @@ describe('NotificationsService', () => {
       await expect(ask(last, { total, active, lastTs: goalTs })).resolves.toBe(
         expected,
       );
+    });
+
+    // Tuesdays and Thursdays, both done: by Monday it is four quiet days.
+    it.each([
+      ['nothing was due since', { next: true, missed: false }, false],
+      ['a day was missed since', { next: true, missed: true }, true],
+      ['nothing is coming', { next: null, missed: null }, true],
+    ])('quiet, and %s', async (_, tasks, expected) => {
+      const goals = { total: 1, active: 1, lastTs: daysAgo(20) };
+      await expect(ask(daysAgo(4), goals, tasks)).resolves.toBe(expected);
     });
   });
 

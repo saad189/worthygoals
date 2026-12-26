@@ -206,7 +206,7 @@ export class NotificationsService {
    * time: the job was queued up to a day ago. Someone who paused or let go of
    * every goal was promised no nudges; someone who never made one was not.
    */
-  async shouldReEngage(userId: number): Promise<boolean> {
+  async shouldReEngage(userId: number, tz: string): Promise<boolean> {
     const [[activity], [goals]] = await Promise.all([
       this.lastActivity([userId]),
       this.tokenRepo.manager.query(
@@ -220,9 +220,24 @@ export class NotificationsService {
     if (goals.total > 0 && goals.active === 0) return false;
     // Making or changing a goal is also coming back.
     const quietSince = Date.now() - LAPSE_DAYS * DAY_MS;
-    return [activity?.lastTs, goals.lastTs].every(
+    const quiet = [activity?.lastTs, goals.lastTs].every(
       (ts) => !ts || new Date(ts).getTime() <= quietSince,
     );
+    if (!quiet || !activity?.lastTs) return quiet;
+    // Between Thursday's swim and Tuesday's nobody is late: with a repeating
+    // task still to come, only a day missed since they were here is a lapse.
+    const [tasks] = await this.tokenRepo.manager.query(
+      `
+      SELECT bool_or(t."repeatFrequency" <> 'none' AND t."dueOn" >= $2) AS next,
+             bool_or(t."repeatFrequency" = 'none'
+                     OR (t."dueOn" < $2 AND t."dueOn" > $3)) AS missed
+        FROM tasks t
+        JOIN goals g ON g.id = t."goalId"
+       WHERE g."userId" = $1 AND g.status = 'active' AND t.status = 'pending'
+      `,
+      [userId, localDay(tz), localDay(tz, new Date(activity.lastTs))],
+    );
+    return !tasks.next || tasks.missed;
   }
 
   /**
