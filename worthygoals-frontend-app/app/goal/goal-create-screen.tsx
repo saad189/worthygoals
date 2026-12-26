@@ -6,7 +6,7 @@
  * warm-paper ui/ primitives (U5).
  */
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { ParamListBase } from '@react-navigation/native';
@@ -15,6 +15,9 @@ import { Button, Header, Screen, StepDots, Text, TextInput } from '@/components/
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { ROUTE_NAMES } from '@/constants/Routes';
 import { track } from '@/services/observability';
+
+const RAW_MAX = 1000; // ProposeGoalDto.raw
+const FULL = "That's all that fits. The short version is enough.";
 
 export default function GoalCreateScreen() {
   const { colors, space, radius, fonts, fontSizes } = useAppTheme();
@@ -54,8 +57,11 @@ export default function GoalCreateScreen() {
 
       <TextInput
         value={raw}
-        onChangeText={setRaw}
-        maxLength={1000} // ProposeGoalDto.raw
+        onChangeText={(v) => {
+          setRaw(v);
+          if (v.length >= RAW_MAX) AccessibilityInfo.announceForAccessibility(FULL);
+        }}
+        maxLength={RAW_MAX}
         multiline
         scrollEnabled={false} // a long text grows the page, which scrolls
         autoFocus
@@ -78,6 +84,11 @@ export default function GoalCreateScreen() {
           textAlignVertical: 'top',
         }}
       />
+      {raw.length >= RAW_MAX ? (
+        <Text variant="muted" style={{ marginTop: space['2'] }}>
+          {FULL}
+        </Text>
+      ) : null}
 
       <View style={{ marginTop: space['8'], gap: space['2'] }}>
         <Button label="Next →" onPress={() => goPropose()} disabled={!canProceed} />

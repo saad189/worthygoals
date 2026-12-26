@@ -50,7 +50,12 @@ it('onboarding entry: goal_wizard_started fires once, Skip keeps the onboarding 
   );
 });
 
-it('stops at the 1000 characters the draft endpoint accepts', () => {
+it('stops at the 1000 characters the draft endpoint accepts, and says so', () => {
   render(<GoalCreateScreen />);
-  expect(screen.getByLabelText('Describe your goal').props.maxLength).toBe(1000);
+  const field = screen.getByLabelText('Describe your goal');
+  expect(field.props.maxLength).toBe(1000);
+  fireEvent.changeText(field, 'x'.repeat(999));
+  expect(screen.queryByText(/That's all that fits/)).toBeNull();
+  fireEvent.changeText(field, 'x'.repeat(1000));
+  expect(screen.getByText("That's all that fits. The short version is enough.")).toBeTruthy();
 });
