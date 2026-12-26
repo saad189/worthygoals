@@ -85,7 +85,7 @@ function variantStyle(variant: TextVariant, t: AppTheme): { style: TextStyle; co
  * Oct 17). Reading copy keeps most of the scale; display headlines, already
  * 30pt+, keep the least. Callers can still pass maxFontSizeMultiplier.
  */
-const MAX_SCALE: Record<TextVariant, number> = {
+export const MAX_SCALE: Record<TextVariant, number> = {
   display: 1.3,
   title: 1.5,
   body: 2,

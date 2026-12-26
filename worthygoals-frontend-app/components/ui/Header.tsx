@@ -23,7 +23,6 @@ type Props = {
 
 export default function Header({ title, eyebrow, align = 'left', onBack, right, style }: Props) {
   const { space, colors } = useAppTheme();
-  const alignment = align === 'center' ? 'center' : 'flex-start';
   return (
     <View style={[{ marginBottom: space['5'] }, style]}>
       {onBack ? (
@@ -40,8 +39,11 @@ export default function Header({ title, eyebrow, align = 'left', onBack, right, 
         </Pressable>
       ) : null}
       <View style={{ flexDirection: 'row', alignItems: 'flex-end' }}>
-        {/* flex:1 keeps center-aligned titles centred and left titles flush-left. */}
-        <View style={{ flex: 1, alignItems: alignment }}>
+        {/* flex:1 keeps center-aligned titles centred and left titles flush-left;
+            textAlign places them. The lines stay full width: iOS clips text to
+            its box, and one hugging the title cut the lean off its last italic
+            letter ("board"). */}
+        <View style={{ flex: 1 }}>
           {eyebrow ? (
             <Text variant="eyebrow" style={{ marginBottom: space['2'], textAlign: align }}>
               {eyebrow}

@@ -11,13 +11,13 @@ import React, { useState } from 'react';
 import {
   Pressable,
   StyleSheet,
-  TextInput,
   TextInputProps,
   View,
   ViewStyle,
 } from 'react-native';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import Text from './Text';
+import TextInput from './TextInput';
 
 type Props = Omit<TextInputProps, 'style'> & {
   label: string;
