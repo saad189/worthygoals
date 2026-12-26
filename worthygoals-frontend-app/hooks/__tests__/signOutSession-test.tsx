@@ -1,12 +1,15 @@
 /**
  * Sign-out only cleared the phone, so the refresh token stayed valid for weeks.
- * AuthService and the API client are real; only the network is faked.
+ * AuthService, the push service and the API client are real; only the network
+ * and the device are faked.
  */
 import React from 'react';
 import { act, renderHook } from '@testing-library/react-native';
 import axios from 'axios';
+import * as Notifications from 'expo-notifications';
 
 import { ACCESS_TOKEN, REFRESH_TOKEN } from '@/constants';
+import ApiService from '@/services/api.service';
 import { AuthProvider, useAuth } from '../useAuth';
 
 const mockStore = new Map<string, unknown>();
@@ -23,10 +26,16 @@ jest.mock('@/services/UserService', () => ({
   __esModule: true,
   default: { getProfile: jest.fn().mockResolvedValue({ id: 1 }) },
 }));
-jest.mock('@/services/push.service', () => ({
-  syncPushToken: jest.fn(),
-  unregisterPushToken: jest.fn(),
-  forgetPushToken: jest.fn(),
+let mockIsDevice = false;
+jest.mock('expo-device', () => ({
+  __esModule: true,
+  get isDevice() {
+    return mockIsDevice;
+  },
+}));
+jest.mock('expo-constants', () => ({
+  __esModule: true,
+  default: { expoConfig: { extra: { eas: { projectId: 'p' } } } },
 }));
 jest.mock('@/services/observability', () => ({
   identifyUser: jest.fn(),
@@ -129,4 +138,68 @@ it('makes no call for a deleted account', async () => {
   await act(() => auth.current.logout({ accountDeleted: true }));
   expect(post).not.toHaveBeenCalled();
   expect(auth.current.isAuthenticated).toBe(false);
+});
+
+// It went through the API client: 10 s for the call, 10 more for a refresh, and
+// then sign-out's own 3.
+describe('on a phone that gets pushes', () => {
+  const register = jest.spyOn(ApiService, 'post');
+  const isUnregister = (url: string) => url.endsWith('/notifications/token/unregister');
+  const signedInWithPush = async () => {
+    const auth = await signedIn();
+    await act(async () => undefined);
+    expect(register).toHaveBeenCalledTimes(1);
+    return auth;
+  };
+
+  beforeEach(() => {
+    mockIsDevice = true;
+    register.mockReset().mockResolvedValue({ data: {} } as never);
+    jest.mocked(Notifications.getPermissionsAsync).mockResolvedValue({ status: 'granted' } as never);
+  });
+  afterEach(() => {
+    mockIsDevice = false;
+  });
+
+  it('gives up on a server that never answers after 3 seconds in all', async () => {
+    const auth = await signedInWithPush();
+    post.mockImplementation(
+      (_url, _body, options) =>
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new axios.AxiosError('timeout')), options?.timeout),
+        ),
+    );
+    jest.useFakeTimers();
+    try {
+      await act(async () => {
+        void auth.current.logout();
+        await jest.advanceTimersByTimeAsync(3010);
+      });
+    } finally {
+      jest.useRealTimers();
+    }
+    expect(auth.current.isAuthenticated).toBe(false);
+    expect(mockStore.size).toBe(0);
+    expect(post.mock.calls.filter(([url]) => isUnregister(url))).toHaveLength(1);
+  });
+
+  it('removes the push token, then ends the session, with an expired access token', async () => {
+    const auth = await signedInWithPush();
+    const done: unknown[] = [];
+    post.mockImplementation(async (url, body, options) => {
+      if (isRefresh(url)) return { data: { accessToken: 'fresh', idToken: 'id' } };
+      if (options?.headers?.Authorization !== 'Bearer fresh') throw refused();
+      done.push([url.split('/').pop(), body]);
+      return { data: undefined };
+    });
+    await act(() => auth.current.logout());
+
+    expect(done).toEqual([
+      ['unregister', { token: 'ExponentPushToken[test]' }],
+      ['logout', undefined],
+    ]);
+    // Refused once, refreshed once.
+    expect(post).toHaveBeenCalledTimes(4);
+    expect(mockStore.size).toBe(0);
+  });
 });

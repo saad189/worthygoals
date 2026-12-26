@@ -2,7 +2,7 @@ import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
-import ApiService from './api.service';
+import ApiService, { postBeforeSignOut } from './api.service';
 import { ROUTE_NAMES } from '@/constants/Routes';
 
 // Mirrors the backend NotificationJobData.kind union (notification-job.types.ts).
@@ -88,12 +88,12 @@ async function doSyncPushToken({ prompt }: { prompt: boolean }): Promise<void> {
 }
 
 /** Deactivate this device's token server-side — call before clearing auth on logout. */
-export async function unregisterPushToken(): Promise<void> {
+export async function unregisterPushToken(deadline: number): Promise<void> {
   const { token } = synced;
   if (token) {
     try {
       // Body, not path: a token in the URL lands in every access log.
-      await ApiService.post(`${TOKEN_ENDPOINT}/unregister`, { token });
+      await postBeforeSignOut(`${TOKEN_ENDPOINT}/unregister`, deadline, { token });
     } catch {
       // Best-effort: a failed unregister just means the token expires naturally.
     }

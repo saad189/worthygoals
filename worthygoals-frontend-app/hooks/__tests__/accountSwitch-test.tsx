@@ -20,6 +20,7 @@ jest.mock('expo-constants', () => ({
 jest.mock('@/services/api.service', () => ({
   __esModule: true,
   default: { get: jest.fn(), post: jest.fn(), put: jest.fn() },
+  postBeforeSignOut: jest.fn(),
 }));
 jest.mock('@/services/UserService', () => ({
   __esModule: true,
