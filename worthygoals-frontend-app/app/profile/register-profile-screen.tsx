@@ -17,9 +17,7 @@ import {
   Keyboard,
 } from "react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";
-import { useNavigation } from "expo-router";
-import { ParamListBase } from "@react-navigation/native";
-import { StackNavigationProp } from "@react-navigation/stack";
+import { router } from "expo-router";
 
 import { Button, Card, Field, Header, Screen, Text } from "@/components/ui";
 import { ROUTE_NAMES } from "@/constants/Routes";
@@ -88,7 +86,6 @@ function formReducer(state: FormState, action: FormAction): FormState {
 }
 
 export default function RegisterProfileScreen() {
-  const navigation = useNavigation<StackNavigationProp<ParamListBase>>();
   const { colors, space } = useAppTheme();
   const { isLoading, setLoading } = useLoader();
   const { showErrorMessage, showInfoMessage } = useToast();
@@ -183,11 +180,14 @@ export default function RegisterProfileScreen() {
       setUserProfile(createdProfile);
       showInfoMessage("Profile Completed!");
 
-      // New user → run the personality-match funnel (U4). The funnel's confirm
-      // screen resets into the tabs once a mentor + tone are chosen.
-      navigation.navigate(ROUTE_NAMES.JOURNEY.self, {
-        screen: ROUTE_NAMES.JOURNEY.INTRO_SCREEN,
-      });
+      // New user → run the personality-match funnel (U4). Replaced, not pushed:
+      // a submitted form must not be one swipe back. A profile that already
+      // existed may have a mentor, and then there is nothing left to set up.
+      router.replace(
+        (createdProfile.personalityId
+          ? `/${ROUTE_NAMES.TABS.self}/${ROUTE_NAMES.TABS.HOME_SCREEN}`
+          : `/${ROUTE_NAMES.JOURNEY.self}/${ROUTE_NAMES.JOURNEY.INTRO_SCREEN}`) as never
+      );
     } catch (error: any) {
       showErrorMessage(error.message);
     } finally {

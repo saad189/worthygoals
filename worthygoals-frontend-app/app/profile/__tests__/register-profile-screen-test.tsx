@@ -5,7 +5,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import userService from '@/services/UserService';
 import RegisterProfileScreen from '../register-profile-screen';
 
-jest.mock('expo-router', () => ({ useNavigation: () => ({ navigate: jest.fn() }) }));
+jest.mock('expo-router', () => ({ router: { replace: jest.fn() } }));
 jest.mock('@react-native-community/datetimepicker', () => 'DateTimePicker');
 jest.mock('@/services/UserService', () => ({
   __esModule: true,
