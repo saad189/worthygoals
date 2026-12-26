@@ -27,6 +27,8 @@ export default function AuthLayout() {
       <Stack.Screen
         name={ROUTE_NAMES.AUTH.LOGIN}
         options={{
+          // Hidden here, but it labels the back button of the next screen.
+          title: "Sign in",
           headerShown: false,
           animationTypeForReplace: "push",
           animation: slide('slide_from_left'),
@@ -35,6 +37,7 @@ export default function AuthLayout() {
       <Stack.Screen
         name={ROUTE_NAMES.AUTH.REGISTER}
         options={{
+          title: "Create account",
           headerShown: false,
           animationTypeForReplace: "push",
           animation: slide('slide_from_right'),

@@ -14,7 +14,7 @@ import {
 } from "react-native";
 import { StackNavigationProp } from "@react-navigation/stack";
 import { ParamListBase } from "@react-navigation/native";
-import { useNavigation } from "expo-router";
+import { useLocalSearchParams, useNavigation } from "expo-router";
 
 import { Button, Field, Header, Screen, Text } from "@/components/ui";
 import { APP_NAME } from "@/constants/Brand";
@@ -44,6 +44,9 @@ export default function LoginScreen() {
   });
   const [rememberMe, setRememberMe] = useState<boolean>(false);
 
+  // Set when arriving from the code screen or a password reset.
+  const { email: carriedEmail } = useLocalSearchParams<{ email?: string }>();
+
   const { isAuthenticated, login } = useAuth();
   const { showErrorMessage, showInfoMessage } = useToast();
 
@@ -55,7 +58,7 @@ export default function LoginScreen() {
         // Email only — the password is never persisted.
         const { email: rememberedEmail, rememberMe } =
           await getRememberedSignIn();
-        setEmail({ value: rememberedEmail, error: "" });
+        setEmail({ value: carriedEmail || rememberedEmail, error: "" });
         setRememberMe(rememberMe);
       } catch (error) {
         showErrorMessage((error as Error).message);
@@ -63,7 +66,7 @@ export default function LoginScreen() {
     };
 
     if (!isAuthenticated) checkSavedCredentials();
-  }, [isAuthenticated]);
+  }, [isAuthenticated, carriedEmail]);
 
   const onLoginPressed = () => {
     const emailError = emailValidator(email.value);
@@ -98,7 +101,9 @@ export default function LoginScreen() {
         }).catch(() => undefined); // prefill is a convenience; never block sign-in
         await login(email.value);
       } else {
-        showInfoMessage("The email is not verified yet!");
+        showInfoMessage(
+          "This email isn't confirmed yet. Enter the code we sent, or ask for a new one."
+        );
         navigation.navigate(ROUTE_NAMES.AUTH.self, {
           screen: ROUTE_NAMES.AUTH.VERIFY_EMAIL_SCREEN,
           params: { email: email.value },

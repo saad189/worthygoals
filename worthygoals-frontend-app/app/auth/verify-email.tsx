@@ -65,7 +65,7 @@ export default function VerifyEmailScreen() {
             await authService.verifyEmail({ email, code: formState.code.value });
 
             showSuccessMessage('Email Verified!');
-            navigation.navigate(ROUTE_NAMES.AUTH.LOGIN);
+            navigation.navigate(ROUTE_NAMES.AUTH.LOGIN, { email });
         } catch (error: any) {
             showErrorMessage(error.message);
         } finally {
