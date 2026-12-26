@@ -207,6 +207,8 @@ describe.each(['Yes', 'Not today'])('an answer that comes back late to the "%s" 
     expect(sheet.taskTitle).toBe('Stretch');
     act(() => mockAnswered[which]('t2', false));
     expect(close).toHaveBeenCalledTimes(1);
+    // It's still on screen, on its way down.
+    expect(sheet.taskTitle).toBe('Stretch');
     mockSendingId = null;
   });
 });

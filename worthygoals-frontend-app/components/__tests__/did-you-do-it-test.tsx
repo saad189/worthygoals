@@ -11,17 +11,23 @@ jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: ({ children }: { children: unknown }) => children,
 }));
 
-const ask = (taskDay: string) =>
-  render(
-    <DidYouDoIt
-      visible
-      taskTitle="Run"
-      taskDay={taskDay}
-      onYes={jest.fn()}
-      onNotToday={jest.fn()}
-      onDismiss={jest.fn()}
-    />,
-  );
+// iOS draws a modal until it has faded out; jest's takes it away at once.
+jest.mock('react-native/Libraries/Modal/Modal', () => ({
+  __esModule: true,
+  default: (p: object) =>
+    require('react').createElement(require('react-native').View, { ...p, visible: undefined }),
+}));
+
+const question = (task: { taskTitle?: string; taskDay?: string }) => (
+  <DidYouDoIt
+    visible={!!task.taskTitle}
+    {...task}
+    onYes={jest.fn()}
+    onNotToday={jest.fn()}
+    onDismiss={jest.fn()}
+  />
+);
+const ask = (taskDay: string) => render(question({ taskTitle: 'Run', taskDay }));
 
 beforeEach(() => jest.useFakeTimers({ now: new Date(2026, 9, 19, 0, 30) }));
 afterEach(() => jest.useRealTimers());
@@ -31,6 +37,13 @@ it('names the day, and does not say today', () => {
   expect(screen.getByText('Run · Oct 18')).toBeTruthy();
   expect(screen.getByText('No')).toBeTruthy();
   expect(screen.queryByText('Not today')).toBeNull();
+});
+
+it('keeps its words while it fades out', () => {
+  const { rerender } = ask('2026-10-18');
+  rerender(question({}));
+  expect(screen.getByText('Run · Oct 18')).toBeTruthy();
+  expect(screen.getByText('No')).toBeTruthy();
 });
 
 it("keeps its words for today's task", () => {
