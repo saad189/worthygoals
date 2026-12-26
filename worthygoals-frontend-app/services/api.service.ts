@@ -98,6 +98,10 @@ const doRefreshAccessToken = async (): Promise<string | null> => {
       idToken,
     } = data;
 
+    // Signed out (or switched account) while this was in flight: storing the
+    // answer would put the previous user's session back on the device.
+    if ((await Storage.getItem(REFRESH_TOKEN)) !== refreshToken) return null;
+
     await Promise.all([
       Storage.setItem(ACCESS_TOKEN, newAccessToken),
       Storage.setItem(ID_TOKEN, idToken),
