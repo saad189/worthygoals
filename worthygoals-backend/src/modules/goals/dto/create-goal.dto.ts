@@ -70,7 +70,9 @@ export class CreateGoalDto {
   @ApiPropertyOptional({
     type: 'object',
     additionalProperties: true,
-    example: { frequency: 'daily' },
+    example: { frequency: 'weekly', days: [2, 4] },
+    description:
+      'frequency: daily, weekly or monthly. With weekly, days: the weekdays it falls on, 1 = Monday to 7 = Sunday',
   })
   @IsOptional()
   @IsObject()

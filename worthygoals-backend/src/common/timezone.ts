@@ -53,10 +53,14 @@ export function addMonthsClamped(day: string, months: number): string {
   return first.toISOString().slice(0, 10);
 }
 
+/** ISO weekday of `day`: 1 = Monday … 7 = Sunday. */
+export function isoWeekday(day: string): number {
+  return new Date(`${day}T00:00:00Z`).getUTCDay() || 7; // 0=Sun
+}
+
 /** Monday of the ISO week containing `day`. */
 export function mondayOf(day: string): string {
-  const dow = new Date(`${day}T00:00:00Z`).getUTCDay(); // 0=Sun
-  return addDays(day, -(dow === 0 ? 6 : dow - 1));
+  return addDays(day, 1 - isoWeekday(day));
 }
 
 /** A task's due fields for calendar `day`: the day itself + its local midnight. */

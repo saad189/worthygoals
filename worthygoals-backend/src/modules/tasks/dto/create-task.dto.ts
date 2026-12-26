@@ -1,10 +1,16 @@
 import {
+  ArrayNotEmpty,
+  ArrayUnique,
+  IsArray,
   IsString,
+  IsInt,
   IsOptional,
   IsEnum,
   IsDateString,
   IsUUID,
+  Max,
   MaxLength,
+  Min,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { TaskRepeatFrequency } from 'src/common/constants';
@@ -37,4 +43,19 @@ export class CreateTaskDto {
   @IsOptional()
   @IsEnum(TaskRepeatFrequency)
   repeatFrequency?: TaskRepeatFrequency;
+
+  @ApiPropertyOptional({
+    type: [Number],
+    example: [2, 4],
+    description:
+      'Weekly only: the weekdays it falls on, 1 = Monday to 7 = Sunday. Without them it is every seven days',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayUnique()
+  @IsInt({ each: true })
+  @Min(1, { each: true })
+  @Max(7, { each: true })
+  repeatDays?: number[];
 }

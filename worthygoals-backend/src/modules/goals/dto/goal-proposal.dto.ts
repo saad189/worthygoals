@@ -27,6 +27,8 @@ export class GoalProposalDto {
     type: 'object',
     additionalProperties: true,
     example: { frequency: 'weekly', days: [1, 3, 6] },
+    description:
+      'frequency: daily, weekly or monthly. With weekly, days: the weekdays it falls on, 1 = Monday to 7 = Sunday',
   })
   repeatRule?: Record<string, unknown>;
 

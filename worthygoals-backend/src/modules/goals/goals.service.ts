@@ -17,12 +17,14 @@ import {
   TaskStatus,
 } from 'src/common/constants';
 import { UsersService } from '../users/users.service';
-import { dueOnDay, localDay } from 'src/common/timezone';
+import { dueOnDay, isoWeekday, localDay } from 'src/common/timezone';
 import {
+  firstDueOn,
   lockChains,
   nextDueOn,
   nextOccurrence,
   removeOccurrences,
+  rhythmOf,
 } from '../tasks/task-chain';
 import { CreateGoalDto } from './dto/create-goal.dto';
 import { UpdateGoalDto } from './dto/update-goal.dto';
@@ -33,15 +35,41 @@ import { GoalProposalDto } from './dto/goal-proposal.dto';
 // Prompt is date-aware: without today's date the model grounds relative
 // timeframes ("by month end", "in 3 weeks") against its training era and emits
 // dates in the past (e.g. 2023-10-31). `today` is passed in at call time.
+//
+// The same goes for weekdays: how they are numbered is said, and "twice a week"
+// is worked out here, because the model can't count days reliably.
+const WEEKDAYS =
+  'Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday'.split(', ');
+
+// In words: beside "6 = Saturday", "2 = [2,6]" was read as two days from 6.
+const TIMES_A_WEEK = [
+  'once',
+  'twice',
+  'three times',
+  'four times',
+  'five times',
+  'six times',
+];
+
+/** `n` weekdays spread over the week, beginning with today's. */
+const spreadDays = (today: string, n: number): string => {
+  const first = isoWeekday(today) - 1;
+  const days = Array.from(
+    { length: n },
+    (_, i) => ((first + Math.floor((i * 7) / n)) % 7) + 1,
+  );
+  return `[${days.sort().join(',')}]`;
+};
+
 const buildProposalPrompt = (today: string) =>
-  `You are a goal-structuring assistant. Today's date is ${today}. The user gives you a free-form ambition. Return a JSON object with exactly these fields — omit a field only if you genuinely cannot infer it:
+  `You are a goal-structuring assistant. Today is ${WEEKDAYS[isoWeekday(today) - 1]}, ${today}. The user gives you a free-form ambition. Return a JSON object with exactly these fields — omit a field only if you genuinely cannot infer it:
 - title: string (concise, action-oriented, ≤60 chars)
 - description: string (one sentence expanding on the goal)
 - costText: string (what the user will have to give up or endure)
 - benefitText: string (the concrete reward when achieved)
 - failureText: string (what is lost if they quit)
 - deadline: ISO 8601 date string (YYYY-MM-DD), always in the future relative to today's date, if a timeframe is implied
-- repeatRule: object like {"frequency":"daily"} or {"frequency":"weekly","days":[1,3,6]} if regularity is implied
+- repeatRule: how often they will do it, if regularity is implied: {"frequency":"daily"}, {"frequency":"weekly","days":[...]} or, only if they say it is monthly, {"frequency":"monthly"}. days are ISO weekdays: ${WEEKDAYS.map((d, i) => `${i + 1} = ${d}`).join(', ')}. If the user names the days, use exactly those. If the user gives only a number of times a week, or no number and you pick one, use exactly these days: ${TIMES_A_WEEK.map((t, i) => `${t} a week ${spreadDays(today, i + 1)}`).join('; ')}
 - category: one of ${Object.values(GoalCategory).join(' | ')} (knowledge: reading, studying, learning a skill; spiritual: faith, prayer, meditation, gratitude; power: body, health, and anything that is neither of those, such as habits, money, work or people)
 
 Return ONLY valid JSON — no prose, no markdown fences.`;
@@ -84,12 +112,8 @@ export function toProposal(
     raw && typeof raw === 'object' && !Array.isArray(raw)
       ? (raw as Record<string, unknown>)
       : {};
-  const repeatRule =
-    o.repeatRule &&
-    typeof o.repeatRule === 'object' &&
-    !Array.isArray(o.repeatRule)
-      ? (o.repeatRule as Record<string, unknown>)
-      : undefined;
+  const rule = (o.repeatRule ?? {}) as Record<string, unknown>;
+  const { repeatFrequency, repeatDays } = rhythmOf(rule.frequency, rule.days);
   return {
     title: str(o.title, 255) ?? fallbackTitle,
     description: str(o.description, 2000),
@@ -98,7 +122,13 @@ export function toProposal(
     failureText: str(o.failureText, 1000),
     deadline: str(o.deadline, 40),
     category: toCategory(o.category),
-    repeatRule,
+    repeatRule:
+      repeatFrequency === TaskRepeatFrequency.NONE
+        ? undefined
+        : {
+            frequency: repeatFrequency,
+            ...(repeatDays && { days: repeatDays }),
+          },
   };
 }
 
@@ -200,33 +230,20 @@ export class GoalsService {
     // No recognisable cadence (the user left "how often" at once) still gets one
     // one-off task, so a new goal has something to do today.
     // NONE is excluded from roll-forward, so this stays a single task.
-    const frequency =
-      this.mapRepeatFrequency(goal.repeatRule) ?? TaskRepeatFrequency.NONE;
+    const { frequency, days } = goal.repeatRule ?? {};
+    const rhythm = rhythmOf(frequency, days);
 
     await em.save(
       em.create(Task, {
         goalId: goal.id,
         title: goal.title,
         description: goal.description,
-        repeatFrequency: frequency,
-        // Due on the user's today so it lands on the today screen.
-        ...dueOnDay(localDay(timezone), timezone),
+        ...rhythm,
+        // Due on the user's today so it lands on the today screen, or on the
+        // first weekday they chose.
+        ...dueOnDay(firstDueOn(localDay(timezone), rhythm), timezone),
       }),
     );
-  }
-
-  private mapRepeatFrequency(
-    repeatRule?: Record<string, unknown>,
-  ): TaskRepeatFrequency | null {
-    const raw = repeatRule?.frequency;
-    if (typeof raw !== 'string') return null;
-    const match = raw.toLowerCase();
-    // ponytail: only honours frequency; weekly `days:[...]` targeting is a
-    // refinement for the advanced version, first task just lands today.
-    return (Object.values(TaskRepeatFrequency) as string[]).includes(match) &&
-      match !== String(TaskRepeatFrequency.NONE)
-      ? (match as TaskRepeatFrequency)
-      : null;
   }
 
   async findAllForUser(
@@ -294,12 +311,12 @@ export class GoalsService {
   }
 
   /**
-   * A paused or let-go goal comes back with exactly one thing to do today per
-   * habit — not a pile of the days it sat out.
+   * A paused or let-go goal comes back with exactly one thing to do per habit,
+   * today or on its next chosen weekday — not a pile of the days it sat out.
    *
    * While it was away nothing rolled forward, so its newest task is stranded
-   * in the past. An unanswered one moves to today; an answered one that
-   * repeats gets its next occurrence today. The older unanswered ones go: they
+   * in the past. An unanswered one moves to that day; an answered one that
+   * repeats gets its next occurrence there. The older unanswered ones go: they
    * were never answered, and they'd otherwise read as misses the user didn't
    * make. A habit whose newest task is today or later is left alone.
    */
@@ -321,12 +338,13 @@ export class GoalsService {
     for (const task of tasks) {
       if (!task.dueOn || task.dueOn >= today) continue;
       const pending = task.status === TaskStatus.PENDING;
+      const dueOn = firstDueOn(today, task);
       if (parents.has(task.id)) {
         if (pending) older.push(task);
       } else if (pending) {
-        await em.save(Object.assign(task, dueOnDay(today, timezone)));
+        await em.save(Object.assign(task, dueOnDay(dueOn, timezone)));
       } else if (task.repeatFrequency !== TaskRepeatFrequency.NONE) {
-        await em.save(em.create(Task, nextOccurrence(task, today, timezone)));
+        await em.save(em.create(Task, nextOccurrence(task, dueOn, timezone)));
       }
     }
     if (older.length) await removeOccurrences(em, older);
@@ -362,7 +380,7 @@ export class GoalsService {
         parents.has(task.id)
       )
         continue;
-      const dueOn = nextDueOn(task.dueOn ?? today, task.repeatFrequency, today);
+      const dueOn = nextDueOn(task.dueOn ?? today, task, today);
       await em.save(
         em.create(Task, {
           ...nextOccurrence(task, dueOn, timezone),

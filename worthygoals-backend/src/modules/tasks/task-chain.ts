@@ -2,7 +2,12 @@ import { EntityManager } from 'typeorm';
 import { Task } from 'src/database/models';
 import { TaskRepeatFrequency } from 'src/common/constants';
 import { CRON_LOCK } from 'src/common/cron/run-exclusive';
-import { addDays, addMonthsClamped, dueOnDay } from 'src/common/timezone';
+import {
+  addDays,
+  addMonthsClamped,
+  dueOnDay,
+  isoWeekday,
+} from 'src/common/timezone';
 
 /*
  * A repeating task is a chain of rows, one per occurrence, each pointing at
@@ -30,11 +35,42 @@ export async function lockChains(em: EntityManager): Promise<void> {
   ]);
 }
 
+type Rhythm = Pick<Task, 'repeatFrequency' | 'repeatDays'>;
+
+/**
+ * How often a task comes back, from a request or the AI draft. Days that are
+ * not all ISO weekdays are dropped, which leaves a plain weekly: a 0 means they
+ * were counted some other way. All seven are a daily.
+ */
+export function rhythmOf(frequency: unknown, days?: unknown): Rhythm {
+  const repeatFrequency =
+    Object.values(TaskRepeatFrequency).find(
+      (f) => String(f) === String(frequency).toLowerCase(),
+    ) ?? TaskRepeatFrequency.NONE;
+  const chosen =
+    repeatFrequency === TaskRepeatFrequency.WEEKLY && Array.isArray(days)
+      ? [...new Set<number>(days)].sort()
+      : [];
+  if (
+    !chosen.length ||
+    !chosen.every((d) => Number.isInteger(d) && d >= 1 && d <= 7)
+  )
+    return { repeatFrequency, repeatDays: undefined };
+  return chosen.length === 7
+    ? { repeatFrequency: TaskRepeatFrequency.DAILY, repeatDays: undefined }
+    : { repeatFrequency, repeatDays: chosen };
+}
+
 /** The row that follows `task` in its chain, due on `dueOn`. */
 export function nextOccurrence(
   task: Pick<
     Task,
-    'id' | 'goalId' | 'title' | 'repeatFrequency' | 'occurrenceIndex'
+    | 'id'
+    | 'goalId'
+    | 'title'
+    | 'repeatFrequency'
+    | 'repeatDays'
+    | 'occurrenceIndex'
   > & { description?: string | null },
   dueOn: string,
   timezone: string,
@@ -44,6 +80,7 @@ export function nextOccurrence(
     title: task.title,
     description: task.description ?? undefined,
     repeatFrequency: task.repeatFrequency,
+    repeatDays: task.repeatDays,
     occurrenceIndex: task.occurrenceIndex + 1,
     parentTaskId: task.id,
     ...dueOnDay(dueOn, timezone),
@@ -71,25 +108,35 @@ export async function removeOccurrences(
   await em.remove(tasks);
 }
 
+/** The first day the task falls on from `day` on, `day` included. */
+export function firstDueOn(
+  day: string,
+  { repeatFrequency, repeatDays }: Rhythm,
+): string {
+  if (repeatFrequency !== TaskRepeatFrequency.WEEKLY || !repeatDays?.length)
+    return day;
+  let d = day;
+  while (!repeatDays.includes(isoWeekday(d))) d = addDays(d, 1);
+  return d;
+}
+
 // Steps from the parent's dueDate until the result is today or later, so a
 // missed cron run catches up instead of leaving every later occurrence due
 // in the past (and therefore never on the today screen).
 // All in calendar days ("YYYY-MM-DD"), so DST and timezone changes can't
 // drift it. `today` is the user's local day.
-export function nextDueOn(
-  from: string,
-  freq: TaskRepeatFrequency,
-  today: string,
-): string {
+export function nextDueOn(from: string, rhythm: Rhythm, today: string): string {
   let d = from;
   let months = 0;
   do {
-    switch (freq) {
+    switch (rhythm.repeatFrequency) {
       case TaskRepeatFrequency.DAILY:
         d = addDays(d, 1);
         break;
       case TaskRepeatFrequency.WEEKLY:
-        d = addDays(d, 7);
+        d = rhythm.repeatDays?.length
+          ? firstDueOn(addDays(d, 1), rhythm)
+          : addDays(d, 7);
         break;
       case TaskRepeatFrequency.MONTHLY:
         // From the original day each time: Jan 31 → Feb 28 → Mar 31.

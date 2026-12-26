@@ -4,6 +4,9 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { CreateTaskDto } from '../dto/create-task.dto';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import {
   ExplanationReason,
@@ -219,6 +222,50 @@ describe('TasksService', () => {
         });
       },
     );
+
+    // Oct 3 2026 is a Saturday.
+    it.each([
+      ['weekly', [4, 2], 'weekly', [2, 4], '2026-10-06'],
+      ['weekly', [6, 2], 'weekly', [2, 6], '2026-10-03'],
+      ['weekly', [1, 2, 3, 4, 5, 6, 7], 'daily', undefined, '2026-10-03'],
+      ['daily', [2], 'daily', undefined, '2026-10-03'],
+    ])(
+      'adds a %s task on %j as %s on %j, first due %s',
+      async (frequency, days, repeatFrequency, repeatDays, dueOn) => {
+        jest.useFakeTimers({ now: new Date('2026-10-03T12:00:00Z') });
+        goalRepo.findOne.mockResolvedValue(makeGoal());
+        await service.create(SUB, {
+          title: 'Swim',
+          goalId: GOAL_ID,
+          repeatFrequency: frequency as TaskRepeatFrequency,
+          repeatDays: days,
+        });
+        jest.useRealTimers();
+        const task = taskRepo.create.mock.calls[0][0];
+        expect(task).toMatchObject({ repeatFrequency, dueOn });
+        expect(task.repeatDays).toEqual(repeatDays);
+      },
+    );
+
+    it.each([
+      [[1, 7], 0],
+      [undefined, 0],
+      [[], 1],
+      [[0], 1],
+      [[8], 1],
+      [[2.5], 1],
+      [['2'], 1],
+      [[2, 2], 1],
+      [2, 1],
+    ])('validates repeatDays %j with %i errors', async (repeatDays, errors) => {
+      const dto = plainToInstance(CreateTaskDto, {
+        title: 'Swim',
+        goalId: '5b0c1f6e-3c39-4a8e-9f0e-0d3b0a1f2c4d',
+        repeatFrequency: 'weekly',
+        repeatDays,
+      });
+      expect(await validate(dto)).toHaveLength(errors);
+    });
 
     it.each([GoalStatus.PAUSED, GoalStatus.ARCHIVED, GoalStatus.COMPLETED])(
       'adds nothing to a goal that is %s',
@@ -907,6 +954,7 @@ describe('TasksService', () => {
       const sql = taskRepo.query.mock.calls[0][0];
       expect(sql).toContain('NOT EXISTS');
       expect(sql).toContain("g.status = 'active'");
+      expect(sql).toContain('p."repeatDays"');
     });
 
     it("waits for the day to arrive in the user's own zone", async () => {
@@ -1011,23 +1059,39 @@ describe('TasksService', () => {
   describe('nextDueOn', () => {
     it('clamps monthly to the last day of a short month', () => {
       expect(
-        nextDueOn('2026-01-31', TaskRepeatFrequency.MONTHLY, '2026-02-01'),
+        nextDueOn(
+          '2026-01-31',
+          { repeatFrequency: TaskRepeatFrequency.MONTHLY },
+          '2026-02-01',
+        ),
       ).toBe('2026-02-28');
     });
     it('keeps the original day-of-month after a short month', () => {
       expect(
-        nextDueOn('2026-01-31', TaskRepeatFrequency.MONTHLY, '2026-03-01'),
+        nextDueOn(
+          '2026-01-31',
+          { repeatFrequency: TaskRepeatFrequency.MONTHLY },
+          '2026-03-01',
+        ),
       ).toBe('2026-03-31');
     });
     it('catches up to today after missed runs', () => {
       expect(
-        nextDueOn('2026-02-20', TaskRepeatFrequency.DAILY, '2026-03-01'),
+        nextDueOn(
+          '2026-02-20',
+          { repeatFrequency: TaskRepeatFrequency.DAILY },
+          '2026-03-01',
+        ),
       ).toBe('2026-03-01');
     });
     it('steps one day across a DST change', () => {
       // US clocks went forward on 2026-03-08.
       expect(
-        nextDueOn('2026-03-08', TaskRepeatFrequency.DAILY, '2026-03-08'),
+        nextDueOn(
+          '2026-03-08',
+          { repeatFrequency: TaskRepeatFrequency.DAILY },
+          '2026-03-08',
+        ),
       ).toBe('2026-03-09');
     });
   });
