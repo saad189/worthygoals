@@ -4,7 +4,7 @@ import * as yaml from 'js-yaml';
 import OpenAI from 'openai';
 import { judgeOutput } from './judge';
 import { PersonalityLoader } from '../src/core/personalities/personality.loader';
-import type { Goal } from '../src/database/models';
+import type { Goal, Task } from '../src/database/models';
 import { SafetyService } from '../src/core/safety/safety.service';
 import {
   DISTRESS_RULE,
@@ -33,6 +33,8 @@ interface GoldenCase {
   task?: string;
   /** What those lines quote; the cost and reward only on a miss they chose. */
   goal?: Partial<Goal>;
+  /** A repeating task, answered on the day it was due (`dueOn`, in quotes). */
+  repeats?: Pick<Task, 'repeatFrequency' | 'repeatDays'> & { dueOn: string };
 }
 
 interface GoldenFile {
@@ -137,7 +139,7 @@ async function run(): Promise<void> {
   }
 
   // Only here: it loads the database models, and the dry run is on every commit.
-  const { dealLine, reactionLines } = await import(
+  const { dealLine, nextDay, reactionLines } = await import(
     '../src/modules/tasks/tasks.service'
   );
   const safety = new SafetyService();
@@ -183,6 +185,7 @@ async function run(): Promise<void> {
             goal,
             done: gf.event === 'task.completed',
             unsafe,
+            next: c.repeats && nextDay(c.repeats, c.repeats.dueOn),
             deal: dealLine(goal, unsafe),
           })
         : [];

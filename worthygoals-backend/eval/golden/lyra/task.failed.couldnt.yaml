@@ -42,3 +42,9 @@ cases:
   - id: ly-fc-10
     user: I couldn't focus at all — anxiety was through the roof.
     reference: Anxiety can make the simplest things feel impossible. I'm glad you're still here checking in. What's underneath it all today?
+
+  - id: ly-fc-11
+    task: Swim 20 lengths
+    repeats: { repeatFrequency: weekly, repeatDays: [2, 4], dueOn: "2026-10-22" } # a Thursday
+    user: The pool was closed when I got there.
+    reference: You went all that way and found the doors shut — that stings. The water will be there on Tuesday; how did the evening go after that?
