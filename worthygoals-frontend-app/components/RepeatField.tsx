@@ -111,7 +111,9 @@ export default function RepeatField({
                 minHeight: 44,
                 alignItems: 'center',
                 justifyContent: 'center',
-                padding: 0,
+                // The chosen border's width, which Card takes it from: with
+                // none to take, a chosen day was wider than the others.
+                padding: 1.5,
               }}
             >
               <Text variant="label" maxFontSizeMultiplier={DAY_MAX_SCALE}>

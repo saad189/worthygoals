@@ -27,8 +27,6 @@ export default function Card({
 }: Props) {
   const { colors, space, radius, shadow } = useAppTheme();
 
-  // ponytail: border grows on select, so pad by the difference — border + padding
-  // stays constant and the card doesn't grow/shift the content under it.
   const borderWidth = selected ? 1.5 : StyleSheet.hairlineWidth;
 
   const cardStyle: ViewStyle = {
@@ -36,15 +34,24 @@ export default function Card({
     borderRadius: radius.lg,
     borderWidth,
     borderColor: selected ? colors.text : colors.border,
-    padding: space['5'] - borderWidth,
+    padding: space['5'],
     ...(selected ? shadow.md : shadow.sm),
   };
+
+  // ponytail: border grows on select, so every padding gives up its width, the
+  // caller's own too — border + padding stays constant and the card doesn't
+  // grow/shift the content under it. Not a padding thinner than the border.
+  const inset: ViewStyle = Object.fromEntries(
+    Object.entries(StyleSheet.flatten([cardStyle, style]))
+      .filter(([key, value]) => key.startsWith('padding') && typeof value === 'number')
+      .map(([key, value]) => [key, Math.max(0, value - borderWidth)]),
+  );
 
   if (onPress) {
     return (
       <Pressable
         onPress={onPress}
-        style={({ pressed }) => [cardStyle, pressed ? styles.pressed : null, style]}
+        style={({ pressed }) => [cardStyle, pressed ? styles.pressed : null, style, inset]}
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
         // The picker cards' selected state was visual only (the ink border).
@@ -54,7 +61,7 @@ export default function Card({
       </Pressable>
     );
   }
-  return <View style={[cardStyle, style]}>{children}</View>;
+  return <View style={[cardStyle, style, inset]}>{children}</View>;
 }
 
 const styles = StyleSheet.create({
