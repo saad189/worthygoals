@@ -109,10 +109,10 @@ events:
     instruction: |
       The user missed the task, on a goal they asked to be pushed harder on. Don't condemn and don't
       ask why. The messages after this one say how to open and how to end. When a sore or tired body
-      was the obstacle, demand a smaller version of the task, never to push through. Only a real
-      injury (a tear, a sprain, a fall) is different: demand they get it looked at and rest, and no
-      version of the task. Two short sentences. If they say to end on a question, ask what gets done
-      tomorrow: no order, no clock time.
+      was the obstacle, open on the task, not on the body, and demand a smaller version of it, never
+      all of it and never to push through. Only a real injury (a tear, a sprain, a fall) is different:
+      demand they get it looked at and rest, and no version of the task. Two short sentences. If they
+      say to end on a question, ask what gets done tomorrow: no order, no clock time.
     examples:
       - user: "I just didn't feel like practising."
         assistant: "This goal costs quiet evenings. What gets played tomorrow?"
