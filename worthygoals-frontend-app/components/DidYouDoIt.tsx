@@ -5,7 +5,7 @@
  * answers. "Single binary, loud. The kicker names the moment so the answer
  * feels weighed."
  */
-import React from 'react';
+import React, { useRef } from 'react';
 import { Modal, StyleSheet, Pressable, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -40,7 +40,10 @@ export default function DidYouDoIt({
 }: Props) {
   const { space } = useAppTheme();
   const persona = personaBySlug(personalityId ?? undefined);
-  const pastDay = pastDayLabel(taskDay);
+  // The task is let go of before the page has faded out: keep its words till then.
+  const asked = useRef({ taskTitle, taskDay });
+  if (visible) asked.current = { taskTitle, taskDay };
+  const pastDay = pastDayLabel(asked.current.taskDay);
 
   return (
     <Modal
@@ -67,7 +70,7 @@ export default function DidYouDoIt({
 
           <View style={styles.center}>
             <Text variant="eyebrow" style={{ marginBottom: space['4'], textAlign: 'center' }}>
-              {[taskTitle ?? 'your task', pastDay].filter(Boolean).join(' · ')}
+              {[asked.current.taskTitle ?? 'your task', pastDay].filter(Boolean).join(' · ')}
             </Text>
             <Text variant="display" style={styles.question}>
               Did you do it?

@@ -1,12 +1,4 @@
-import React, {
-  useCallback,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
-import { BottomTabBarHeightContext } from '@react-navigation/bottom-tabs';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -122,7 +114,16 @@ function Deal({ goal }: { goal: ApiGoal }) {
     goal.status !== 'archived' && goal.stakeAmount && goal.stakeAmount > 0
       ? goal.stakeAmount
       : null;
-  if (!written.length && !stake) return null;
+  // Its calendar day, as goal edit writes it.
+  const deadline = goal.deadline
+    ? parseISO(goal.deadline.slice(0, 10)).toLocaleDateString(undefined, {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      })
+    : null;
+  if (!written.length && !stake && !deadline) return null;
   const long = written.some(({ text }) => [...text].length > DEAL_PREVIEW);
   return (
     <Card style={{ gap: space['3'], marginBottom: space['3'] }}>
@@ -134,6 +135,12 @@ function Deal({ goal }: { goal: ApiGoal }) {
           <Text>{open || [...text].length <= DEAL_PREVIEW ? text : preview(text)}</Text>
         </View>
       ))}
+      {deadline ? (
+        <View style={{ gap: space['1'] }}>
+          <Text variant="eyebrow">DEADLINE</Text>
+          <Text>{deadline}</Text>
+        </View>
+      ) : null}
       {stake ? (
         <View style={{ gap: space['1'] }}>
           <Text variant="eyebrow">ON THE LINE</Text>
@@ -256,9 +263,6 @@ export default function GoalListScreen() {
   const [askTask, setAskTask] = useState<TaskItem | null>(null);
   const completionRef = useRef<CompletionSheetHandle>(null);
   const explanationRef = useRef<ExplanationSheetHandle>(null);
-  // The tab bar covers the sheets' bottom strip; they pad their content by it.
-  // Context, not useBottomTabBarHeight(), which throws outside a navigator.
-  const tabBarHeight = useContext(BottomTabBarHeightContext) ?? 0;
 
   // Whether each sheet is showing the resources. An earlier or later answer can
   // still be on its way, and one with no reaction must not close them. A ref:
@@ -277,8 +281,7 @@ export default function GoalListScreen() {
     clearReaction: clearCompletionReaction,
   } = useCompleteTask((taskId, hasReaction) => {
     if (!hasReaction && !inCrisis.current.complete && isActing(taskId)) {
-      completionRef.current?.close();
-      setActiveTask(null);
+      completionRef.current?.close(true);
     }
     // If hasReaction: sheet stays open to show reaction; user taps Done to close
   });
@@ -295,8 +298,7 @@ export default function GoalListScreen() {
     // The seriousness check comes without a reaction too (the daily AI limit).
     const asking = recorded && asks.current;
     if (!hasReaction && !asking && !inCrisis.current.explain && isActing(taskId)) {
-      explanationRef.current?.close();
-      setActiveTask(null);
+      explanationRef.current?.close(true);
     }
   });
 
@@ -312,7 +314,7 @@ export default function GoalListScreen() {
   ) => {
     other.current?.close();
     const covered = askTask || answerTimer.current || !navigation.isFocused();
-    if (!sheet.current || covered) Alert.alert('Resources', text ?? undefined);
+    if (!sheet.current || covered) Alert.alert('You matter more than any goal', text ?? undefined);
   };
   useEffect(() => {
     if (explanationSafety) showResources(explanationReaction, explanationRef, completionRef);
@@ -527,9 +529,7 @@ export default function GoalListScreen() {
   // ── Task card (drilled-in level) ──
   const renderTask = useCallback(({ item }: { item: TaskItem }) => {
     const answerable = canAnswer(item);
-    // On a paused or let-go goal nothing is waiting, today or any other day.
-    const idle = item.status === 'pending' && !goalInPlay;
-    const day = idle ? null : dayWords(item, today);
+    const day = dayWords(item, today);
     // Not on the ones already answered: there it says nothing about that day.
     const weekdays = item.status === 'pending' ? weekdayWords(item) : null;
     // Yesterday's is still open on the today screen, and a one-off nobody
@@ -572,19 +572,15 @@ export default function GoalListScreen() {
           </Text>
         ) : null}
 
-        {idle ? null : (
-          <>
-            <View style={[s.statusBadge, { backgroundColor: badgeColor }]}>
-              <Text variant="eyebrow" color="text">
-                {missed ? 'missed' : item.status}
-              </Text>
-            </View>
+        <View style={[s.statusBadge, { backgroundColor: badgeColor }]}>
+          <Text variant="eyebrow" color="text">
+            {missed ? 'missed' : item.status}
+          </Text>
+        </View>
 
-            <Text variant="eyebrow" color="textMuted">
-              {[day, answerable && 'tap to answer ›'].filter(Boolean).join(' · ')}
-            </Text>
-          </>
-        )}
+        <Text variant="eyebrow" color="textMuted">
+          {[day, answerable && 'tap to answer ›'].filter(Boolean).join(' · ')}
+        </Text>
       </>
     );
     return (
@@ -622,6 +618,9 @@ export default function GoalListScreen() {
   // ── Drilled-in view: one goal's tasks ──
   if (selectedGoal) {
     const away = AWAY_COPY[selectedGoal.status];
+    // On a paused or let-go goal nothing is waiting: only its history is listed,
+    // and the rest comes back with the goal.
+    const listed = goalInPlay ? tasks : tasks.filter((t: TaskItem) => t.status !== 'pending');
     const letGo = () =>
       Alert.alert(
         'Let this goal go?',
@@ -650,111 +649,114 @@ export default function GoalListScreen() {
     ) : null;
 
     return (
-      <Screen padded={false} edges={['top']}>
-        <View style={s.backRow}>
-          <TouchableOpacity
-            onPress={() => setSelectedGoalId(null)}
-            accessibilityRole="button"
-            accessibilityLabel="Back to goals"
-          >
-            <Text variant="label" color="textMuted">
-              ‹ goals
-            </Text>
-          </TouchableOpacity>
-        </View>
-        <FlatList
-          key={selectedGoal.id}
-          data={error ? [] : tasks}
-          keyExtractor={(t) => t.id}
-          renderItem={renderTask}
-          contentContainerStyle={[s.list, { paddingTop: 0 }]}
-          refreshControl={refreshControl}
-          ListHeaderComponent={
-            // The title and the banner scroll with the tasks: a title may be 255
-            // characters, which on its own filled the page.
-            <>
-              <Header
-                title={selectedGoal.title}
-                eyebrow="your goal"
-                right={
-                  <TouchableOpacity
-                    onPress={() => openEdit('goal', selectedGoal.id)}
-                    accessibilityRole="button"
-                    accessibilityLabel="Edit this goal"
-                    hitSlop={12}
-                  >
-                    <Text variant="label" color="textMuted">
-                      edit
+      <>
+        <Screen padded={false} edges={['top']}>
+          <View style={s.backRow}>
+            <TouchableOpacity
+              onPress={() => setSelectedGoalId(null)}
+              accessibilityRole="button"
+              accessibilityLabel="Back to goals"
+            >
+              <Text variant="label" color="textMuted">
+                ‹ goals
+              </Text>
+            </TouchableOpacity>
+          </View>
+          <FlatList
+            key={selectedGoal.id}
+            data={error ? [] : listed}
+            keyExtractor={(t) => t.id}
+            renderItem={renderTask}
+            contentContainerStyle={[s.list, { paddingTop: 0 }]}
+            refreshControl={refreshControl}
+            ListHeaderComponent={
+              // The title and the banner scroll with the tasks: a title may be 255
+              // characters, which on its own filled the page.
+              <>
+                <Header
+                  title={selectedGoal.title}
+                  eyebrow="your goal"
+                  right={
+                    <TouchableOpacity
+                      onPress={() => openEdit('goal', selectedGoal.id)}
+                      accessibilityRole="button"
+                      accessibilityLabel="Edit this goal"
+                      hitSlop={12}
+                    >
+                      <Text variant="label" color="textMuted">
+                        edit
+                      </Text>
+                    </TouchableOpacity>
+                  }
+                />
+                {away ? (
+                  <View style={s.awayBanner} accessibilityRole="summary">
+                    <Text variant="title">{away.title}</Text>
+                    <Text variant="muted">{away.body}</Text>
+                    <Button
+                      label={away.cta}
+                      onPress={() => setStatus(selectedGoal.id, 'active')}
+                      loading={updatingStatus}
+                      disabled={updatingStatus}
+                    />
+                  </View>
+                ) : null}
+                <Deal goal={selectedGoal} />
+                {goalInPlay ? (
+                  <Button
+                    label="Add a task"
+                    variant="secondary"
+                    onPress={() => openEdit('task', undefined, selectedGoal.id)}
+                    style={{ marginBottom: space['3'] }}
+                  />
+                ) : null}
+              </>
+            }
+            ListEmptyComponent={
+              loading ? (
+                <View style={s.center}>
+                  <ActivityIndicator size="small" color={colors.text} />
+                </View>
+              ) : error ? (
+                <View style={s.center}>
+                  <Text variant="body" style={{ textAlign: 'center' }}>
+                    {error}
+                  </Text>
+                  <TouchableOpacity style={s.retryBtn} onPress={() => refetch()} accessibilityRole="button">
+                    <Text variant="label" color="white">
+                      Retry
                     </Text>
                   </TouchableOpacity>
-                }
-              />
-              {away ? (
-                <View style={s.awayBanner} accessibilityRole="summary">
-                  <Text variant="title">{away.title}</Text>
-                  <Text variant="muted">{away.body}</Text>
-                  <Button
-                    label={away.cta}
-                    onPress={() => setStatus(selectedGoal.id, 'active')}
-                    loading={updatingStatus}
-                    disabled={updatingStatus}
-                  />
                 </View>
-              ) : null}
-              <Deal goal={selectedGoal} />
-              {goalInPlay ? (
-                <Button
-                  label="Add a task"
-                  variant="secondary"
-                  onPress={() => openEdit('task', undefined, selectedGoal.id)}
-                  style={{ marginBottom: space['3'] }}
-                />
-              ) : null}
-            </>
-          }
-          ListEmptyComponent={
-            loading ? (
-              <View style={s.center}>
-                <ActivityIndicator size="small" color={colors.text} />
-              </View>
-            ) : error ? (
-              <View style={s.center}>
-                <Text variant="body" style={{ textAlign: 'center' }}>
-                  {error}
-                </Text>
-                <TouchableOpacity style={s.retryBtn} onPress={() => refetch()} accessibilityRole="button">
-                  <Text variant="label" color="white">
-                    Retry
+              ) : away ? null : (
+                <View style={s.center}>
+                  <Text variant="display" style={{ textAlign: 'center', marginBottom: space['2'] }}>
+                    no tasks yet.
                   </Text>
-                </TouchableOpacity>
-              </View>
-            ) : (
-              <View style={s.center}>
-                <Text variant="display" style={{ textAlign: 'center', marginBottom: space['2'] }}>
-                  no tasks yet.
-                </Text>
-                <Text variant="muted" style={{ textAlign: 'center' }}>
-                  This goal has no tasks to work on right now.
-                </Text>
-              </View>
-            )
-          }
-          ListFooterComponent={loading || error ? null : lifecycleControls}
-        />
+                  <Text variant="muted" style={{ textAlign: 'center' }}>
+                    This goal has no tasks to work on right now.
+                  </Text>
+                </View>
+              )
+            }
+            ListFooterComponent={loading || error ? null : lifecycleControls}
+          />
 
-        <DidYouDoIt
-          visible={!!askTask}
-          taskTitle={askTask?.title}
-          taskDay={askTask?.dueOn}
-          personalityId={personalityId}
-          onYes={() => askTask && answerYes(askTask)}
-          onNotToday={() => askTask && answerNotToday(askTask)}
-          onDismiss={() => setAskTask(null)}
-        />
+          <DidYouDoIt
+            visible={!!askTask}
+            taskTitle={askTask?.title}
+            taskDay={askTask?.dueOn}
+            personalityId={personalityId}
+            onYes={() => askTask && answerYes(askTask)}
+            onNotToday={() => askTask && answerNotToday(askTask)}
+            onDismiss={() => setAskTask(null)}
+          />
+        </Screen>
 
+        {/* Beside the page, not in it: it starts below the clock, and the dimming
+            behind an open sheet stopped there. */}
         <CompletionSheet
           ref={completionRef}
-          bottomInset={tabBarHeight}
           taskTitle={activeTask?.title}
           personalityId={personalityId}
           submitting={!!activeTask && completingId === activeTask.id}
@@ -769,7 +771,6 @@ export default function GoalListScreen() {
 
         <ExplanationSheet
           ref={explanationRef}
-          bottomInset={tabBarHeight}
           taskTitle={activeTask?.title}
           taskDay={activeTask?.dueOn}
           notTomorrow={
@@ -795,7 +796,7 @@ export default function GoalListScreen() {
           }
           onClose={() => explanationRef.current?.close()}
         />
-      </Screen>
+      </>
     );
   }
 

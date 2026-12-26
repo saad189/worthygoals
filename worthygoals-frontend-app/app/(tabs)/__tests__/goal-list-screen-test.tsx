@@ -20,6 +20,7 @@ import React from 'react';
 import { AppState, FlatList } from 'react-native';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 
+import { Screen } from '@/components/ui';
 import GoalListScreen from '../goal-list-screen';
 
 let mockParams: { goalId?: string; taskId?: string } = {};
@@ -109,6 +110,12 @@ describe('GoalListScreen', () => {
     // Back affordance only exists in the drilled-in view, which is the branch
     // that mounts CompletionSheet and ExplanationSheet.
     expect(screen.getByLabelText('Back to goals')).toBeTruthy();
+
+    // Beside the page, which starts below the clock: inside it the sheets came
+    // out too short and the dimming stopped at the clock.
+    const hidden = { includeHiddenElements: true };
+    expect(screen.getByText('Done.', hidden)).toBeTruthy();
+    expect(within(screen.UNSAFE_getByType(Screen)).queryByText('Done.', hidden)).toBeNull();
   });
 
   // Oct 17 QA: tapping a task on the today screen only opened the goals tab.
@@ -329,6 +336,13 @@ describe('GoalListScreen', () => {
       expect(screen.getByText('You forfeit 1,250.50 if you quit')).toBeTruthy();
     });
 
+    // Set in the wizard, and found again only in goal edit.
+    it('shows the deadline, also when nothing else was written', () => {
+      open({ deadline: '2026-12-31T00:00:00.000Z' });
+      expect(screen.getByText('DEADLINE')).toBeTruthy();
+      expect(screen.getByText('Thu, Dec 31, 2026')).toBeTruthy();
+    });
+
     it('drops the stake once the goal is let go, and keeps the words', () => {
       open({ status: 'archived', costText: 'sore legs', stakeAmount: 50 });
       expect(screen.getByText('sore legs')).toBeTruthy();
@@ -417,7 +431,10 @@ describe('GoalListScreen', () => {
     it('lists a paused goal below active ones, labelled, and resumes it', () => {
       const paused = { ...GOAL, id: 'g0', title: 'Learn Urdu', status: 'paused' };
       mockGoals = [paused, GOAL];
-      mockTasks = [{ ...TASK, dueOn: '2026-10-19' }];
+      mockTasks = [
+        { ...TASK, id: 't0', dueOn: '2026-10-18', status: 'skipped' },
+        { ...TASK, dueOn: '2026-10-19' },
+      ];
       render(<GoalListScreen />);
 
       const titles = screen.getAllByText(/Run a half marathon|Learn Urdu/).map(
@@ -427,15 +444,24 @@ describe('GoalListScreen', () => {
 
       fireEvent.press(screen.getByLabelText('Open goal Learn Urdu, paused'));
       expect(screen.getByText('Paused')).toBeTruthy();
-      // Its pending task can't be answered while it's paused.
-      expect(screen.queryByText(/tap to answer/)).toBeNull();
-      // Nor does it wait for anybody, that day or any other.
-      expect(screen.queryByText('pending')).toBeNull();
-      expect(screen.getByLabelText(TASK.title)).toBeTruthy();
+      // Only its history: tomorrow's copy, without a day, read as a duplicate.
+      expect(screen.getAllByText(TASK.title)).toHaveLength(1);
+      expect(screen.getByText('skipped')).toBeTruthy();
       expect(screen.queryByText('pause this goal')).toBeNull();
 
       fireEvent.press(screen.getByText('Resume this goal'));
       expect(mockSetStatus).toHaveBeenCalledWith('g0', 'active');
+    });
+
+    it('does not ask about, or call missing, the task it is not listing', () => {
+      mockGoals = [{ ...GOAL, status: 'paused' }];
+      mockTasks = [TASK];
+      mockParams = { goalId: GOAL.id, taskId: TASK.id };
+      render(<GoalListScreen />);
+      expect(screen.getByText('Paused')).toBeTruthy();
+      expect(screen.queryByText(`Did you do it: ${TASK.title}`)).toBeNull();
+      expect(mockSetParams).toHaveBeenCalledWith({ goalId: undefined, taskId: undefined });
+      expect(screen.queryByText('no tasks yet.')).toBeNull();
     });
 
     it('offers a let-go goal back', () => {

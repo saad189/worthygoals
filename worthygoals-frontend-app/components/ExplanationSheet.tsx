@@ -1,10 +1,10 @@
-import React, { forwardRef, useRef, useState } from 'react';
+import React, { forwardRef, useEffect, useRef, useState } from 'react';
 import { StyleSheet, TouchableOpacity, View } from 'react-native';
 import { BottomSheetTextInput } from '@gorhom/bottom-sheet';
 import { MotiView } from 'moti';
 import { parseISO, startOfWeek } from 'date-fns';
 import AnswerSheet, { AnswerSheetHandle } from '@/components/AnswerSheet';
-import CrisisResources from '@/components/CrisisResources';
+import CrisisResources, { NotOkayLink } from '@/components/CrisisResources';
 import { Button, MentorAvatar, Text } from '@/components/ui';
 import { MAX_SCALE } from '@/components/ui/Text';
 import { useAppTheme } from '@/hooks/useAppTheme';
@@ -73,8 +73,6 @@ interface Props {
    *  At 2+ prior misses this one is the 3rd — the seriousness check fires
    *  regardless of which reason was picked (design: "3RD MISS THIS WEEK"). */
   missCountThisWeek?: number;
-  /** Height covered at the bottom — the tab bar's, when shown on a tab. */
-  bottomInset?: number;
   /** `asks`: the seriousness check follows this one, reaction or not. */
   onSubmit: (payload: ExplainTaskPayload, asks: boolean) => void;
   /** The seriousness check's three outs; each changes the goal itself. */
@@ -98,7 +96,6 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
       mentorReaction,
       safetyFlag,
       missCountThisWeek = 0,
-      bottomInset,
       onSubmit,
       onGoalAction,
       onClose,
@@ -113,12 +110,17 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
     // recorded the refetched week counts it too, and the third miss would read
     // as the fourth. Null when there is nothing to ask.
     const [check, setCheck] = useState<{ missNumber: number; missTriggered: boolean } | null>(null);
+    const [sent, setSent] = useState(false);
+    /** They tapped "I'm not okay". */
+    const [localCrisis, setLocalCrisis] = useState(false);
 
     const persona = personaBySlug(personalityId ?? undefined);
     const mentorName = persona?.name ?? 'Your mentor';
     const seriousLine = SERIOUSNESS_LINE[(persona?.slug ?? 'marcus') as PersonalitySlug];
 
-    const showingCrisis = !!safetyFlag;
+    const showingCrisis = !!safetyFlag || localCrisis;
+    // What they were writing is still there, and can be gone back to.
+    const canGoBack = localCrisis && !sent && !safetyFlag;
     // Never before the server has read the words: a note about self-harm was met
     // with "Do you actually want this?".
     const showingSerious = recorded && !!check && !showingCrisis;
@@ -130,13 +132,24 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
         setReason(null);
         setNote('');
         setCheck(null);
+        setSent(false);
+        setLocalCrisis(false);
         sheetRef.current?.open();
       },
-      close: () => sheetRef.current?.close(),
+      close: (answered) => {
+        if (answered && localCrisis) return;
+        sheetRef.current?.close();
+      },
     }));
 
     const view =
       showingReaction || showingCrisis ? 'result' : showingSerious ? 'serious' : 'pick';
+
+    // Done with this answer. The next task's question is drawn just before open()
+    // resets the rest, and with a reason still picked it scrolled to its end.
+    useEffect(() => {
+      if (view !== 'pick' && !canGoBack) setReason(null);
+    }, [view, canGoBack]);
 
     const handleReasonSelect = (value: ExplanationReason) => {
       triggerSelectionHaptic();
@@ -159,6 +172,7 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
       // earns a seriousness check once it's recorded.
       const asks = reason === 'chose_not_to' || missTriggered;
       setCheck(asks ? { missNumber, missTriggered } : null);
+      setSent(true);
       onSubmit(
         {
           reason,
@@ -251,7 +265,11 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
             </Text>
           </>
         )}
-        <Button label="Close" onPress={onClose} />
+        {canGoBack ? (
+          <Button label="Back" onPress={() => setLocalCrisis(false)} />
+        ) : (
+          <Button label="Close" onPress={onClose} />
+        )}
       </MotiView>
     );
 
@@ -302,14 +320,14 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
     return (
       <AnswerSheet
         ref={sheetRef}
-        // The button clears the tab bar, also under two lines of cost and reward.
-        height={ownWords.length > 0 ? '92%' : '78%'}
+        // Room for the button under the note once the keyboard is gone, so that it
+        // is seen to be sending.
+        height="92%"
         view={view}
         // The note is under the reasons. Only there: the reaction and the
         // resources are read from their top.
         keepEnd={!!reason && view === 'pick'}
         safetyFlag={safetyFlag}
-        bottomInset={bottomInset}
         onClose={onClose}
       >
         {view === 'result' ? (
@@ -392,6 +410,7 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
                 no shortcuts here · pick one
               </Text>
             )}
+            <NotOkayLink onPress={() => setLocalCrisis(true)} />
           </View>
         )}
       </AnswerSheet>

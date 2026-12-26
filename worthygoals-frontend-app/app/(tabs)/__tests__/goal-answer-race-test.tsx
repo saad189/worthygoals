@@ -206,7 +206,10 @@ describe.each(['Yes', 'Not today'])('an answer that comes back late to the "%s" 
     expect(sheet.submitting).toBe(false);
     expect(sheet.taskTitle).toBe('Stretch');
     act(() => mockAnswered[which]('t2', false));
-    expect(close).toHaveBeenCalledTimes(1);
+    // Only because the answer went through, so not from under "I'm not okay".
+    expect(close.mock.calls).toEqual([[true]]);
+    // It's still on screen, on its way down.
+    expect(sheet.taskTitle).toBe('Stretch');
     mockSendingId = null;
   });
 });
@@ -283,7 +286,7 @@ describe.each(['Yes', 'Not today'])('crisis words in the "%s" sheet', (which) =>
     }],
   ])('are answered with the resources when %s', (_when, away) => {
     answerWhen(away);
-    expect(alert.mock.calls).toEqual([['Resources', 'Call or text 988']]);
+    expect(alert.mock.calls).toEqual([['You matter more than any goal', 'Call or text 988']]);
   });
 
   it('leave it to the sheet on the goal itself', () => {

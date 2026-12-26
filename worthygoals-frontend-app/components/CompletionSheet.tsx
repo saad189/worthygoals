@@ -1,4 +1,4 @@
-import React, { forwardRef, useCallback, useRef, useState } from 'react';
+import React, { forwardRef, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -12,7 +12,7 @@ import { MotiView } from 'moti';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import AnswerSheet, { AnswerSheetHandle } from '@/components/AnswerSheet';
-import CrisisResources from '@/components/CrisisResources';
+import CrisisResources, { NotOkayLink } from '@/components/CrisisResources';
 import { Button, Icon, MentorAvatar, Text } from '@/components/ui';
 import { MAX_SCALE } from '@/components/ui/Text';
 import { useAppTheme } from '@/hooks/useAppTheme';
@@ -31,8 +31,6 @@ interface Props {
   submitting: boolean;
   mentorReaction?: string | null;
   safetyFlag?: boolean;
-  /** Height covered at the bottom — the tab bar's, when shown on a tab. */
-  bottomInset?: number;
   onSubmit: (payload: CompleteTaskPayload) => void;
   onClose: () => void;
 }
@@ -41,7 +39,7 @@ export type CompletionSheetHandle = AnswerSheetHandle;
 
 const CompletionSheet = forwardRef<CompletionSheetHandle, Props>(
   (
-    { taskTitle, personalityId, submitting, mentorReaction, safetyFlag, bottomInset, onSubmit, onClose },
+    { taskTitle, personalityId, submitting, mentorReaction, safetyFlag, onSubmit, onClose },
     ref,
   ) => {
     const { colors, space, radius, voice, fonts } = useAppTheme(personalityId ?? undefined);
@@ -61,6 +59,12 @@ const CompletionSheet = forwardRef<CompletionSheetHandle, Props>(
     const showingCrisis = safetyFlag || localCrisis;
     const view = showingReaction || showingCrisis ? 'result' : 'form';
 
+    // A field that goes while it is being written in says nothing of it, and the
+    // next task's form scrolled to its end before open() could reset this.
+    useEffect(() => {
+      if (view === 'result') setWriting(false);
+    }, [view]);
+
     React.useImperativeHandle(ref, () => ({
       open: () => {
         setMood(null);
@@ -71,8 +75,8 @@ const CompletionSheet = forwardRef<CompletionSheetHandle, Props>(
         setWriting(false);
         sheetRef.current?.open();
       },
-      close: () => {
-        setLocalCrisis(false);
+      close: (answered) => {
+        if (answered && localCrisis) return;
         sheetRef.current?.close();
       },
     }));
@@ -144,14 +148,13 @@ const CompletionSheet = forwardRef<CompletionSheetHandle, Props>(
       sectionLabel: { marginBottom: space['3'] },
       moodRow: {
         flexDirection: 'row',
-        justifyContent: 'space-between',
+        gap: space['2'],
         marginBottom: space['5'],
       },
       moodBtn: {
         flex: 1,
         alignItems: 'center',
         paddingVertical: space['3'],
-        marginHorizontal: 4,
         borderRadius: radius.md,
         borderWidth: 1.5,
       },
@@ -184,7 +187,6 @@ const CompletionSheet = forwardRef<CompletionSheetHandle, Props>(
         gap: 6,
       },
       removeBtn: { paddingVertical: space['2'], paddingHorizontal: space['2'] },
-      notOkayBtn: { alignItems: 'center', paddingVertical: space['3'], marginTop: space['2'] },
       // ── In-voice reaction card ──
       reactionCard: {
         margin: space['5'],
@@ -236,7 +238,6 @@ const CompletionSheet = forwardRef<CompletionSheetHandle, Props>(
         view={view}
         keepEnd={writing && view === 'form'}
         safetyFlag={safetyFlag}
-        bottomInset={bottomInset}
         onClose={onClose}
       >
         {view === 'result' ? (
@@ -321,7 +322,7 @@ const CompletionSheet = forwardRef<CompletionSheetHandle, Props>(
                 this one. Same growth limit as ui/TextInput. */}
             <BottomSheetTextInput
               style={[s.input, { borderColor: colors.border, color: colors.text, backgroundColor: colors.canvas }]}
-              placeholder="Reflection (optional)"
+              placeholder="How did it go?"
               accessibilityLabel="Reflection, optional"
               placeholderTextColor={colors.textFaint}
               value={reflection}
@@ -340,16 +341,7 @@ const CompletionSheet = forwardRef<CompletionSheetHandle, Props>(
               disabled={!mood || submitting || photoUploading}
             />
 
-            <TouchableOpacity
-              style={s.notOkayBtn}
-              onPress={() => setLocalCrisis(true)}
-              accessibilityLabel="I'm not okay — get support resources"
-              accessibilityRole="button"
-            >
-              <Text variant="muted" style={{ textDecorationLine: 'underline' }}>
-                I'm not okay
-              </Text>
-            </TouchableOpacity>
+            <NotOkayLink onPress={() => setLocalCrisis(true)} />
           </View>
         )}
       </AnswerSheet>
