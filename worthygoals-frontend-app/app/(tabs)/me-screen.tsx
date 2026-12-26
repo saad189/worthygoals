@@ -155,7 +155,14 @@ export default function MeScreen() {
       <Text variant="eyebrow" color="textMuted" style={styles.groupLabel}>
         your team
       </Text>
-      <Card onPress={goToTeam}>
+      <Card
+        onPress={goToTeam}
+        accessibilityLabel={
+          persona
+            ? `${persona.name}, ${persona.role}`
+            : "No mentor yet. Finish onboarding to get matched"
+        }
+      >
         <View style={styles.mentorRow}>
           {persona ? (
             <MentorAvatar mentor={persona.slug} size={44} />

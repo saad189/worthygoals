@@ -69,7 +69,12 @@ export default function YourTeamScreen() {
           const isSelected = p.slug === selected;
           const isMatch = hasAnswers && p.slug === recommended.slug;
           return (
-            <Card key={p.slug} selected={isSelected} onPress={() => setSelected(p.slug)}>
+            <Card
+              key={p.slug}
+              selected={isSelected}
+              onPress={() => setSelected(p.slug)}
+              accessibilityLabel={`${p.name}${isRecommended ? ', match' : ''}, ${p.role}. ${p.sampleLine}`}
+            >
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: space['4'] }}>
                 <MentorAvatar mentor={p.slug} size={48} />
                 <View style={{ flex: 1 }}>

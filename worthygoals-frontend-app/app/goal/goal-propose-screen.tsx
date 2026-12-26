@@ -12,7 +12,6 @@ import {
   Platform,
   Pressable,
   StyleSheet,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -21,7 +20,7 @@ import { useNavigation, useLocalSearchParams } from 'expo-router';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { ParamListBase } from '@react-navigation/native';
 
-import { Button, Card, Header, Screen, StepDots, Text } from '@/components/ui';
+import { Button, Card, Header, Icon, Screen, StepDots, Text, TextInput } from '@/components/ui';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useGoalProposal } from '@/hooks/useGoalProposal';
 import { ROUTE_NAMES } from '@/constants/Routes';
@@ -107,14 +106,16 @@ function CategoryField({ value, onChange }: { value: Category; onChange: (c: Cat
       <Text variant="eyebrow" color="textMuted">
         CATEGORY
       </Text>
-      <View style={{ flexDirection: 'row', gap: space['2'] }}>
+      {/* Three equal columns while every word fits its own; at large text a
+          card is as wide as its word and the row wraps, so no word is split. */}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space['2'] }}>
         {CATEGORIES.map((c) => (
           <Card
             key={c}
             selected={c === value}
             onPress={() => onChange(c)}
             accessibilityLabel={c}
-            style={{ flex: 1, alignItems: 'center', padding: space['3'] }}
+            style={{ flexGrow: 1, minWidth: '30%', alignItems: 'center', padding: space['3'] }}
           >
             <Text variant="label" style={{ textTransform: 'capitalize' }}>
               {c}
@@ -380,6 +381,7 @@ export default function GoalProposeScreen() {
             <Pressable
               onPress={() => setStakeOn((s) => !s)}
               accessibilityRole="switch"
+              accessibilityLabel="Put something on the line"
               accessibilityState={{ checked: stakeOn }}
               style={{ flexDirection: 'row', alignItems: 'center', gap: space['3'] }}
             >
@@ -396,9 +398,7 @@ export default function GoalProposeScreen() {
                 }}
               >
                 {stakeOn ? (
-                  <Text variant="label" color="white" style={{ fontSize: 13, lineHeight: 16 }}>
-                    ✓
-                  </Text>
+                  <Icon name="check" size={13} color="white" />
                 ) : null}
               </View>
               <Text variant="label">Put something on the line</Text>

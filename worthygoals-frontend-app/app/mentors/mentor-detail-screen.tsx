@@ -101,7 +101,7 @@ export default function MentorDetailScreen() {
       </Pressable>
 
       <View style={styles.identity}>
-        <MentorAvatar mentor={mentor?.slug ?? persona?.slug} size={88} />
+        <MentorAvatar mentor={mentor?.slug ?? persona?.slug} size={88} decorative />
         <Text variant="display" style={{ marginTop: space["4"] }}>
           {name}
         </Text>

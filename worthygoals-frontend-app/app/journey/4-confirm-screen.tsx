@@ -88,7 +88,7 @@ export default function ConfirmScreen() {
   return (
     <Screen>
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-        <MentorAvatar mentor={slug} size={88} />
+        <MentorAvatar mentor={slug} size={88} decorative />
         <Text variant="eyebrow" color="primary" style={{ marginTop: space['6'] }}>
           {`${displayName.toUpperCase()} · WILL CONFIRM`}
         </Text>

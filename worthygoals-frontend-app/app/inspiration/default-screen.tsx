@@ -4,7 +4,6 @@ import {
   StyleSheet,
   TouchableOpacity,
   RefreshControl,
-  Text as RNText,
 } from 'react-native';
 import Skeleton from '@/components/Common/Skeleton';
 import { Image } from 'expo-image';
@@ -12,19 +11,19 @@ import { FlashList } from '@shopify/flash-list';
 import { useNavigation } from 'expo-router';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { ParamListBase } from '@react-navigation/native';
-import { Button, Header, Screen, Text } from '@/components/ui';
+import { Button, Header, Icon, Screen, Text } from '@/components/ui';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import useBoard from '@/hooks/useBoard';
 import { BoardItem, MilestoneKind } from '@/models';
 import { ROUTE_NAMES } from '@/constants';
+import { moodFor } from '@/constants/Moods';
 import { MotiView } from 'moti';
 
-const MOOD_EMOJI: Record<number, string> = { 1: '😣', 2: '😐', 3: '🙂', 4: '🔥' };
-const MILESTONE_EMOJI: Record<MilestoneKind, string> = {
-  streak_7: '🔥',
-  streak_30: '⚡',
-  goal_completed: '🏆',
-};
+const MILESTONE_ICON = {
+  streak_7: 'fire',
+  streak_30: 'bolt',
+  goal_completed: 'trophy',
+} as const satisfies Record<MilestoneKind, string>;
 const MILESTONE_LABEL: Record<MilestoneKind, string> = {
   streak_7: '7-day streak',
   streak_30: '30-day streak',
@@ -61,7 +60,9 @@ const MotivationalBoardScreen: React.FC = () => {
             ]}
             accessibilityLabel={`${MILESTONE_LABEL[kind]} milestone for ${item.goalTitle}`}
           >
-            <RNText style={styles.milestoneEmoji}>{MILESTONE_EMOJI[kind]}</RNText>
+            <View style={styles.milestoneIcon}>
+              <Icon name={MILESTONE_ICON[kind]} size={32} color="primary" />
+            </View>
             <Text variant="eyebrow" style={[styles.milestoneLabel, { color: accent }]}>
               {MILESTONE_LABEL[kind]}
             </Text>
@@ -93,7 +94,7 @@ const MotivationalBoardScreen: React.FC = () => {
                 item,
               })
             }
-            accessibilityLabel={`Win card: ${item.goalTitle ?? 'task'}, mood ${MOOD_EMOJI[item.moodScore ?? 3]}`}
+            accessibilityLabel={`Win card: ${item.goalTitle ?? 'task'}, mood ${moodFor(item.moodScore).label}`}
             accessibilityRole="button"
             style={[
               styles.card,
@@ -123,9 +124,7 @@ const MotivationalBoardScreen: React.FC = () => {
             <View
               style={[styles.cardOverlay, { backgroundColor: colors.overlayBlack }]}
             >
-              <RNText style={styles.moodEmoji}>
-                {MOOD_EMOJI[item.moodScore ?? 3]}
-              </RNText>
+              <Icon name={moodFor(item.moodScore).icon} size={18} color="textWhite" />
               {item.goalTitle ? (
                 <Text
                   variant="eyebrow"
@@ -188,9 +187,9 @@ const MotivationalBoardScreen: React.FC = () => {
         </View>
       ) : items.length === 0 && !loading ? (
         <View style={styles.empty}>
-          {/* ponytail: OS Text, not the brand-font Text — an emoji through the
-              custom font falls back to the font's .notdef box, not colour emoji. */}
-          <RNText style={styles.emptyEmoji}>🌱</RNText>
+          <View style={styles.emptyIcon}>
+            <Icon name="leaf" size={48} color="textMuted" />
+          </View>
           <Text variant="display" style={styles.emptyTitle}>
             nothing here yet.
           </Text>
@@ -246,9 +245,6 @@ const styles = StyleSheet.create({
     borderBottomLeftRadius: 10,
     borderBottomRightRadius: 10,
   },
-  moodEmoji: {
-    fontSize: 18,
-  },
   goalName: {
     fontSize: 11,
     fontWeight: '700',
@@ -268,8 +264,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     minHeight: 140,
   },
-  milestoneEmoji: {
-    fontSize: 32,
+  milestoneIcon: {
     marginBottom: 6,
   },
   milestoneLabel: {
@@ -294,8 +289,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 40,
   },
-  emptyEmoji: {
-    fontSize: 48,
+  emptyIcon: {
     marginBottom: 16,
   },
   emptyTitle: {

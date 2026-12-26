@@ -4,7 +4,6 @@ import {
   Text,
   StyleSheet,
   FlatList,
-  TextInput,
   TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
@@ -26,7 +25,7 @@ import { personaByName } from "@/constants/Personalities";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppTheme } from "@/hooks/useAppTheme";
-import { MentorAvatar, Text as UIText } from "@/components/ui";
+import { MentorAvatar, Text as UIText, TextInput } from "@/components/ui";
 import TypingIndicator from "@/components/Common/TypingIndicator";
 import Skeleton from "@/components/Common/Skeleton";
 
@@ -392,6 +391,7 @@ export default function ChatViewScreen() {
           onChangeText={setInputText}
           placeholder={`message ${(chatDetail?.name ?? "your mentor").toLowerCase()}…`}
           placeholderTextColor={colors.textFaint}
+          accessibilityLabel={`Message ${chatDetail?.name ?? "your mentor"}`}
           multiline={true}
           textAlignVertical="top"
           returnKeyType="default"
