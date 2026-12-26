@@ -18,12 +18,14 @@ export function useExplainTask(
     mutationFn: ({ taskId, payload }: { taskId: string; payload: ExplainTaskPayload; answeredAt: number }) =>
       tasksService.explain(taskId, payload),
     onMutate: ({ taskId }) => markTaskStatus(queryClient, taskId, 'skipped'),
-    onSuccess: (response, { taskId }) => {
+    onSuccess: (response, { taskId, payload }) => {
       queryClient.invalidateQueries({ queryKey: ['tasks'] });
       // a skip changes today's counts + this week's per-goal counts, so the
       // dashboard ring/week-strip and the weekly review both go stale (F3)
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       queryClient.invalidateQueries({ queryKey: ['weekly-review'] });
+      // The goal carries the push level that goal edit shows.
+      if (payload.pushHarder) queryClient.invalidateQueries({ queryKey: ['goals'] });
       const reactionText = response.mentorReaction ?? null;
       const wasSafetyFlag = response.safetyFlag ?? false;
       if (reactionText && !wasSafetyFlag) track('mentor_reaction_shown', { outcome: 'not_done', latency_ms: Date.now() - submittedAt.current });

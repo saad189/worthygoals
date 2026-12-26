@@ -51,7 +51,10 @@ describe('GoalProposeScreen category', () => {
     mockProposal = { title: 'Read 12 books', category: 'HEALTH' };
     render(<GoalProposeScreen />);
 
-    expect(screen.queryByRole('button', { selected: true })).toBeNull();
+    // "Once", of how often, is the only card already chosen.
+    expect(
+      screen.getAllByRole('button', { selected: true }).map((c) => c.props.accessibilityLabel),
+    ).toEqual(['Once']);
     expect(sentCategory()).toBeUndefined();
   });
 });
@@ -145,5 +148,39 @@ describe('GoalProposeScreen deadline', () => {
     expect(!!screen.queryByText('Tap to pick a date')).toBe(!sent);
     expect(!!screen.queryByText(/14.*2027/)).toBe(!!sent);
     expect(sentGoal().deadline).toBe(sent);
+  });
+});
+
+// A goal typed by hand got one single task, so a daily goal died on day two.
+describe('GoalProposeScreen how often', () => {
+  beforeEach(() => mockNavigate.mockClear());
+  afterEach(() => {
+    mockParams = { raw: 'Read more' };
+  });
+
+  it.each([
+    ['Once', undefined],
+    ['Daily', { frequency: 'daily' }],
+    ['Weekly', { frequency: 'weekly' }],
+  ])('sends %s for a goal written by hand', (name, repeatRule) => {
+    mockProposal = null;
+    mockParams = { raw: 'Read every night', skip: 'true' };
+    render(<GoalProposeScreen />);
+    expect(screen.getByRole('button', { name: 'Once', selected: true })).toBeTruthy();
+    fireEvent.press(screen.getByRole('button', { name }));
+    expect(sentGoal().repeatRule).toEqual(repeatRule);
+  });
+
+  it("keeps the draft's own rhythm and asks only when it has none", () => {
+    const rule = { frequency: 'weekly', days: [1, 3] };
+    mockProposal = { title: 'Read', repeatRule: rule };
+    const { unmount } = render(<GoalProposeScreen />);
+    expect(screen.queryByText('HOW OFTEN')).toBeNull();
+    expect(sentGoal().repeatRule).toEqual(rule);
+    unmount();
+
+    mockProposal = { title: 'Read', repeatRule: { frequency: 'sometimes' } };
+    render(<GoalProposeScreen />);
+    expect(screen.getByText('HOW OFTEN')).toBeTruthy();
   });
 });

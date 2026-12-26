@@ -1072,6 +1072,8 @@ export interface components {
                 [key: string]: unknown;
             };
             stakeAmount?: number;
+            /** @description 0 is normal; each "Push harder" adds one, up to 3. */
+            pushLevel: number;
             imageUri?: string;
             /** Format: date-time */
             createdAt: string;
@@ -1092,8 +1094,6 @@ export interface components {
             costText?: string;
             benefitText?: string;
             failureText?: string;
-            /** @example 2026-12-31T00:00:00.000Z */
-            deadline?: string;
             /**
              * @example {
              *       "frequency": "daily"
@@ -1105,6 +1105,16 @@ export interface components {
             /** @example 50 */
             stakeAmount?: number;
             imageUri?: string;
+            /**
+             * @description null removes the deadline
+             * @example 2026-12-31
+             */
+            deadline?: string | null;
+            /**
+             * @description How hard the mentor pushes on this goal. Can only be lowered here; "Push harder" (POST /tasks/:id/explain) is what raises it
+             * @example 0
+             */
+            pushLevel?: number;
             /** @enum {string} */
             status?: "active" | "paused" | "completed" | "archived";
         };

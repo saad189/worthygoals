@@ -56,7 +56,8 @@ export function useGoals() {
     // isLoading is never true with placeholderData (the query is "success"
     // from the first render); "showing the placeholder while fetching" is.
     loading: query.isPlaceholderData && query.isFetching,
-    error: query.isError ? 'Failed to load goals' : null,
+    // A refresh that fails (offline) leaves the list it already had on screen.
+    error: query.isError && !query.data ? 'Failed to load goals' : null,
     refetch: () => {
       query.refetch();
     },

@@ -1,15 +1,19 @@
 import React from 'react';
 import { renderHook, waitFor, act } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useGoals } from '@/hooks/useGoals';
 import { markTaskStatus, useTasks } from '@/hooks/useTasks';
+import { goalsApiService } from '@/services/goals.service';
 import { tasksService } from '@/services/tasks.service';
 import { TaskItem } from '@/models';
 
 jest.mock('@/services/tasks.service', () => ({
   tasksService: { list: jest.fn() },
 }));
+jest.mock('@/services/goals.service', () => ({ goalsApiService: { list: jest.fn() } }));
 
 const mockedTasks = tasksService as jest.Mocked<typeof tasksService>;
+const mockedGoals = goalsApiService as jest.Mocked<typeof goalsApiService>;
 
 const TASK: TaskItem = {
   id: 't1',
@@ -66,6 +70,36 @@ describe('useTasks', () => {
 
     expect(result.current.tasks).toEqual([]);
     expect(mockedTasks.list).not.toHaveBeenCalled();
+  });
+
+  // Pulling to refresh with no signal swapped the list for "Failed to load",
+  // tasks that can be answered offline included.
+  type Listed = { items: unknown[]; error: string | null; refetch: () => void };
+  it.each<[string, unknown, () => Listed]>([
+    ['tasks', mockedTasks.list, () => { const q = useTasks('g1'); return { ...q, items: q.tasks }; }],
+    ['goals', mockedGoals.list, () => { const q = useGoals(); return { ...q, items: q.goals }; }],
+  ])('keeps the %s it has when a refresh fails', async (_name, list, useList) => {
+    const client = trackedClient(new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    }));
+    (list as jest.Mock).mockResolvedValueOnce([TASK]).mockRejectedValue(new Error('offline'));
+
+    const { result } = renderHook(useList, { wrapper: wrapperFor(client) });
+    await waitFor(() => expect(result.current.items).toHaveLength(1));
+    act(() => result.current.refetch());
+    await waitFor(() => expect(client.getQueryCache().getAll()[0].state.status).toBe('error'));
+
+    expect(result.current.items).toHaveLength(1);
+    expect(result.current.error).toBeNull();
+  });
+
+  it('says so when there is nothing to show', async () => {
+    const client = trackedClient(new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    }));
+    mockedTasks.list.mockRejectedValue(new Error('offline'));
+    const { result } = renderHook(() => useTasks('g1'), { wrapper: wrapperFor(client) });
+    await waitFor(() => expect(result.current.error).toBe('Failed to load tasks'));
   });
 
   it('markTaskStatus rewrites the cached task status', async () => {

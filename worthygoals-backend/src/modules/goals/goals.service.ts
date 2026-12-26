@@ -1,5 +1,6 @@
 import { parseLimit } from 'src/common/pagination';
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -101,6 +102,14 @@ export function toProposal(
   };
 }
 
+// The texts a user can empty on goal edit.
+const CLEARABLE = [
+  'description',
+  'costText',
+  'benefitText',
+  'failureText',
+] as const;
+
 @Injectable()
 export class GoalsService {
   private readonly logger = new Logger(GoalsService.name);
@@ -179,9 +188,8 @@ export class GoalsService {
     timezone: string,
     em: EntityManager,
   ): Promise<void> {
-    // No recognisable cadence (every hand-filled "Skip" goal, and AI drafts the
-    // model read as one-off) still gets one one-off task: the app has no way to
-    // add a task, so a goal without one could never be worked on or completed.
+    // No recognisable cadence (the user left "how often" at once) still gets one
+    // one-off task, so a new goal has something to do today.
     // NONE is excluded from roll-forward, so this stays a single task.
     const frequency =
       this.mapRepeatFrequency(goal.repeatRule) ?? TaskRepeatFrequency.NONE;
@@ -250,8 +258,20 @@ export class GoalsService {
     // Coming back does — see resumeTasks.
     const resuming =
       dto.status === GoalStatus.ACTIVE && goal.status !== GoalStatus.ACTIVE;
+    // Easing off is the user's to do any time; more pressure is only ever
+    // earned through "Push harder", which also caps it.
+    if ((dto.pushLevel ?? 0) > goal.pushLevel) {
+      throw new BadRequestException('pushLevel can only be lowered');
+    }
     const oldTitle = goal.title;
-    this.goalRepository.merge(goal, dto as unknown as Partial<Goal>);
+    // An emptied text is stored as if it had never been written.
+    const cleared = Object.fromEntries(
+      CLEARABLE.filter((k) => dto[k]?.trim() === '').map((k) => [k, null]),
+    );
+    this.goalRepository.merge(goal, {
+      ...dto,
+      ...cleared,
+    } as unknown as Partial<Goal>);
     const renamed = goal.title !== oldTitle;
     const saved = await this.goalRepository.manager.transaction(async (em) => {
       if (resuming || renamed) await lockChains(em);
@@ -366,6 +386,7 @@ export class GoalsService {
       deadline,
       repeatRule,
       stakeAmount,
+      pushLevel,
       imageUri,
       createdAt,
       updatedAt,
@@ -384,6 +405,7 @@ export class GoalsService {
       deadline,
       repeatRule,
       stakeAmount: stakeAmount ?? undefined,
+      pushLevel,
       imageUri,
       createdAt,
       updatedAt,
