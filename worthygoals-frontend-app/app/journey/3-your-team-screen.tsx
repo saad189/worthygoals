@@ -73,7 +73,7 @@ export default function YourTeamScreen() {
               key={p.slug}
               selected={isSelected}
               onPress={() => setSelected(p.slug)}
-              accessibilityLabel={`${p.name}${isRecommended ? ', match' : ''}, ${p.role}. ${p.sampleLine}`}
+              accessibilityLabel={`${p.name}${isMatch ? ', match' : ''}, ${p.role}. ${p.sampleLine}`}
             >
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: space['4'] }}>
                 <MentorAvatar mentor={p.slug} size={48} />
