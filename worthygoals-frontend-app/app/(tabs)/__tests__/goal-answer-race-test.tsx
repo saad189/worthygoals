@@ -7,6 +7,7 @@
  * updatedAt, so editing an old miss counted as a miss this week.
  */
 import React from 'react';
+import { Alert } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import GoalListScreen from '../goal-list-screen';
@@ -82,8 +83,9 @@ const mockHook = () => ({
   safetyFlag: false,
   clearReaction: jest.fn(),
 });
+let mockCrisis = {};
 jest.mock('@/hooks/useCompleteTask', () => ({ useCompleteTask: () => mockHook() }));
-jest.mock('@/hooks/useExplainTask', () => ({ useExplainTask: () => mockHook() }));
+jest.mock('@/hooks/useExplainTask', () => ({ useExplainTask: () => ({ ...mockHook(), ...mockCrisis }) }));
 
 describe('Did you do it? — answer race', () => {
   beforeEach(() => jest.useFakeTimers());
@@ -142,11 +144,23 @@ describe("an answer for yesterday's task", () => {
       jest.runAllTimers();
     });
 
+    expect(mockAsk.taskDay).toBe('2026-10-20');
     expect(mockExplanationProps.taskDay).toBe('2026-10-20');
     act(() => mockExplanationProps.onSubmit({ reason: 'forgot' }));
-    expect(mockAsk.taskDay).toBe('2026-10-20');
     expect(mockExplain).toHaveBeenCalledWith('t1', { reason: 'forgot' }, '2026-10-20');
     act(() => mockCompletionProps.onSubmit({ moodScore: 3 }));
     expect(mockComplete).toHaveBeenCalledWith('t1', { moodScore: 3 }, '2026-10-20');
   });
+});
+
+// Pause closes the sheet; the server may read the words after the user has gone
+// back to the list, where there is no sheet to show the resources in.
+it('shows the crisis resources when the goal was left before the answer came', () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const { rerender } = render(<GoalListScreen />);
+  mockCrisis = { safetyFlag: true, mentorReaction: 'Call or text 988' };
+  rerender(<GoalListScreen />);
+  expect(alert.mock.calls).toEqual([['Resources', 'Call or text 988']]);
+  mockCrisis = {};
+  alert.mockRestore();
 });

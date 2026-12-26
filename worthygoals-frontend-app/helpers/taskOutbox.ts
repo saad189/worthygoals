@@ -1,3 +1,4 @@
+import { Alert } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import axios from 'axios';
 import { tasksService } from '@/services/tasks.service';
@@ -145,6 +146,7 @@ export async function drainOutbox(): Promise<number> {
 
     const remaining: OutboxEntry[] = [];
     let synced = 0;
+    let resources: string | undefined;
     for (const [i, entry] of queue.entries()) {
       // The day the user answered is the day it counts for, not the day the
       // phone got back online. Live requests leave it to the server's clock.
@@ -152,9 +154,11 @@ export async function drainOutbox(): Promise<number> {
       const answeredAt = new Date(entry.queuedAt).toISOString();
       try {
         if (entry.type === 'complete') {
-          await tasksService.complete(entry.taskId, { answeredAt, ...entry.payload });
+          const reply = await tasksService.complete(entry.taskId, { answeredAt, ...entry.payload });
+          if (reply?.safetyFlag) resources = reply.mentorReaction;
         } else if (entry.type === 'explain') {
-          await tasksService.explain(entry.taskId, { answeredAt, ...entry.payload });
+          const reply = await tasksService.explain(entry.taskId, { answeredAt, ...entry.payload });
+          if (reply?.safetyFlag) resources = reply.mentorReaction;
         } else {
           await userService.updateOnboarding(entry.choice);
         }
@@ -173,6 +177,9 @@ export async function drainOutbox(): Promise<number> {
       }
     }
     await writeQueue(remaining);
+    // The mentor's reaction to a late answer is dropped, but not this: the sheet
+    // it was written in closed offline, before anyone had read the words.
+    if (resources) Alert.alert('Resources', resources);
     return synced;
   });
 }

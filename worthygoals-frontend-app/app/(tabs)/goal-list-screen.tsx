@@ -199,6 +199,15 @@ export default function GoalListScreen() {
     }
   });
 
+  // Pause and Let it go close the sheet before the server has read the note. If
+  // it reads as a crisis the sheet comes back up, but not once the user has left
+  // the goal or the tab: then say it over whatever they are looking at.
+  useEffect(() => {
+    if (explanationSafety && (!explanationRef.current || !navigation.isFocused())) {
+      Alert.alert('Resources', explanationReaction ?? undefined);
+    }
+  }, [explanationSafety]);
+
   // Reset state on OPEN, never on gorhom's onClose — that callback fires
   // spuriously (incl. several times on mount), so tying cleanup to it wiped the
   // acting task out from under the open sheet.
@@ -548,6 +557,7 @@ export default function GoalListScreen() {
         <DidYouDoIt
           visible={!!askTask}
           taskTitle={askTask?.title}
+          taskDay={askTask?.dueOn}
           personalityId={personalityId}
           onYes={() => askTask && answerYes(askTask)}
           onNotToday={() => askTask && answerNotToday(askTask)}
@@ -557,7 +567,6 @@ export default function GoalListScreen() {
         <CompletionSheet
           ref={completionRef}
           bottomInset={tabBarHeight}
-          taskDay={askTask?.dueOn}
           taskTitle={activeTask?.title}
           personalityId={personalityId}
           submitting={completing}
