@@ -16,7 +16,7 @@ export function useCompleteTask(
   const submittedAt = useRef(0);
 
   const mutation = useMutation({
-    mutationFn: ({ taskId, payload }: { taskId: string; payload: CompleteTaskPayload }) =>
+    mutationFn: ({ taskId, payload }: { taskId: string; payload: CompleteTaskPayload; answeredAt: number }) =>
       tasksService.complete(taskId, payload),
     onMutate: ({ taskId }) => markTaskStatus(queryClient, taskId, 'completed'),
     onSuccess: (response, { taskId }) => {
@@ -36,13 +36,13 @@ export function useCompleteTask(
       if (wasSafetyFlag) setSafetyFlag(true);
       onSuccess?.(taskId, !!reactionText || wasSafetyFlag);
     },
-    onError: async (err, { taskId, payload }) => {
-      // Only an unanswered request or a server failure is queued for retry.
+    onError: async (err, { taskId, payload, answeredAt }) => {
+      // Only what isRetryable() says can still succeed is queued for retry.
       // A 409 means the server already has it; any other 4xx is final, so the
       // optimistic status is rolled back to the server's truth instead of
       // being queued (and re-sent) forever.
       if (isRetryable(err)) {
-        await enqueueComplete(taskId, payload);
+        await enqueueComplete(taskId, payload, answeredAt);
       } else if (!isAlreadyDone(err)) {
         queryClient.invalidateQueries({ queryKey: ['tasks'] });
         queryClient.invalidateQueries({ queryKey: ['dashboard'] });
@@ -55,7 +55,7 @@ export function useCompleteTask(
     (taskId: string, payload: CompleteTaskPayload) => {
       submittedAt.current = Date.now();
       void trackTaskAnswered({ outcome: 'done' });
-      mutation.mutate({ taskId, payload });
+      mutation.mutate({ taskId, payload, answeredAt: submittedAt.current });
     },
     [mutation],
   );

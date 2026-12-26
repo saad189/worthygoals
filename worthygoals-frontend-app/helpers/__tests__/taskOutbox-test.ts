@@ -64,6 +64,44 @@ describe('taskOutbox', () => {
     expect(mockedTasks.complete).not.toHaveBeenCalled();
   });
 
+  // A 401 here means the token refresh failed on the network or a 5xx.
+  it.each([401, 429])(
+    'keeps the whole queue on a %s and stops asking until the next drain',
+    async (status) => {
+      mockedTasks.complete.mockRejectedValue(httpError(status));
+      await enqueueComplete('task-1', { moodScore: 3 } as any);
+      await enqueueExplain('task-2', { reason: 'forgot' } as any);
+
+      expect(await drainOutbox()).toBe(0);
+      expect(mockedTasks.complete).toHaveBeenCalledTimes(1);
+      expect(mockedTasks.explain).not.toHaveBeenCalled();
+
+      mockedTasks.complete.mockResolvedValue({} as any);
+      mockedTasks.explain.mockResolvedValue({} as any);
+      expect(await drainOutbox()).toBe(2);
+    },
+  );
+
+  it('keeps an entry that got a 408', async () => {
+    mockedTasks.complete.mockRejectedValue(httpError(408));
+    await enqueueComplete('task-1', { moodScore: 3 } as any);
+    await drainOutbox();
+    mockedTasks.complete.mockResolvedValue({} as any);
+    expect(await drainOutbox()).toBe(1);
+  });
+
+  it('sends when the user answered, not when it synced', async () => {
+    const answered = Date.parse('2026-10-17T21:00:00Z');
+    mockedTasks.complete.mockResolvedValue({} as any);
+    mockedTasks.explain.mockResolvedValue({} as any);
+    await enqueueComplete('task-1', { moodScore: 3 } as any, answered);
+    await enqueueExplain('task-2', { reason: 'forgot' } as any, answered);
+    await drainOutbox();
+    const answeredAt = '2026-10-17T21:00:00.000Z';
+    expect(mockedTasks.complete).toHaveBeenCalledWith('task-1', { moodScore: 3, answeredAt });
+    expect(mockedTasks.explain).toHaveBeenCalledWith('task-2', { reason: 'forgot', answeredAt });
+  });
+
   it('keeps an entry enqueued while a drain is in flight', async () => {
     let release: (() => void) | undefined;
     mockedTasks.complete.mockImplementationOnce(
