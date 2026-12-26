@@ -124,6 +124,7 @@ describe('TasksService', () => {
       transaction: jest.fn((cb: (e: typeof em) => unknown) => cb(em)),
     };
     completionRepo = {
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
       create: jest.fn(),
       save: jest.fn(),
       createQueryBuilder: jest.fn().mockReturnValue({
@@ -982,6 +983,45 @@ describe('TasksService', () => {
         expect(late).toContain('leave that out');
         expect(next).toContain('next comes round on Tuesday');
         expect(rest).toEqual([]);
+      });
+
+      // The model still said "Tomorrow, 19:00" about 1 time in 9.
+      it('and is put right in the reply when the mentor says tomorrow', async () => {
+        const reply = async (
+          text: string,
+          rhythm: Partial<Task>,
+          reflection?: string,
+        ) => {
+          aiGateway.chat.mockResolvedValue({ text });
+          completionRepo.save.mockResolvedValue(
+            Object.assign(new TaskCompletion(), makeCompletion()),
+          );
+          taskRepo.findOne.mockResolvedValue(
+            makeTask({ ...rhythm, dueOn: THU }),
+          );
+          goalRepo.findOne.mockResolvedValue(makeGoal());
+          const result = await service.complete(SUB, TASK_ID, {
+            moodScore: 3,
+            personalityId: 'goggs',
+            reflection,
+          });
+          expect(completionRepo.update).toHaveBeenLastCalledWith(
+            expect.anything(),
+            { mentorReaction: result.mentorReaction },
+          );
+          return result.mentorReaction;
+        };
+        const said = "Tomorrow, 19:00. What's tomorrow's run?";
+        expect(await reply(said, TUE_THU)).toBe(
+          "Tuesday, 19:00. What's Tuesday's run?",
+        );
+        expect(await reply(said, WEEKLY)).toBe(
+          "Next Thursday, 19:00. What's next Thursday's run?",
+        );
+        expect(await reply(said, DAILY)).toBe(said);
+        // Their own tomorrow is not the task's.
+        const exam = 'Good luck tomorrow.';
+        expect(await reply(exam, TUE_THU, 'My exam is tomorrow.')).toBe(exam);
       });
 
       it('and changes nothing for a daily task or a one-off', async () => {

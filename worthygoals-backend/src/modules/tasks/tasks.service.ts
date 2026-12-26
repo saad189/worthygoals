@@ -109,6 +109,15 @@ export const nextDay = (
 const nextLine = (day: string): string =>
   `This task is not on tomorrow's list: after today it next comes round on ${day}. Wherever the instructions or examples above say tomorrow, ${day} is meant: say ${day}, never tomorrow.`;
 
+/**
+ * nextLine alone still let a wrong "Tomorrow, 19:00" through, about 1 in 9
+ * (sampled Dec 26).
+ */
+const sayDay = (reply: string, day: string): string =>
+  reply.replace(/tomorrow/gi, (word) =>
+    word[0] === 'T' ? day[0].toUpperCase() + day.slice(1) : day,
+  );
+
 type Unsafe = (text: string) => boolean;
 
 /**
@@ -444,6 +453,7 @@ export class TasksService {
     const { answeredAt, ...fields } = dto;
     const at = answerTime(answeredAt, task);
     const today = localDay(user.timezone);
+    const next = nextDay(task, today);
     // Each occurrence of a repeating task is its own row, so it completes like
     // any other; materializeRecurringTasks creates the next one. Leaving
     // repeating tasks pending meant the scheduler never rolled them forward.
@@ -459,13 +469,14 @@ export class TasksService {
     const result: TaskReactionResult<TaskCompletion> = { data: completion };
     await this.attachReaction(result, user.id, dto.personalityId, {
       said: [dto.reflection, task.title, goal.title],
+      next,
       lines: reactionLines({
         task: task.title,
         goal,
         done: true,
         unsafe: this.unsafe,
         late: lateLine(localDay(user.timezone, at), today),
-        next: nextDay(task, today),
+        next,
       }),
       event: 'task.completed',
       userMessage: dto.reflection || 'I completed the task.',
@@ -500,6 +511,7 @@ export class TasksService {
     const at = answerTime(answeredAt, task);
     const today = localDay(user.timezone);
     const day = localDay(user.timezone, at);
+    const next = nextDay(task, today);
 
     // A recurring task's next occurrence rolls forward on its own; a one-off
     // had nothing after it, so its goal was left with no task at all and the
@@ -560,6 +572,7 @@ export class TasksService {
     const result: TaskReactionResult<TaskExplanation> = { data: explanation };
     await this.attachReaction(result, user.id, dto.personalityId, {
       said: [dto.freeText, task.title, goal.title],
+      next,
       lines: reactionLines({
         task: task.title,
         goal,
@@ -567,7 +580,7 @@ export class TasksService {
         unsafe: this.unsafe,
         noReason: !dto.freeText,
         late: lateLine(day, today),
-        next: nextDay(task, today),
+        next,
         deal,
       }),
       event,
@@ -742,6 +755,8 @@ export class TasksService {
     opts: {
       /** The user's own words behind this answer: the note and the titles. */
       said: Array<string | null | undefined>;
+      /** nextDay */
+      next: string | null;
       /** reactionLines */
       lines: string[];
       event: string;
@@ -773,12 +788,17 @@ export class TasksService {
         ],
         maxTokens: 150,
       });
-      result.mentorReaction = aiResp.text;
+      // Their own "tomorrow" (an exam, a visit) stays tomorrow.
+      const text =
+        opts.next && !opts.said.some((t) => t && /tomorrow/i.test(t))
+          ? sayDay(aiResp.text, opts.next)
+          : aiResp.text;
+      result.mentorReaction = text;
       // Persist reaction on completions so the board can display it later
-      if (result.data instanceof TaskCompletion && aiResp.text) {
+      if (result.data instanceof TaskCompletion && text) {
         const { affected } = await this.completionRepo.update(
           { id: result.data.id },
-          { mentorReaction: aiResp.text },
+          { mentorReaction: text },
         );
         // The user already has the reaction in this response; a miss here only
         // means the board will never show it — log rather than fail the call.
