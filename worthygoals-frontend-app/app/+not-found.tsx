@@ -9,7 +9,13 @@ export default function NotFoundScreen() {
   return (
     <Screen center>
       <Stack.Screen options={{ headerShown: false }} />
-      <Header align="center" eyebrow="WRONG TURN" title="Nothing here." />
+      {/* Header has no width of its own: centred here, it measures 0 wide. */}
+      <Header
+        align="center"
+        eyebrow="WRONG TURN"
+        title="Nothing here."
+        style={{ alignSelf: 'stretch' }}
+      />
       <Text variant="muted" style={{ textAlign: 'center' }}>
         That link doesn't lead anywhere in the app.
       </Text>
