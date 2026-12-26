@@ -22,7 +22,7 @@ import TextInput from './TextInput';
 type Props = Omit<TextInputProps, 'style'> & {
   label: string;
   errorText?: string;
-  /** Helper line under the field; hidden while an error is shown. */
+  /** Helper line between the label and the box; it stays when there is an error. */
   description?: string;
   /** Password-style entry with a mono SHOW/HIDE toggle. */
   secure?: boolean;
@@ -47,10 +47,31 @@ export default function Field({
       <Text variant="eyebrow" style={{ marginBottom: space['2'] }}>
         {label}
       </Text>
+      {/* Above the box: iOS scrolls only the box clear of the keyboard, and what
+          is under it stays hidden while typing. Helper text stays visible
+          alongside an error, at exactly the moment it is needed. */}
+      {description ? (
+        <Text variant="muted" style={{ marginBottom: space['2'] }}>
+          {description}
+        </Text>
+      ) : null}
+      {errorText ? (
+        <Text
+          variant="muted"
+          color="dangerColor"
+          style={{ marginBottom: space['2'] }}
+          // Announced when it appears, without stealing focus (WCAG 4.1.3).
+          accessibilityLiveRegion="polite"
+          role="alert"
+        >
+          {errorText}
+        </Text>
+      ) : null}
       <View
         style={{
           flexDirection: 'row',
           alignItems: 'center',
+          minHeight: 48,
           backgroundColor: colors.canvas,
           borderRadius: radius.md,
           borderWidth: StyleSheet.hairlineWidth,
@@ -93,26 +114,6 @@ export default function Field({
           </Pressable>
         ) : null}
       </View>
-      {/* Helper text stays visible alongside an error. The previous ternary
-          swapped description out for errorText, removing the guidance at
-          exactly the moment the user needed it. */}
-      {description ? (
-        <Text variant="muted" style={{ marginTop: space['2'] }}>
-          {description}
-        </Text>
-      ) : null}
-      {errorText ? (
-        <Text
-          variant="muted"
-          color="dangerColor"
-          style={{ marginTop: space['2'] }}
-          // Announced when it appears, without stealing focus (WCAG 4.1.3).
-          accessibilityLiveRegion="polite"
-          role="alert"
-        >
-          {errorText}
-        </Text>
-      ) : null}
     </View>
   );
 }
