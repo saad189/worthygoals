@@ -893,8 +893,15 @@ describe('TasksService', () => {
         rhythm: Partial<Task>,
         pushLevel: number,
         done = false,
+        answeredAt?: string,
       ) => {
-        taskRepo.findOne.mockResolvedValue(makeTask({ ...rhythm, dueOn: THU }));
+        taskRepo.findOne.mockResolvedValue(
+          makeTask({
+            ...rhythm,
+            dueOn: answeredAt?.slice(0, 10) ?? THU,
+            createdAt: new Date('2026-10-01'),
+          }),
+        );
         goalRepo.findOne.mockResolvedValue(makeGoal({ pushLevel }));
         aiGateway.chat.mockClear();
         await (done
@@ -905,6 +912,7 @@ describe('TasksService', () => {
           : service.explain(SUB, TASK_ID, {
               reason: ExplanationReason.FORGOT,
               personalityId: 'lyra',
+              answeredAt,
             }));
         return (aiGateway.chat.mock.calls[0][0].messages as ChatMessage[])
           .filter((m) => m.role === 'system')
@@ -928,6 +936,16 @@ describe('TasksService', () => {
         const [next, push] = await lines(TUE_THU, 1, true);
         expect(next).toContain('next comes round on Tuesday');
         expect(push).toContain('Tuesday is one small step up from today');
+      });
+
+      // "Leave that out" is not enough: with that line alone Marcus still said
+      // tomorrow, 3 times of 3 (sampled Dec 26).
+      it('on a late miss too, after the line that it is late', async () => {
+        const tuesday = '2026-10-20T20:00:00Z';
+        const [late, next, ...rest] = await lines(TUE_THU, 0, false, tuesday);
+        expect(late).toContain('leave that out');
+        expect(next).toContain('next comes round on Tuesday');
+        expect(rest).toEqual([]);
       });
 
       it('and changes nothing for a daily task or a one-off', async () => {
