@@ -1,6 +1,6 @@
 import { AxiosError } from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { enqueueComplete, enqueueExplain, drainOutbox } from '@/helpers/taskOutbox';
+import { clearOutbox, enqueueComplete, enqueueExplain, drainOutbox } from '@/helpers/taskOutbox';
 import { tasksService } from '@/services/tasks.service';
 
 jest.mock('@/services/tasks.service', () => ({
@@ -115,6 +115,19 @@ describe('taskOutbox', () => {
     await Promise.all([draining, enqueued]);
     mockedTasks.explain.mockResolvedValue({} as any);
     expect(await drainOutbox()).toBe(1); // task-2 survived the first drain
+  });
+
+  it('does not queue an answer given before sign-out that fails after it', async () => {
+    const tapped = Date.now() - 1000;
+    await clearOutbox();
+    await enqueueComplete('task-1', { moodScore: 3 } as any, tapped);
+    await enqueueExplain('task-2', { reason: 'forgot' } as any, tapped);
+    expect(await drainOutbox()).toBe(0);
+    expect(mockedTasks.complete).not.toHaveBeenCalled();
+
+    mockedTasks.complete.mockResolvedValue({} as any);
+    await enqueueComplete('task-3', { moodScore: 3 } as any); // the next user's
+    expect(await drainOutbox()).toBe(1);
   });
 
   it('returns 0 without touching the network when the queue is empty', async () => {

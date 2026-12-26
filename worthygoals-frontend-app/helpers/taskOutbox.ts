@@ -30,9 +30,9 @@ function isRefusedForNow(err: unknown): boolean {
 
 /**
  * Worth queueing for later: the request never got an answer, the server
- * failed or timed out, or it said "not now". Any other 4xx is an answer — replaying it can
- * only get the same one, and used to sit in the queue forever, re-sent on
- * every foreground.
+ * failed or timed out, or it said "not now". Any other 4xx is an answer —
+ * replaying it can only get the same one, and used to sit in the queue
+ * forever, re-sent on every foreground.
  */
 export function isRetryable(err: unknown): boolean {
   if (!axios.isAxiosError(err)) return false;
@@ -55,9 +55,16 @@ function withLock<T>(fn: () => Promise<T>): Promise<T> {
   return run;
 }
 
+/**
+ * When the queue was last cleared. A request still in flight at sign-out can
+ * fail afterwards; its answer belongs to the user who left, so it isn't queued.
+ */
+let clearedAt = 0;
+
 /** Called on sign-out: the queue holds the previous user's reflections and
  * onboarding choice, and would otherwise replay them under the next user. */
 export function clearOutbox(): Promise<void> {
+  clearedAt = Date.now();
   return withLock(() => AsyncStorage.removeItem(OUTBOX_KEY));
 }
 
@@ -81,6 +88,7 @@ export function enqueueComplete(
   answeredAt = Date.now(),
 ): Promise<void> {
   return withLock(async () => {
+    if (answeredAt < clearedAt) return;
     const queue = await readQueue();
     queue.push({ type: 'complete', taskId, payload, queuedAt: answeredAt });
     await writeQueue(queue);
@@ -93,6 +101,7 @@ export function enqueueExplain(
   answeredAt = Date.now(),
 ): Promise<void> {
   return withLock(async () => {
+    if (answeredAt < clearedAt) return;
     const queue = await readQueue();
     queue.push({ type: 'explain', taskId, payload, queuedAt: answeredAt });
     await writeQueue(queue);
