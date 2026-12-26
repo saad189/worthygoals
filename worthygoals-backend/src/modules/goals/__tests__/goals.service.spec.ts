@@ -53,6 +53,7 @@ describe('GoalsService', () => {
     save: jest.Mock;
     find: jest.Mock;
     remove: jest.Mock;
+    update: jest.Mock;
   };
   let usersService: { findByAccountSub: jest.Mock };
   let gateway: { chat: jest.Mock };
@@ -76,6 +77,9 @@ describe('GoalsService', () => {
               'goalId' in x ? taskRepo.save(x) : repo.save(x),
             find: (_: unknown, opts: unknown) => taskRepo.find(opts),
             remove: (x: unknown) => taskRepo.remove(x),
+            update: (_: unknown, where: unknown, set: unknown) =>
+              taskRepo.update(where, set),
+            query: jest.fn(), // lockChains
           }),
         ),
       },
@@ -85,6 +89,7 @@ describe('GoalsService', () => {
       save: jest.fn(),
       find: jest.fn().mockResolvedValue([]),
       remove: jest.fn(),
+      update: jest.fn(),
     };
     usersService = {
       findByAccountSub: jest.fn().mockResolvedValue({ id: USER_ID }),
@@ -430,6 +435,7 @@ describe('GoalsService', () => {
       it('brings the newest stranded task to today and drops the older ones', async () => {
         const newest = task({
           id: 'b',
+          parentTaskId: 'a',
           occurrenceIndex: 5,
           dueOn: '2026-10-10',
         });
@@ -455,7 +461,12 @@ describe('GoalsService', () => {
           occurrenceIndex: 4,
           dueOn: '2026-10-18',
         });
-        const todays = task({ id: 'b', occurrenceIndex: 5, dueOn: TODAY });
+        const todays = task({
+          id: 'b',
+          parentTaskId: 'a',
+          occurrenceIndex: 5,
+          dueOn: TODAY,
+        });
         taskRepo.find.mockResolvedValue([todays, stale]);
 
         await resume(GoalStatus.PAUSED);

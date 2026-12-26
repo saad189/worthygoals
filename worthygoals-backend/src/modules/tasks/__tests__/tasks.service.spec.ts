@@ -22,6 +22,7 @@ import { AiGatewayService } from 'src/core/ai/gateway/ai-gateway.service';
 import { ChatMessage } from 'src/core/ai/gateway/types';
 import { SafetyService } from 'src/core/safety/safety.service';
 import { MAX_PUSH_LEVEL, pushHarderLine, TasksService } from '../tasks.service';
+import { nextDueOn } from '../task-chain';
 import { addDays, localDay } from 'src/common/timezone';
 
 const USER_ID = 1;
@@ -47,6 +48,7 @@ const makeTask = (o: Partial<Task> = {}) =>
     status: TaskStatus.PENDING,
     repeatFrequency: TaskRepeatFrequency.NONE,
     occurrenceIndex: 0,
+    createdAt: new Date('2026-10-01T00:00:00Z'),
     ...o,
   }) as Task;
 
@@ -63,7 +65,7 @@ const makeExplanation = (o: Partial<TaskExplanation> = {}) =>
 
 describe('TasksService', () => {
   let service: TasksService;
-  let taskRepo: Record<string, jest.Mock>;
+  let taskRepo: Record<string, jest.Mock> & { manager?: unknown };
   let completionRepo: Record<string, jest.Mock>;
   let explanationRepo: Record<string, jest.Mock>;
   let goalRepo: Record<string, jest.Mock>;
@@ -90,7 +92,18 @@ describe('TasksService', () => {
       createQueryBuilder: jest.fn().mockReturnValue(qbMock),
       query: jest.fn(),
       insert: jest.fn(),
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
+      existsBy: jest.fn().mockResolvedValue(false),
+    };
+    // Transactions run straight through to the same repository mocks.
+    const em = {
+      withRepository: (repo: unknown) => repo,
+      query: jest.fn(), // lockChains
       update: jest.fn(),
+      remove: jest.fn((tasks: Task[]) => taskRepo.remove(tasks)),
+    };
+    taskRepo.manager = {
+      transaction: jest.fn((cb: (e: typeof em) => unknown) => cb(em)),
     };
     completionRepo = {
       create: jest.fn(),
@@ -686,39 +699,23 @@ describe('TasksService', () => {
   describe('nextDueOn', () => {
     it('clamps monthly to the last day of a short month', () => {
       expect(
-        service.nextDueOn(
-          '2026-01-31',
-          TaskRepeatFrequency.MONTHLY,
-          '2026-02-01',
-        ),
+        nextDueOn('2026-01-31', TaskRepeatFrequency.MONTHLY, '2026-02-01'),
       ).toBe('2026-02-28');
     });
     it('keeps the original day-of-month after a short month', () => {
       expect(
-        service.nextDueOn(
-          '2026-01-31',
-          TaskRepeatFrequency.MONTHLY,
-          '2026-03-01',
-        ),
+        nextDueOn('2026-01-31', TaskRepeatFrequency.MONTHLY, '2026-03-01'),
       ).toBe('2026-03-31');
     });
     it('catches up to today after missed runs', () => {
       expect(
-        service.nextDueOn(
-          '2026-02-20',
-          TaskRepeatFrequency.DAILY,
-          '2026-03-01',
-        ),
+        nextDueOn('2026-02-20', TaskRepeatFrequency.DAILY, '2026-03-01'),
       ).toBe('2026-03-01');
     });
     it('steps one day across a DST change', () => {
       // US clocks went forward on 2026-03-08.
       expect(
-        service.nextDueOn(
-          '2026-03-08',
-          TaskRepeatFrequency.DAILY,
-          '2026-03-08',
-        ),
+        nextDueOn('2026-03-08', TaskRepeatFrequency.DAILY, '2026-03-08'),
       ).toBe('2026-03-09');
     });
   });

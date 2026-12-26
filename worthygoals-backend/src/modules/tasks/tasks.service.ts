@@ -30,12 +30,13 @@ import { ExplainTaskDto } from './dto/explain-task.dto';
 import { AiGatewayService } from 'src/core/ai/gateway/ai-gateway.service';
 import { SafetyService } from 'src/core/safety/safety.service';
 import { MemoryService } from 'src/core/memory/memory.service';
+import { addDays, dueOnDay, localDay } from 'src/common/timezone';
 import {
-  addDays,
-  addMonthsClamped,
-  dueOnDay,
-  localDay,
-} from 'src/common/timezone';
+  lockChains,
+  nextDueOn,
+  nextOccurrence,
+  removeOccurrences,
+} from './task-chain';
 
 export interface TaskReactionResult<T> {
   data: T;
@@ -183,11 +184,38 @@ export class TasksService {
     return this.taskRepo.save(task);
   }
 
+  /**
+   * Deleting one occurrence of a repeating task skips it: it never comes back
+   * and the habit carries on from the next day it falls due. Pausing or
+   * deleting the goal is what stops the habit.
+   */
   async remove(sub: string, taskId: string): Promise<void> {
-    const task = await this.taskRepo.findOne({ where: { id: taskId } });
-    if (!task) throw new NotFoundException(`Task ${taskId} not found`);
-    await this.assertGoalOwnership(sub, task.goalId);
-    await this.taskRepo.remove(task);
+    const found = await this.taskRepo.findOne({ where: { id: taskId } });
+    if (!found) throw new NotFoundException(`Task ${taskId} not found`);
+    const user = await this.assertGoalOwnership(sub, found.goalId);
+    await this.taskRepo.manager.transaction(async (em) => {
+      await lockChains(em);
+      const tasks = em.withRepository(this.taskRepo);
+      const task = await tasks.findOne({ where: { id: taskId } });
+      if (!task) throw new NotFoundException(`Task ${taskId} not found`);
+      // The newest one is what the habit rolls forward from, so its successor
+      // has to exist before it goes.
+      if (
+        task.repeatFrequency !== TaskRepeatFrequency.NONE &&
+        !(await tasks.existsBy({ parentTaskId: task.id }))
+      ) {
+        const today = localDay(user.timezone);
+        const dueOn = nextDueOn(
+          task.dueOn ?? today,
+          task.repeatFrequency,
+          today,
+        );
+        await tasks.save(
+          tasks.create(nextOccurrence(task, dueOn, user.timezone)),
+        );
+      }
+      await removeOccurrences(em, [task]);
+    });
   }
 
   async complete(
@@ -346,7 +374,8 @@ export class TasksService {
    * every night. The cron runs in-process, so that grew into an OOM of the
    * API. Now one keyset-paged query returns only tasks with no next
    * occurrence (NOT EXISTS), served by idx_tasks_recurring_due and
-   * idx_tasks_parent_occurrence, and each page is inserted in one statement.
+   * idx_tasks_parent_occurrence, and each page is inserted in one statement,
+   * under lockChains so a delete or resume can't slip between the two.
    *
    * Days are the user's: a task rolls forward once its `dueOn` has arrived in
    * the user's own zone, and the next one lands on the next calendar day
@@ -361,62 +390,54 @@ export class TasksService {
     let afterId = '00000000-0000-0000-0000-000000000000';
 
     for (;;) {
-      const page: Array<{
-        id: string;
-        goalId: string;
-        title: string;
-        description: string | null;
-        repeatFrequency: TaskRepeatFrequency;
-        dueOn: string;
-        occurrenceIndex: number;
-        timezone: string;
-      }> = await this.taskRepo.query(
-        `
-        SELECT p.id, p."goalId", p.title, p.description, p."repeatFrequency",
-               to_char(p."dueOn", 'YYYY-MM-DD') AS "dueOn",
-               p."occurrenceIndex", u.timezone
-          FROM tasks p
-          JOIN goals g ON g.id = p."goalId"
-          JOIN users u ON u.id = g."userId"
-         WHERE p."repeatFrequency" <> 'none'
-           AND g.status = 'active'
-           AND p."dueOn" <= ($3::timestamptz AT TIME ZONE 'UTC')::date + 1
-           AND p.id > $1
-           AND NOT EXISTS (
-                 SELECT 1 FROM tasks c
-                  WHERE c."parentTaskId" = p.id::text
-                    AND c."occurrenceIndex" = p."occurrenceIndex" + 1)
-         ORDER BY p.id
-         LIMIT $2
-        `,
-        [afterId, RECURRING_PAGE_SIZE, now],
-      );
-      if (!page.length) break;
-
-      const due = page.filter(
-        (parent) => parent.dueOn <= localDay(parent.timezone, now),
-      );
-      if (due.length) {
-        await this.taskRepo.insert(
-          due.map((parent) => ({
-            goalId: parent.goalId,
-            title: parent.title,
-            description: parent.description ?? undefined,
-            repeatFrequency: parent.repeatFrequency,
-            ...dueOnDay(
-              this.nextDueOn(
-                parent.dueOn,
-                parent.repeatFrequency,
-                localDay(parent.timezone, now),
-              ),
-              parent.timezone,
-            ),
-            occurrenceIndex: parent.occurrenceIndex + 1,
-            parentTaskId: parent.id,
-          })),
+      const page = await this.taskRepo.manager.transaction(async (em) => {
+        await lockChains(em);
+        const tasks = em.withRepository(this.taskRepo);
+        const parents: Array<{
+          id: string;
+          goalId: string;
+          title: string;
+          description: string | null;
+          repeatFrequency: TaskRepeatFrequency;
+          dueOn: string;
+          occurrenceIndex: number;
+          timezone: string;
+        }> = await tasks.query(
+          `
+          SELECT p.id, p."goalId", p.title, p.description, p."repeatFrequency",
+                 to_char(p."dueOn", 'YYYY-MM-DD') AS "dueOn",
+                 p."occurrenceIndex", u.timezone
+            FROM tasks p
+            JOIN goals g ON g.id = p."goalId"
+            JOIN users u ON u.id = g."userId"
+           WHERE p."repeatFrequency" <> 'none'
+             AND g.status = 'active'
+             AND p."dueOn" <= ($3::timestamptz AT TIME ZONE 'UTC')::date + 1
+             AND p.id > $1
+             AND NOT EXISTS (
+                   SELECT 1 FROM tasks c WHERE c."parentTaskId" = p.id::text)
+           ORDER BY p.id
+           LIMIT $2
+          `,
+          [afterId, RECURRING_PAGE_SIZE, now],
         );
+
+        const due = parents.flatMap((parent) => {
+          const today = localDay(parent.timezone, now);
+          return parent.dueOn <= today
+            ? [
+                nextOccurrence(
+                  parent,
+                  nextDueOn(parent.dueOn, parent.repeatFrequency, today),
+                  parent.timezone,
+                ),
+              ]
+            : [];
+        });
+        if (due.length) await tasks.insert(due);
         created += due.length;
-      }
+        return parents;
+      });
 
       if (page.length < RECURRING_PAGE_SIZE) break;
       afterId = page[page.length - 1].id;
@@ -539,33 +560,6 @@ export class TasksService {
     } catch (err: any) {
       this.logger.warn(`Mentor reaction failed: ${err?.message}`);
     }
-  }
-
-  // Steps from the parent's dueDate until the result is today or later, so a
-  // missed cron run catches up instead of leaving every later occurrence due
-  // in the past (and therefore never on the today screen).
-  // All in calendar days ("YYYY-MM-DD"), so DST and timezone changes can't
-  // drift it. `today` is the user's local day.
-  nextDueOn(from: string, freq: TaskRepeatFrequency, today: string): string {
-    let d = from;
-    let months = 0;
-    do {
-      switch (freq) {
-        case TaskRepeatFrequency.DAILY:
-          d = addDays(d, 1);
-          break;
-        case TaskRepeatFrequency.WEEKLY:
-          d = addDays(d, 7);
-          break;
-        case TaskRepeatFrequency.MONTHLY:
-          // From the original day each time: Jan 31 → Feb 28 → Mar 31.
-          d = addMonthsClamped(from, ++months);
-          break;
-        default:
-          return d;
-      }
-    } while (d < today);
-    return d;
   }
 
   private async resolveUser(sub: string) {
