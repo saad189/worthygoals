@@ -44,7 +44,7 @@ const CompletionSheet = forwardRef<CompletionSheetHandle, Props>(
     { taskTitle, personalityId, submitting, mentorReaction, safetyFlag, bottomInset, onSubmit, onClose },
     ref,
   ) => {
-    const { colors, space, radius, voice } = useAppTheme(personalityId ?? undefined);
+    const { colors, space, radius, voice, fonts } = useAppTheme(personalityId ?? undefined);
     const sheetRef = useRef<AnswerSheetHandle>(null);
     const [mood, setMood] = useState<1 | 2 | 3 | 4 | null>(null);
     const [reflection, setReflection] = useState('');
@@ -163,6 +163,7 @@ const CompletionSheet = forwardRef<CompletionSheetHandle, Props>(
         // Longer text scrolls inside, so the button stays in view above the keyboard.
         maxHeight: 120,
         textAlignVertical: 'top',
+        fontFamily: fonts.sans,
         fontSize: 14,
         marginBottom: space['4'],
       },
