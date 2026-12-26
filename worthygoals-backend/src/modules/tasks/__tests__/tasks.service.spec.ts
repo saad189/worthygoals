@@ -841,20 +841,47 @@ describe('TasksService', () => {
       expect(line.content).not.toContain('x'.repeat(120));
     });
 
-    it('is left out everywhere when it reads as a crisis', async () => {
-      safetyService.isCrisisSignal.mockImplementation((t: string) =>
-        t.includes('want to die'),
-      );
-      const messages = await sent('Stop thinking I want to die');
-      expect(JSON.stringify(messages)).not.toContain('want to die');
-      expect(messages[0].content).toContain('say "the task"');
-      expect(messages[2].content).toBe("I couldn't do the task today.");
+    it('is not guessed when the title is blank', async () => {
+      const [line, , user] = await sent('  ');
+      expect(line.content).toContain('say "the task"');
+      expect(user.content).toBe("I couldn't do the task today.");
 
       // The usual push line bans "the task" and names a run: a guess.
       goalRepo.findOne.mockResolvedValue(makeGoal({ pushLevel: 3 }));
-      const [, , push] = await sent('Stop thinking I want to die');
+      const [, push] = await sent('  ', 'I was tired.');
       expect(push.content).toBe(pushHarderLine(3, 'untold'));
     });
+
+    // A pushed reply to a task called that is no answer.
+    it.each([
+      ['task', 'Stop thinking I want to die', 'Run a 5k'],
+      ['goal', 'Run 2k', 'Stop thinking I want to die'],
+    ])(
+      'brings up the resources when the %s title reads as a crisis',
+      async (_which, title, goalTitle) => {
+        safetyService.isCrisisSignal.mockImplementation((t: string) =>
+          t.includes('want to die'),
+        );
+        taskRepo.findOne.mockResolvedValue(makeTask({ title }));
+        goalRepo.findOne.mockResolvedValue(
+          makeGoal({ title: goalTitle, pushLevel: 3 }),
+        );
+        for (const result of [
+          await service.explain(SUB, TASK_ID, {
+            reason: ExplanationReason.FORGOT,
+            personalityId: 'lyra',
+          }),
+          await service.complete(SUB, TASK_ID, {
+            moodScore: 3,
+            personalityId: 'lyra',
+          }),
+        ]) {
+          expect(result.safetyFlag).toBe(true);
+          expect(result.mentorReaction).toBe('Crisis resources here.');
+        }
+        expect(aiGateway.chat).not.toHaveBeenCalled();
+      },
+    );
   });
 
   // The event instructions, their examples and the push line all say tomorrow.

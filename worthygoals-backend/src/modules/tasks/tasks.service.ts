@@ -458,7 +458,7 @@ export class TasksService {
 
     const result: TaskReactionResult<TaskCompletion> = { data: completion };
     await this.attachReaction(result, user.id, dto.personalityId, {
-      safetyText: dto.reflection ?? '',
+      said: [dto.reflection, task.title, goal.title],
       lines: reactionLines({
         task: task.title,
         goal,
@@ -559,7 +559,7 @@ export class TasksService {
 
     const result: TaskReactionResult<TaskExplanation> = { data: explanation };
     await this.attachReaction(result, user.id, dto.personalityId, {
-      safetyText: dto.freeText ?? '',
+      said: [dto.freeText, task.title, goal.title],
       lines: reactionLines({
         task: task.title,
         goal,
@@ -740,7 +740,8 @@ export class TasksService {
     userId: number,
     personalityId: string | undefined,
     opts: {
-      safetyText: string;
+      /** The user's own words behind this answer: the note and the titles. */
+      said: Array<string | null | undefined>;
       /** reactionLines */
       lines: string[];
       event: string;
@@ -749,7 +750,7 @@ export class TasksService {
   ): Promise<void> {
     // Before anything about the mentor: the resources are shown whoever it is,
     // also when the app doesn't know.
-    if (this.safetyService.isCrisisSignal(opts.safetyText)) {
+    if (opts.said.some((text) => text && this.unsafe(text))) {
       result.mentorReaction = this.safetyService.getCrisisResponse();
       result.safetyFlag = true;
       return;
