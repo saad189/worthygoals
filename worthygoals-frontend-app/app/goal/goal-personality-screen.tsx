@@ -6,7 +6,7 @@
  * renders on-brand even before the backend mentor table is reseeded; the real
  * backend mentorId is merged in by slug when available (U2 handoff). U5 reskin.
  */
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, View } from 'react-native';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { usePreventRemove } from '@react-navigation/native';
@@ -113,6 +113,13 @@ export default function GoalPersonalityScreen() {
     if (action.type === 'GO_BACK' || action.type === 'POP') return;
     navigation.dispatch({ source: undefined, ...action }); // as step 2 does
   });
+  // Blocked, the swipe still slid the page away and back. The stack around the
+  // wizard takes a swipe this one refuses, so both are told.
+  useEffect(() => {
+    for (const nav of [navigation, navigation.getParent()]) {
+      nav?.setOptions({ gestureEnabled: !busy });
+    }
+  }, [navigation, busy]);
 
   const signGoal = async () => {
     if (!parsedGoal) {

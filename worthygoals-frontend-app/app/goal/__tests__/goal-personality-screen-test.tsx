@@ -14,7 +14,7 @@ let mockProfileSlug: string | null = null;
 jest.mock('expo-router', () => ({
   router: { replace: jest.fn(), dismissTo: jest.fn() },
   useLocalSearchParams: () => mockParams,
-  useNavigation: () => ({}),
+  useNavigation: () => ({ setOptions: jest.fn(), getParent: jest.fn() }),
 }));
 // goal-wizard-back-test has the way back, on real navigation.
 jest.mock('@react-navigation/native', () => ({ usePreventRemove: () => undefined }));

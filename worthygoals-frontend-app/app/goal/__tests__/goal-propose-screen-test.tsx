@@ -3,7 +3,7 @@
  * chosen value is what goes on to goal creation.
  */
 import React from 'react';
-import { StyleSheet } from 'react-native';
+import { AccessibilityInfo, StyleSheet } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
 import { MAX_SCALE } from '@/components/ui/Text';
@@ -95,7 +95,6 @@ describe('GoalProposeScreen length limits', () => {
   it('caps typing in every text field', () => {
     mockProposal = { title: 'Read 12 books' };
     render(<GoalProposeScreen />);
-    fireEvent.press(screen.getByText('Put something on the line'));
 
     const limitOf = (label: string) => screen.getByLabelText(label).props.maxLength;
     expect(limitOf('THE GOAL')).toBe(255);
@@ -103,7 +102,6 @@ describe('GoalProposeScreen length limits', () => {
     expect(limitOf('COST · WHAT IT TAKES')).toBe(1000);
     expect(limitOf('BENEFIT · WHY IT MATTERS')).toBe(1000);
     expect(limitOf("FAILURE · WHAT'S LOST")).toBe(1000);
-    expect(limitOf('Amount you forfeit if you quit')).toBe(8);
   });
 
   it('cuts an AI draft down to what the server accepts', () => {
@@ -163,6 +161,76 @@ describe('GoalProposeScreen length limits', () => {
     render(<GoalProposeScreen />);
     expect(screen.getByLabelText('DETAIL').props.scrollEnabled).toBe(false);
   });
+});
+
+// A blank amount went on as no stake, and a ninth digit was dropped: both without a word.
+describe('GoalProposeScreen stake', () => {
+  const announce = AccessibilityInfo.announceForAccessibility as jest.Mock;
+  const BLANK = 'Put in an amount, or switch it off.';
+  const TOO_MUCH = "That's too much. Keep it under 100 million.";
+  const amount = () => screen.getByLabelText(/^Amount you forfeit if you quit/);
+  const next = () => fireEvent.press(screen.getByText('Looks right →'));
+
+  beforeEach(() => {
+    mockNavigate.mockClear();
+    announce.mockClear();
+    mockProposal = { title: 'Read 12 books' };
+    render(<GoalProposeScreen />);
+    fireEvent.press(screen.getByText('Put something on the line'));
+  });
+
+  it.each(['', '0', '0.001', '.'])('stops on "%s", says why each time and keeps the rest', (typed) => {
+    fireEvent.changeText(screen.getByLabelText('DETAIL'), 'one a month');
+    fireEvent.changeText(amount(), typed);
+    expect(screen.queryByText(BLANK)).toBeNull();
+    next();
+    next();
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.getByText(BLANK)).toBeTruthy();
+    expect(announce.mock.calls).toEqual([[BLANK], [BLANK]]);
+    expect(screen.getByDisplayValue('one a month')).toBeTruthy();
+
+    fireEvent.press(screen.getByText('Put something on the line'));
+    expect(screen.queryByText(BLANK)).toBeNull();
+    expect(sentGoal().stakeAmount).toBeUndefined();
+  });
+
+  it('keeps every digit of an amount over the limit, and says it is too much', () => {
+    fireEvent.changeText(amount(), '99999999.99');
+    expect(screen.queryByText(TOO_MUCH)).toBeNull();
+    fireEvent.changeText(amount(), '100000000');
+    expect(amount().props.value).toBe('100000000');
+    expect(amount().props.maxLength).toBeUndefined(); // it would cut a paste
+    expect(announce.mock.calls).toEqual([[TOO_MUCH]]);
+    next();
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.getByText(TOO_MUCH)).toBeTruthy();
+  });
+
+  it.each([
+    ['1.234', 1.23],
+    ['12,50', 12.5],
+    ['1,000', 1000],
+    ['1,234,567.89', 1234567.89],
+    ['1,00,000', 100000], // grouped as in India and Pakistan
+    ['12,50 \u20ac', 12.5],
+    ['\u0661\u0662\u066b\u0665', 12.5],
+    ['99999999.99', 99999999.99],
+  ])('reads %s as %d', (typed, sent) => {
+    fireEvent.changeText(amount(), typed);
+    expect(sentGoal().stakeAmount).toBe(sent);
+  });
+});
+
+it('says what is missing while the page cannot go on', () => {
+  mockNavigate.mockClear();
+  mockProposal = null;
+  render(<GoalProposeScreen />);
+  expect(screen.getByText('Give the goal a name first.')).toBeTruthy();
+  // One character can be a whole name: this one is "run".
+  fireEvent.changeText(screen.getByLabelText('THE GOAL'), '\u8dd1');
+  expect(screen.queryByText('Give the goal a name first.')).toBeNull();
+  expect(sentGoal().title).toBe('\u8dd1');
 });
 
 // The field showed nothing for these, but sent them on: a date in words is a
@@ -238,9 +306,11 @@ describe('GoalProposeScreen how often', () => {
   it('sends the days that were picked, in order, and never none', () => {
     byHand();
     tap('Weekly');
-    tap('Saturday'); // the only one: stays
+    tap('Saturday'); // the only one: stays, and says why
     expect(chosen()).toEqual(['Weekly', 'Saturday']);
+    expect(screen.getByText('Pick at least one day.')).toBeTruthy();
     tap('Tuesday');
+    expect(screen.queryByText('Pick at least one day.')).toBeNull();
     tap('Saturday');
     expect(screen.getByText('Starts Tuesday.')).toBeTruthy();
     tap('Monday');
