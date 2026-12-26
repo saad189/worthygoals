@@ -13,6 +13,7 @@ import GoalProposeScreen from '../goal-propose-screen';
 jest.mock('@/hooks/useGoalProposal', () => ({
   useGoalProposal: () => ({ proposal: null, loading: false, error: null, propose: jest.fn() }),
 }));
+jest.mock('@/hooks/useToastNotification', () => ({ useToast: () => ({ showInfoMessage: jest.fn() }) }));
 jest.mock('@/services/observability', () => ({ track: jest.fn() }));
 jest.mock('@react-native-community/datetimepicker', () => () => null);
 jest.mock('@/hooks/useProfile', () => ({ useProfile: () => ({ mentorSlug: null, mentor: null }) }));

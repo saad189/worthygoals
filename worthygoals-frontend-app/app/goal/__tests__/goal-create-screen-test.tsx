@@ -4,6 +4,7 @@
  * onboarding flag so the run still reaches signing.
  */
 import React from 'react';
+import { AccessibilityInfo } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import { router } from 'expo-router';
 
@@ -20,6 +21,10 @@ jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockParams,
 }));
 jest.mock('@/services/observability', () => ({ track: jest.fn() }));
+const mockShowInfo = jest.fn();
+jest.mock('@/hooks/useToastNotification', () => ({
+  useToast: () => ({ showInfoMessage: mockShowInfo }),
+}));
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -58,4 +63,18 @@ it('stops at the 1000 characters the draft endpoint accepts, and says so', () =>
   expect(screen.queryByText(/That's all that fits/)).toBeNull();
   fireEvent.changeText(field, 'x'.repeat(1000));
   expect(screen.getByText("That's all that fits. The short version is enough.")).toBeTruthy();
+});
+
+// The line under the field is behind the keyboard, for typing and for a paste.
+it('says it above the keyboard too, once each time the text gets there', () => {
+  const FULL = "That's all that fits. The short version is enough.";
+  render(<GoalCreateScreen />);
+  const field = screen.getByLabelText('Describe your goal');
+  fireEvent.changeText(field, 'x'.repeat(1000));
+  fireEvent.changeText(field, 'y'.repeat(1000));
+  expect(mockShowInfo.mock.calls).toEqual([[FULL]]);
+  expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledTimes(1);
+  fireEvent.changeText(field, 'y'.repeat(999));
+  fireEvent.changeText(field, 'y'.repeat(1000));
+  expect(mockShowInfo).toHaveBeenCalledTimes(2);
 });
