@@ -471,7 +471,7 @@ export default function GoalProposeScreen() {
       // As the status compose screen does. Step 1 still has the text, and its
       // "fill it in myself" goes on without a draft.
       Alert.alert('You matter more than any goal', proposal.crisisResponse, [
-        { text: 'OK', onPress: () => router.back() },
+        { text: 'OK', onPress: () => navigation.goBack() },
       ]);
       return;
     }

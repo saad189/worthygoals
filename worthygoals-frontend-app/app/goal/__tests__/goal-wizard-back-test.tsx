@@ -148,3 +148,15 @@ it('shows the help lines for a crisis, drafts nothing, and keeps the text and th
   expect(screen.getByLabelText('THE GOAL').props.value).toBe(RAW);
   expect(alert).toHaveBeenCalledTimes(1);
 });
+
+// A notification tapped in the meantime: OK closes the wizard's page under it.
+it('leaves a page opened over the crisis alert where it is', async () => {
+  mockProposal = { title: RAW, safetyFlag: true, crisisResponse: 'Call or text 988' };
+  const app = await onStep2('', 'Next →');
+  mockProposal = null;
+  await act(async () => router.push('/home-screen' as never));
+  await act(async () => alert.mock.calls[0][2]?.[0].onPress?.());
+  expect(app.getPathname()).toBe('/home-screen');
+  await act(async () => router.back());
+  expect(app.getPathname()).toBe('/goal/goal-create-screen');
+});
