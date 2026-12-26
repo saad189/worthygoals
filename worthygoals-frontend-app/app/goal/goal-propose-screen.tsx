@@ -357,7 +357,7 @@ const plainNumber = (v: string) =>
   v
     .replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) & 15))
     .replace(/\u066b/g, '.')
-    .replace(/\p{L}+\.?/gu, '') // with its full stop: "Rs. 50" is not .50
+    .replace(/[\p{L}\p{M}]+\.?/gu, '') // with its full stop: "Rs. 50" is not .50
     .replace(/[^\d.,]/g, '')
     .replace(/,(?=\d{0,2}$)/, '.')
     .replace(/^[1-9]\d{0,2}(,\d{2,3})*,\d{3}(?=\.|$)/, (n) => n.replace(/,/g, ''));
@@ -378,7 +378,7 @@ export const stakeProblem = (on: boolean, amount: string): string | undefined =>
   if (!on || stakeOf(on, amount) !== null) return undefined;
   if (!isPlain(amount)) return 'Write it like 1250 or 1250.50.';
   return isTooMuch(amount)
-    ? "That's too much. Keep it under 100 million."
+    ? 'Too much. Keep it under 100 million.'
     : 'Put in an amount, or switch it off.';
 };
 

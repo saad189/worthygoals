@@ -167,7 +167,7 @@ describe('GoalProposeScreen length limits', () => {
 describe('GoalProposeScreen stake', () => {
   const announce = AccessibilityInfo.announceForAccessibility as jest.Mock;
   const BLANK = 'Put in an amount, or switch it off.';
-  const TOO_MUCH = "That's too much. Keep it under 100 million.";
+  const TOO_MUCH = 'Too much. Keep it under 100 million.';
   const amount = () => screen.getByLabelText(/^Amount you forfeit if you quit/);
   const next = () => fireEvent.press(screen.getByText('Looks right →'));
 
@@ -212,6 +212,7 @@ describe('GoalProposeScreen stake', () => {
     ['1250,50', 1250.5],
     ['1250.50', 1250.5],
     ['Rs. 50', 50],
+    ['रु. 50', 50], // a vowel mark before the full stop
     ['1,000', 1000],
     ['1,234,567.89', 1234567.89],
     ['1,00,000', 100000], // grouped as in India and Pakistan

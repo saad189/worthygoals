@@ -259,7 +259,7 @@ describe('GoalEditScreen', () => {
       it.each([
         ['', 'Put in an amount, or switch it off.'],
         ['0', 'Put in an amount, or switch it off.'],
-        ['100000000', "That's too much. Keep it under 100 million."],
+        ['100000000', 'Too much. Keep it under 100 million.'],
       ])('is not saved as "%s", and all that was typed stays', async (typed, why) => {
         staked();
         fireEvent.changeText(screen.getByLabelText('COST · WHAT IT TAKES'), 'early nights');
