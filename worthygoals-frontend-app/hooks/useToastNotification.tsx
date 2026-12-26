@@ -44,7 +44,8 @@ export const ToastProvider = ({ children }: { children: ReactNode }) => {
                 <Snackbar
                     visible={visible}
                     onDismiss={() => setVisible(false)}
-                    duration={3000}
+                    // Time to read the longer ones: about 17 characters a second.
+                    duration={Math.max(3000, message.length * 60)}
                     wrapperStyle={{ top, bottom: 'auto' }}
                     style={{
                         backgroundColor: isError ? colors.dangerColor : colors.text,
