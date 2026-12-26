@@ -211,6 +211,16 @@ describe('GoalListScreen', () => {
       expect(screen.getByLabelText(`Answer for ${TASK.title}, today`)).toBeTruthy();
     });
 
+    // The page looks at the clock once a minute; a tap on today can be sooner.
+    it("opens today's question for a tap just after midnight", () => {
+      mockTasks = [on('2026-10-22')];
+      const { rerender } = render(<GoalListScreen />);
+      jest.setSystemTime(new Date(2026, 9, 22, 0, 0, 20));
+      mockParams = { goalId: GOAL.id, taskId: TASK.id };
+      rerender(<GoalListScreen />);
+      expect(screen.getByText(`Did you do it: ${TASK.title}`)).toBeTruthy();
+    });
+
     // A daily goal is a list of cards with the same name.
     it('names the day and the answer of the ones that are over', () => {
       mockTasks = [

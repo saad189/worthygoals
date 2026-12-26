@@ -186,8 +186,10 @@ export default function GoalListScreen() {
   }, [mentors, selectedGoal]);
 
   // The tab stays mounted overnight, and "tomorrow" has to become answerable in
-  // the morning, or at midnight itself with the page open.
-  const [today, setToday] = useState(() => ymd(new Date()));
+  // the morning, or at midnight itself with the page open. Read on every render:
+  // a tap on the today screen can come before the clock is looked at again.
+  const today = ymd(new Date());
+  const [, setToday] = useState(today);
   useEffect(() => {
     const check = () => setToday(ymd(new Date()));
     const sub = AppState.addEventListener('change', (state) => {
