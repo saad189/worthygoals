@@ -283,7 +283,7 @@ describe.each(['Yes', 'Not today'])('crisis words in the "%s" sheet', (which) =>
     }],
   ])('are answered with the resources when %s', (_when, away) => {
     answerWhen(away);
-    expect(alert.mock.calls).toEqual([['Resources', 'Call or text 988']]);
+    expect(alert.mock.calls).toEqual([['You matter more than any goal', 'Call or text 988']]);
   });
 
   it('leave it to the sheet on the goal itself', () => {

@@ -122,7 +122,16 @@ function Deal({ goal }: { goal: ApiGoal }) {
     goal.status !== 'archived' && goal.stakeAmount && goal.stakeAmount > 0
       ? goal.stakeAmount
       : null;
-  if (!written.length && !stake) return null;
+  // Its calendar day, as goal edit writes it.
+  const deadline = goal.deadline
+    ? parseISO(goal.deadline.slice(0, 10)).toLocaleDateString(undefined, {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric',
+        year: 'numeric',
+      })
+    : null;
+  if (!written.length && !stake && !deadline) return null;
   const long = written.some(({ text }) => [...text].length > DEAL_PREVIEW);
   return (
     <Card style={{ gap: space['3'], marginBottom: space['3'] }}>
@@ -134,6 +143,12 @@ function Deal({ goal }: { goal: ApiGoal }) {
           <Text>{open || [...text].length <= DEAL_PREVIEW ? text : preview(text)}</Text>
         </View>
       ))}
+      {deadline ? (
+        <View style={{ gap: space['1'] }}>
+          <Text variant="eyebrow">DEADLINE</Text>
+          <Text>{deadline}</Text>
+        </View>
+      ) : null}
       {stake ? (
         <View style={{ gap: space['1'] }}>
           <Text variant="eyebrow">ON THE LINE</Text>
@@ -312,7 +327,7 @@ export default function GoalListScreen() {
   ) => {
     other.current?.close();
     const covered = askTask || answerTimer.current || !navigation.isFocused();
-    if (!sheet.current || covered) Alert.alert('Resources', text ?? undefined);
+    if (!sheet.current || covered) Alert.alert('You matter more than any goal', text ?? undefined);
   };
   useEffect(() => {
     if (explanationSafety) showResources(explanationReaction, explanationRef, completionRef);
@@ -527,9 +542,7 @@ export default function GoalListScreen() {
   // ── Task card (drilled-in level) ──
   const renderTask = useCallback(({ item }: { item: TaskItem }) => {
     const answerable = canAnswer(item);
-    // On a paused or let-go goal nothing is waiting, today or any other day.
-    const idle = item.status === 'pending' && !goalInPlay;
-    const day = idle ? null : dayWords(item, today);
+    const day = dayWords(item, today);
     // Not on the ones already answered: there it says nothing about that day.
     const weekdays = item.status === 'pending' ? weekdayWords(item) : null;
     // Yesterday's is still open on the today screen, and a one-off nobody
@@ -572,19 +585,15 @@ export default function GoalListScreen() {
           </Text>
         ) : null}
 
-        {idle ? null : (
-          <>
-            <View style={[s.statusBadge, { backgroundColor: badgeColor }]}>
-              <Text variant="eyebrow" color="text">
-                {missed ? 'missed' : item.status}
-              </Text>
-            </View>
+        <View style={[s.statusBadge, { backgroundColor: badgeColor }]}>
+          <Text variant="eyebrow" color="text">
+            {missed ? 'missed' : item.status}
+          </Text>
+        </View>
 
-            <Text variant="eyebrow" color="textMuted">
-              {[day, answerable && 'tap to answer ›'].filter(Boolean).join(' · ')}
-            </Text>
-          </>
-        )}
+        <Text variant="eyebrow" color="textMuted">
+          {[day, answerable && 'tap to answer ›'].filter(Boolean).join(' · ')}
+        </Text>
       </>
     );
     return (
@@ -622,6 +631,9 @@ export default function GoalListScreen() {
   // ── Drilled-in view: one goal's tasks ──
   if (selectedGoal) {
     const away = AWAY_COPY[selectedGoal.status];
+    // On a paused or let-go goal nothing is waiting: only its history is listed,
+    // and the rest comes back with the goal.
+    const listed = goalInPlay ? tasks : tasks.filter((t: TaskItem) => t.status !== 'pending');
     const letGo = () =>
       Alert.alert(
         'Let this goal go?',
@@ -664,7 +676,7 @@ export default function GoalListScreen() {
         </View>
         <FlatList
           key={selectedGoal.id}
-          data={error ? [] : tasks}
+          data={error ? [] : listed}
           keyExtractor={(t) => t.id}
           renderItem={renderTask}
           contentContainerStyle={[s.list, { paddingTop: 0 }]}
@@ -728,7 +740,7 @@ export default function GoalListScreen() {
                   </Text>
                 </TouchableOpacity>
               </View>
-            ) : (
+            ) : away ? null : (
               <View style={s.center}>
                 <Text variant="display" style={{ textAlign: 'center', marginBottom: space['2'] }}>
                   no tasks yet.
