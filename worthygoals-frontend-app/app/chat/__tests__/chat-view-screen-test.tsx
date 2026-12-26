@@ -99,4 +99,18 @@ it('dims Send until there is something to send, and sending goes to the newest m
   await act(async () => void fireEvent.press(send()));
   expect(mockSendText).toHaveBeenCalledWith('ran 5k');
   expect(scroll).toHaveBeenCalledWith({ offset: 0, animated: false });
+
+  // What the send brings is followed too, until the list is dragged.
+  scroll.mockClear();
+  mockChat = { messages: [message('ran 5k', 'user')] };
+  screen.rerender(<ChatViewScreen />);
+  expect(scroll).toHaveBeenCalledTimes(1);
+  mockChat = { ...mockChat, isMentorTyping: true };
+  screen.rerender(<ChatViewScreen />);
+  expect(scroll).toHaveBeenCalledTimes(2);
+
+  fireEvent(screen.UNSAFE_getByType(FlatList), 'scrollBeginDrag');
+  mockChat = { messages: [message('ran 5k', 'user'), message('good', 'mentor')] };
+  screen.rerender(<ChatViewScreen />);
+  expect(scroll).toHaveBeenCalledTimes(2);
 });

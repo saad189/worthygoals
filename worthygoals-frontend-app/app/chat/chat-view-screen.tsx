@@ -44,6 +44,8 @@ export default function ChatViewScreen() {
   const [chatDetail, setChatDetail] = useState<ConversationDetail>(chatData);
   const [inputText, setInputText] = useState<string>("");
   const chatListRef = useRef<FlatList<ConversationMessage>>(null);
+  // From sending until the list is dragged: keep the newest in view.
+  const followingRef = useRef(false);
 
   const {
     messages: apiMessages,
@@ -72,6 +74,12 @@ export default function ChatViewScreen() {
   useEffect(() => {
     if (chatDetail?.id) conversationsService.markRead(chatDetail.id).catch(() => {});
   }, [chatDetail?.id, lastMessageId]);
+  // The sent message, the typing dots and the reply (a crisis reply at once)
+  // can land mid-scroll. The list then takes the sender for somebody reading
+  // further up and stops, with the reply out of sight below.
+  useEffect(() => {
+    if (followingRef.current) chatListRef.current?.scrollToOffset({ offset: 0 });
+  }, [lastMessageId, isMentorTyping]);
 
   const updateChat = () => {
     setChatDetail((prev) => prev);
@@ -268,7 +276,7 @@ export default function ChatViewScreen() {
 
     setInputText("");
     setSendError(null);
-    // Not animated: the message landing mid-scroll would stop it halfway.
+    followingRef.current = true;
     chatListRef.current?.scrollToOffset({ offset: 0, animated: false });
 
     try {
@@ -343,6 +351,9 @@ export default function ChatViewScreen() {
           // At the newest message a new one scrolls in; further up, the
           // messages being read stay where they are.
           maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 100 }}
+          onScrollBeginDrag={() => {
+            followingRef.current = false;
+          }}
           // Inverted: the header is the end below the newest message.
           ListHeaderComponent={isMentorTyping ? <TypingIndicator color={accent} /> : null}
           ListEmptyComponent={
