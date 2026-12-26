@@ -23,6 +23,8 @@ jest.mock('expo-router', () => ({
   useNavigation: () => ({ navigate: jest.fn() }),
   useLocalSearchParams: () => mockParams,
 }));
+// goal-wizard-back-test has the way back, on real navigation.
+jest.mock('@react-navigation/native', () => ({ usePreventRemove: () => undefined }));
 jest.mock('@react-native-community/datetimepicker', () => () => null);
 jest.mock('@/services/api.service', () => ({
   __esModule: true,
