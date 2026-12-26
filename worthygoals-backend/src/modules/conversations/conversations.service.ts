@@ -321,7 +321,9 @@ export class ConversationsService {
       // Scoped by userId in the WHERE, so another user's id matches nothing.
       const { affected } = await this.conversationRepository.update(
         { id: params.id, userId: user.id },
-        { lastReadAt: new Date() },
+        // The database's clock, which dates the messages this is compared with:
+        // by a server running behind it, a chat just read kept its unread dot.
+        { lastReadAt: () => 'now()' },
       );
       if (!affected) {
         throw new NotFoundException(
