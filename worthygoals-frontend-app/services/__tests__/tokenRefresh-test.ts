@@ -5,6 +5,7 @@
 import axios from 'axios';
 import Storage from '@/helpers/SecureStorageUtil';
 import { ACCESS_TOKEN, REFRESH_TOKEN } from '@/constants';
+import { authEmitter } from '@/core';
 import { clearTokens } from '@/helpers';
 import { refreshAccessToken } from '../api.service';
 
@@ -50,4 +51,23 @@ it('discards the answer when the user signed out meanwhile', async () => {
 
   await expect(refresh).resolves.toBeNull();
   expect(mockStore.size).toBe(0);
+});
+
+it.each([
+  ['the same user', 'old-refresh', 1],
+  ['the next account', 'next-refresh', 0],
+])('a refused refresh signs out only the user it was for: %s', async (_who, stored, logouts) => {
+  let refuse!: (reason: unknown) => void;
+  jest.spyOn(axios, 'post').mockReturnValue(new Promise((_, r) => (refuse = r)));
+  const onLogout = jest.fn();
+  authEmitter.on('logout', onLogout);
+  const refresh = refreshAccessToken();
+  await new Promise(process.nextTick);
+
+  await Storage.setItem(REFRESH_TOKEN, stored);
+  refuse(Object.assign(new Error('401'), { isAxiosError: true, response: { status: 401 } }));
+
+  await expect(refresh).resolves.toBeNull();
+  authEmitter.off('logout', onLogout);
+  expect(onLogout).toHaveBeenCalledTimes(logouts);
 });

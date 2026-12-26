@@ -11,7 +11,7 @@ import ApiService from '@/services/api.service';
 import { AuthProvider, useAuth } from '../useAuth';
 import { useTimezoneSync } from '../useTimezoneSync';
 
-jest.mock('expo-router', () => ({ router: { replace: jest.fn() } }));
+jest.mock('expo-router', () => ({ router: { replace: jest.fn(), canDismiss: () => false } }));
 jest.mock('expo-device', () => ({ isDevice: true }));
 jest.mock('expo-constants', () => ({
   __esModule: true,
@@ -94,20 +94,23 @@ it('makes no push call for a deleted account', async () => {
   expect(post).not.toHaveBeenCalled();
 });
 
-it('ignores answers that arrive after the account they were for has left', async () => {
-  const late: (() => void)[] = [];
-  const pending = () => new Promise((r) => late.push(() => r({ data: {} })));
-  post.mockImplementationOnce(pending);
-  put.mockImplementationOnce(pending);
-  await signIn();
-  (await mountTabs()).unmount();
-  expect(late).toHaveLength(2);
+it.each([undefined, { accountDeleted: true }])(
+  'ignores answers that arrive after the account they were for has left (%p)',
+  async (options) => {
+    const late: (() => void)[] = [];
+    const pending = () => new Promise((r) => late.push(() => r({ data: {} })));
+    post.mockImplementationOnce(pending);
+    put.mockImplementationOnce(pending);
+    await signIn();
+    (await mountTabs()).unmount();
+    expect(late).toHaveLength(2);
 
-  await signOut({ accountDeleted: true });
-  await act(async () => late.forEach((answer) => answer()));
-  await signIn();
-  await mountTabs();
+    await signOut(options);
+    await act(async () => late.forEach((answer) => answer()));
+    await signIn();
+    await mountTabs();
 
-  expect(registrations()).toHaveLength(2);
-  expect(put).toHaveBeenCalledTimes(2);
-});
+    expect(registrations()).toHaveLength(2);
+    expect(put).toHaveBeenCalledTimes(2);
+  },
+);

@@ -80,6 +80,10 @@ const doRefreshAccessToken = async (): Promise<string | null> => {
   if (!refreshToken || !accessToken) {
     return null;
   }
+  // Signed out (or switched account) while the refresh was in flight: its
+  // answer, good or bad, is no longer about the session on this device.
+  const isCurrent = async () =>
+    (await Storage.getItem(REFRESH_TOKEN)) === refreshToken;
   try {
     // It's important to use a separate instance or the base URL so that
     // this call is not intercepted by our interceptors.
@@ -98,9 +102,8 @@ const doRefreshAccessToken = async (): Promise<string | null> => {
       idToken,
     } = data;
 
-    // Signed out (or switched account) while this was in flight: storing the
-    // answer would put the previous user's session back on the device.
-    if ((await Storage.getItem(REFRESH_TOKEN)) !== refreshToken) return null;
+    // Storing it would put the previous user's session back.
+    if (!(await isCurrent())) return null;
 
     await Promise.all([
       Storage.setItem(ACCESS_TOKEN, newAccessToken),
@@ -117,7 +120,7 @@ const doRefreshAccessToken = async (): Promise<string | null> => {
     // cache the first time they opened the app offline after an hour.
     const status = axios.isAxiosError(error) ? error.response?.status : undefined;
     if (status === 400 || status === 401) {
-      authEmitter.emit("logout");
+      if (await isCurrent()) authEmitter.emit("logout");
       return null;
     }
     // Carry on with the old token: offline, the request fails as a network

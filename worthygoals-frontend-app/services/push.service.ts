@@ -89,15 +89,16 @@ async function doSyncPushToken({ prompt }: { prompt: boolean }): Promise<void> {
 
 /** Deactivate this device's token server-side — call before clearing auth on logout. */
 export async function unregisterPushToken(): Promise<void> {
-  if (!synced.token) return;
-  try {
-    // Body, not path: a token in the URL lands in every access log.
-    await ApiService.post(`${TOKEN_ENDPOINT}/unregister`, {
-      token: synced.token,
-    });
-  } catch {
-    // Best-effort: a failed unregister just means the token expires naturally.
+  const { token } = synced;
+  if (token) {
+    try {
+      // Body, not path: a token in the URL lands in every access log.
+      await ApiService.post(`${TOKEN_ENDPOINT}/unregister`, { token });
+    } catch {
+      // Best-effort: a failed unregister just means the token expires naturally.
+    }
   }
+  // Even with no token yet: a registration may still be in flight.
   forgetPushToken();
 }
 
