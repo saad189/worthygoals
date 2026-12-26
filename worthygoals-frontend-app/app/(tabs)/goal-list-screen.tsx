@@ -13,6 +13,7 @@ import {
   Alert,
   AppState,
   FlatList,
+  RefreshControl,
   StyleSheet,
   TouchableOpacity,
   View,
@@ -23,7 +24,7 @@ import { StackNavigationProp } from '@react-navigation/stack';
 import { ParamListBase } from '@react-navigation/native';
 import { addDays, format, parseISO, startOfWeek } from 'date-fns';
 
-import { Button, Header, Screen, Text } from '@/components/ui';
+import { Button, Card, Header, Screen, Text } from '@/components/ui';
 import CompletionSheet, { CompletionSheetHandle } from '@/components/CompletionSheet';
 import DidYouDoIt from '@/components/DidYouDoIt';
 import ExplanationSheet, { ExplanationSheetHandle } from '@/components/ExplanationSheet';
@@ -33,6 +34,7 @@ import { useMentors } from '@/hooks/useMentors';
 import { useTasks } from '@/hooks/useTasks';
 import { useCompleteTask } from '@/hooks/useCompleteTask';
 import { useExplainTask } from '@/hooks/useExplainTask';
+import { DEAL_KEYS, DEAL_LABELS } from '@/constants/Goals';
 import { ROUTE_NAMES } from '@/constants/Routes';
 import { ApiGoal, GoalStatus, Mentor, TaskItem } from '@/models';
 
@@ -80,6 +82,50 @@ const laterDay = (task: TaskItem, today: string): string | null => {
   });
 };
 
+// ponytail: cut by characters, not measured lines, so whether there is more to
+// read never depends on the text size. A text of many short lines runs taller.
+const DEAL_PREVIEW = 140;
+const preview = (text: string) =>
+  [...text].slice(0, DEAL_PREVIEW).join('').replace(/\s+\S*$/, '') + '…';
+
+/** What the user wrote when they set the goal; nothing when they wrote nothing. */
+function Deal({ goal }: { goal: ApiGoal }) {
+  const { space } = useAppTheme();
+  const [open, setOpen] = useState(false);
+  const written = DEAL_KEYS.flatMap((key) => {
+    const text = goal[key]?.trim();
+    return text ? [{ key, text }] : [];
+  });
+  const stake = goal.stakeAmount && goal.stakeAmount > 0 ? goal.stakeAmount : null;
+  if (!written.length && !stake) return null;
+  const long = written.some(({ text }) => [...text].length > DEAL_PREVIEW);
+  return (
+    <Card style={{ gap: space['3'], marginBottom: space['3'] }}>
+      {written.map(({ key, text }) => (
+        <View key={key} style={{ gap: space['1'] }}>
+          <Text variant="eyebrow" color={key === 'failureText' ? 'primary' : 'textMuted'}>
+            {DEAL_LABELS[key]}
+          </Text>
+          <Text>{open || [...text].length <= DEAL_PREVIEW ? text : preview(text)}</Text>
+        </View>
+      ))}
+      {stake ? (
+        <View style={{ gap: space['1'] }}>
+          <Text variant="eyebrow">ON THE LINE</Text>
+          <Text>{`You forfeit ${stake} if you quit`}</Text>
+        </View>
+      ) : null}
+      {long ? (
+        <Button
+          label={open ? 'show less' : 'read all of it'}
+          variant="link"
+          onPress={() => setOpen((o) => !o)}
+        />
+      ) : null}
+    </Card>
+  );
+}
+
 export default function GoalListScreen() {
   const { colors, space, radius } = useAppTheme();
   const navigation = useNavigation<StackNavigationProp<ParamListBase>>();
@@ -106,7 +152,7 @@ export default function GoalListScreen() {
     () => goals.find((g: ApiGoal) => g.id === selectedGoalId) ?? null,
     [goals, selectedGoalId],
   );
-  const { tasks, loading, error, refetch } = useTasks(
+  const { tasks, loading, refreshing, error, refetch } = useTasks(
     selectedGoal?.id ?? null,
   );
 
@@ -147,7 +193,8 @@ export default function GoalListScreen() {
     ).length;
   }, [tasks, today]);
 
-  const openEdit = (kind: 'goal' | 'task', id: string, goalId?: string) =>
+  // A task without an id is a new one for that goal.
+  const openEdit = (kind: 'goal' | 'task', id?: string, goalId?: string) =>
     navigation.navigate(ROUTE_NAMES.GOAL.self as any, {
       screen: ROUTE_NAMES.GOAL.GOAL_EDIT_SCREEN,
       params: { kind, id, goalId },
@@ -270,7 +317,7 @@ export default function GoalListScreen() {
       justifyContent: 'center',
       padding: space['6'],
     },
-    list: { padding: space['4'] },
+    list: { padding: space['4'], flexGrow: 1 },
     card: {
       backgroundColor: colors.surface,
       borderRadius: radius.lg,
@@ -510,40 +557,63 @@ export default function GoalListScreen() {
           </View>
         ) : null}
 
-        {loading ? (
-          <View style={s.center}>
-            <ActivityIndicator size="small" color={colors.text} />
-          </View>
-        ) : error ? (
-          <View style={s.center}>
-            <Text variant="body" style={{ textAlign: 'center' }}>
-              {error}
-            </Text>
-            <TouchableOpacity style={s.retryBtn} onPress={refetch} accessibilityRole="button">
-              <Text variant="label" color="white">
-                Retry
-              </Text>
-            </TouchableOpacity>
-          </View>
-        ) : tasks.length === 0 ? (
-          <View style={s.center}>
-            <Text variant="display" style={{ textAlign: 'center', marginBottom: space['2'] }}>
-              no tasks yet.
-            </Text>
-            <Text variant="muted" style={{ textAlign: 'center' }}>
-              This goal has no tasks to work on right now.
-            </Text>
-            {lifecycleControls}
-          </View>
-        ) : (
-          <FlatList
-            data={tasks}
-            keyExtractor={(t) => t.id}
-            renderItem={renderTask}
-            contentContainerStyle={s.list}
-            ListFooterComponent={lifecycleControls}
-          />
-        )}
+        <FlatList
+          data={error ? [] : tasks}
+          keyExtractor={(t) => t.id}
+          renderItem={renderTask}
+          contentContainerStyle={s.list}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => {
+                refetch();
+                refetchGoals();
+              }}
+              tintColor={colors.textMuted}
+            />
+          }
+          ListHeaderComponent={
+            <>
+              <Deal key={selectedGoal.id} goal={selectedGoal} />
+              {goalInPlay ? (
+                <Button
+                  label="Add a task"
+                  variant="secondary"
+                  onPress={() => openEdit('task', undefined, selectedGoal.id)}
+                  style={{ marginBottom: space['3'] }}
+                />
+              ) : null}
+            </>
+          }
+          ListEmptyComponent={
+            loading ? (
+              <View style={s.center}>
+                <ActivityIndicator size="small" color={colors.text} />
+              </View>
+            ) : error ? (
+              <View style={s.center}>
+                <Text variant="body" style={{ textAlign: 'center' }}>
+                  {error}
+                </Text>
+                <TouchableOpacity style={s.retryBtn} onPress={refetch} accessibilityRole="button">
+                  <Text variant="label" color="white">
+                    Retry
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <View style={s.center}>
+                <Text variant="display" style={{ textAlign: 'center', marginBottom: space['2'] }}>
+                  no tasks yet.
+                </Text>
+                <Text variant="muted" style={{ textAlign: 'center' }}>
+                  This goal has no tasks to work on right now.
+                </Text>
+              </View>
+            )
+          }
+          ListFooterComponent={loading || error ? null : lifecycleControls}
+        />
 
         <DidYouDoIt
           visible={!!askTask}

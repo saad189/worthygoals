@@ -17,17 +17,18 @@
  * instead of shipping.
  */
 import React from 'react';
-import { AppState } from 'react-native';
+import { AppState, FlatList } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import GoalListScreen from '../goal-list-screen';
 
 let mockParams: { goalId?: string; taskId?: string } = {};
 const mockSetParams = jest.fn();
+const mockNavigate = jest.fn();
 jest.mock('expo-router', () => ({
   router: { setParams: (p: unknown) => mockSetParams(p) },
   useLocalSearchParams: () => mockParams,
-  useNavigation: () => ({ navigate: jest.fn(), goBack: jest.fn(), setOptions: jest.fn() }),
+  useNavigation: () => ({ navigate: mockNavigate, goBack: jest.fn(), setOptions: jest.fn() }),
 }));
 
 // DidYouDoIt is a native Modal with its own SafeAreaProvider, which renders
@@ -43,11 +44,13 @@ jest.mock('@/components/DidYouDoIt', () => {
 
 // The data layer is not under test here — the render path is.
 const GOAL = { id: 'g1', title: 'Run a half marathon', status: 'active', mentorId: null };
-let mockGoals: Array<typeof GOAL> = [GOAL];
+let mockGoals: Array<typeof GOAL & Record<string, unknown>> = [GOAL];
+const mockRefetchGoals = jest.fn();
+const mockRefetchTasks = jest.fn();
 const mockSetStatus = jest.fn();
 
 jest.mock('@/hooks/useGoals', () => ({
-  useGoals: () => ({ goals: mockGoals, loading: false, error: null, refetch: jest.fn() }),
+  useGoals: () => ({ goals: mockGoals, loading: false, error: null, refetch: mockRefetchGoals }),
   useSetGoalStatus: () => ({ setStatus: mockSetStatus, updating: false }),
 }));
 jest.mock('@/hooks/useMentors', () => ({ useMentors: () => ({ mentors: [] }) }));
@@ -58,7 +61,8 @@ jest.mock('@/hooks/useTasks', () => ({
     tasks: goalId ? mockTasks : [],
     loading: false,
     error: null,
-    refetch: jest.fn(),
+    refreshing: false,
+    refetch: mockRefetchTasks,
     optimisticUpdateStatus: jest.fn(),
   }),
 }));
@@ -193,6 +197,65 @@ describe('GoalListScreen', () => {
       act(() => listeners.forEach((fn) => fn('active')));
       expect(screen.getByLabelText(`Answer for ${TASK.title}`)).toBeTruthy();
     });
+  });
+
+  // The wizard asked for these and nothing ever showed them again.
+  describe('what the goal costs, gives and loses', () => {
+    const open = (goal: Record<string, unknown>) => {
+      mockGoals = [{ ...GOAL, ...goal }];
+      render(<GoalListScreen />);
+      fireEvent.press(screen.getByLabelText(new RegExp(`^Open goal ${GOAL.title}`)));
+    };
+
+    it("shows the ones that were written, under the wizard's words", () => {
+      open({ costText: 'sore legs', benefitText: ' ', failureText: null, stakeAmount: 50 });
+      expect(screen.getByText('COST · WHAT IT TAKES')).toBeTruthy();
+      expect(screen.getByText('sore legs')).toBeTruthy();
+      expect(screen.getByText('You forfeit 50 if you quit')).toBeTruthy();
+      expect(screen.queryByText(/^BENEFIT|^FAILURE/)).toBeNull();
+      expect(screen.queryByText('read all of it')).toBeNull();
+    });
+
+    it('shows nothing when nothing was written', () => {
+      open({ costText: null, stakeAmount: null });
+      expect(screen.queryByText(/^COST|^BENEFIT|^FAILURE|ON THE LINE/)).toBeNull();
+    });
+
+    it('cuts a long one short and gives the rest, on a paused goal too', () => {
+      const long = `${'word '.repeat(60)}the end`;
+      open({ status: 'paused', failureText: long });
+      expect(screen.queryByText(/the end/)).toBeNull();
+      expect(screen.getByText(/^word .*word…$/)).toBeTruthy();
+      fireEvent.press(screen.getByRole('button', { name: 'read all of it' }));
+      expect(screen.getByText(long)).toBeTruthy();
+    });
+  });
+
+  // A goal whose only task was done or deleted was a dead end.
+  it('adds a task to an active goal, also when it has none', () => {
+    render(<GoalListScreen />);
+    fireEvent.press(screen.getByLabelText(`Open goal ${GOAL.title}`));
+    expect(screen.getByText('no tasks yet.')).toBeTruthy();
+    fireEvent.press(screen.getByRole('button', { name: 'Add a task' }));
+    expect(mockNavigate).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ params: { kind: 'task', id: undefined, goalId: 'g1' } }),
+    );
+  });
+
+  it('offers no new task on a paused goal', () => {
+    mockGoals = [{ ...GOAL, status: 'paused' }];
+    render(<GoalListScreen />);
+    fireEvent.press(screen.getByLabelText(`Open goal ${GOAL.title}, paused`));
+    expect(screen.queryByText('Add a task')).toBeNull();
+  });
+
+  it('pulls to refresh the goal and its tasks', () => {
+    render(<GoalListScreen />);
+    fireEvent.press(screen.getByLabelText(`Open goal ${GOAL.title}`));
+    screen.UNSAFE_getByType(FlatList).props.refreshControl.props.onRefresh();
+    expect(mockRefetchTasks).toHaveBeenCalledTimes(1);
+    expect(mockRefetchGoals).toHaveBeenCalledTimes(1);
   });
 
   describe('pause / let it go', () => {

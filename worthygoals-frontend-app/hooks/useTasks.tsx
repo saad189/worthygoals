@@ -17,6 +17,7 @@ export function useTasks(goalId: string | null) {
     // isLoading is never true with placeholderData (the query is "success"
     // from the first render); "showing the placeholder while fetching" is.
     loading: query.isPlaceholderData && query.isFetching,
+    refreshing: query.isFetching && !query.isPlaceholderData,
     error: query.isError ? 'Failed to load tasks' : null,
     refetch: () => { query.refetch(); },
   };
