@@ -194,7 +194,7 @@ export async function drainOutbox(): Promise<number> {
     await writeQueue(remaining);
     // The mentor's reaction to a late answer is dropped, but not this: the sheet
     // it was written in closed offline, before anyone had read the words.
-    if (resources) Alert.alert('Resources', resources);
+    if (resources) Alert.alert('You matter more than any goal', resources);
     return settled;
   });
 }

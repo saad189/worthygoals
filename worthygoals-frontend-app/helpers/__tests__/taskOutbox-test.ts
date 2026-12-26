@@ -126,7 +126,7 @@ describe('taskOutbox', () => {
     await enqueueExplain('task-1', { reason: 'forgot' });
     await enqueueExplain('task-2', { reason: 'couldnt', freeText: "can't go on" });
     await drainOutbox();
-    expect(alert.mock.calls).toEqual([['Resources', 'Call or text 988']]);
+    expect(alert.mock.calls).toEqual([['You matter more than any goal', 'Call or text 988']]);
     alert.mockRestore();
   });
 
