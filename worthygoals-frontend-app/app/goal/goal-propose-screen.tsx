@@ -448,7 +448,7 @@ export default function GoalProposeScreen() {
   const navigation = useNavigation<StackNavigationProp<ParamListBase>>();
   const { raw, skip, mentor, onboarding } = useLocalSearchParams<{ raw: string; skip?: string; mentor?: string; onboarding?: string }>();
   const { proposal, loading, error, propose } = useGoalProposal();
-  useEffect(() => { if (proposal) track('goal_draft_received'); }, [proposal]);
+  useEffect(() => { if (proposal && !proposal.safetyFlag) track('goal_draft_received'); }, [proposal]);
 
   const isSkip = skip === 'true';
   const [fields, setFields] = useState<Record<FieldKey, string>>({
@@ -487,6 +487,14 @@ export default function GoalProposeScreen() {
   }, []);
 
   useEffect(() => {
+    if (proposal?.safetyFlag) {
+      // As the status compose screen does. Step 1 still has the text, and its
+      // "fill it in myself" goes on without a draft.
+      Alert.alert('You matter more than any goal', proposal.crisisResponse, [
+        { text: 'OK', onPress: () => navigation.goBack() },
+      ]);
+      return;
+    }
     if (proposal) {
       // Only a day the field can show: "June 14, 2027" is a 400 at signing.
       const due = parseYmd((proposal.deadline ?? '').slice(0, 10));
@@ -536,7 +544,7 @@ export default function GoalProposeScreen() {
         <Text variant="mono">{isSkip ? '2 / 3' : '2 / 3 · DRAFT'}</Text>
       </View>
       <Header
-        title={loading ? 'Shaping it…' : isSkip ? 'Fill in your goal' : 'Here’s the shape of it.'}
+        title={loading ? 'Shaping it…' : isSkip || proposal?.safetyFlag ? 'Fill in your goal' : 'Here’s the shape of it.'}
         onBack={() => router.back()}
       />
 

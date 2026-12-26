@@ -10,6 +10,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
 import { Goal, Mentor, Task } from 'src/database/models';
 import { AiGatewayService } from 'src/core/ai/gateway/ai-gateway.service';
+import { SafetyService } from 'src/core/safety/safety.service';
 import {
   GoalCategory,
   GoalStatus,
@@ -169,11 +170,22 @@ export class GoalsService {
     private readonly taskRepository: Repository<Task>,
     private readonly usersService: UsersService,
     private readonly gateway: AiGatewayService,
+    private readonly safetyService: SafetyService,
   ) {}
 
   async propose(sub: string, dto: ProposeGoalDto): Promise<GoalProposalDto> {
     const user = await this.usersService.findByAccountSub(sub);
     if (!user) throw new NotFoundException('User not found');
+
+    // Same gate as a status or an answer: the resources, never a drafted goal.
+    // The gateway is not called, so it costs no quota and is recorded nowhere.
+    if (this.safetyService.isCrisisSignal(dto.raw)) {
+      return {
+        ...toProposal({}, dto.raw.slice(0, 60)),
+        safetyFlag: true,
+        crisisResponse: this.safetyService.getCrisisResponse(),
+      };
+    }
 
     const today = localDay(user.timezone);
     const response = await this.gateway.chat({

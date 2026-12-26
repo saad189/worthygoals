@@ -6,13 +6,16 @@ import { router, Stack } from 'expo-router';
 import { renderRouter } from 'expo-router/testing-library';
 import { ScreenStackItem } from 'react-native-screens';
 
+import { track } from '@/services/observability';
 import GoalCreateScreen from '../goal-create-screen';
 import GoalPersonalityScreen from '../goal-personality-screen';
 import GoalProposeScreen from '../goal-propose-screen';
 
+let mockProposal: Record<string, unknown> | null = null;
 jest.mock('@/hooks/useGoalProposal', () => ({
-  useGoalProposal: () => ({ proposal: null, loading: false, error: null, propose: jest.fn() }),
+  useGoalProposal: () => ({ proposal: mockProposal, loading: false, error: null, propose: jest.fn() }),
 }));
+jest.mock('@/hooks/useToastNotification', () => ({ useToast: () => ({ showInfoMessage: jest.fn() }) }));
 jest.mock('@/services/observability', () => ({ track: jest.fn() }));
 jest.mock('@react-native-community/datetimepicker', () => () => null);
 jest.mock('@/hooks/useProfile', () => ({ useProfile: () => ({ mentorSlug: null, mentor: null }) }));
@@ -30,7 +33,7 @@ const press = (name: string) =>
   act(async () => fireEvent.press(screen.getByRole('button', { name })));
 const link = (text: string) => act(async () => void fireEvent.press(screen.getByText(text)));
 
-const onStep2 = async (query = '') => {
+const onStep2 = async (query = '', by = 'Skip — fill it in myself') => {
   const app = renderRouter(
     {
       _layout: () => <Stack />,
@@ -46,7 +49,7 @@ const onStep2 = async (query = '') => {
   );
   await act(async () => router.push(`/goal/goal-create-screen${query}` as never));
   fireEvent.changeText(screen.getByLabelText('Describe your goal'), RAW);
-  await link('Skip — fill it in myself');
+  await link(by);
   expect(app.getPathname()).toBe('/goal/goal-propose-screen');
   return app;
 };
@@ -122,4 +125,38 @@ it.each([
   await act(async () => signed());
   expect(app.getPathname()).toBe(landing);
   expect(alert).not.toHaveBeenCalled();
+});
+
+it('shows the help lines for a crisis, drafts nothing, and keeps the text and the way on by hand', async () => {
+  const crisisResponse = 'Call or text 988';
+  mockProposal = { title: RAW, safetyFlag: true, crisisResponse };
+  (track as jest.Mock).mockClear();
+  const app = await onStep2('', 'Next →');
+  expect(alert.mock.calls.map(([title, text]) => [title, text])).toEqual([
+    ['You matter more than any goal', crisisResponse],
+  ]);
+  expect(screen.getByLabelText('THE GOAL').props.value).toBe('');
+  expect(track).not.toHaveBeenCalledWith('goal_draft_received');
+
+  await act(async () => alert.mock.calls[0][2]?.[0].onPress?.());
+  expect(app.getPathname()).toBe('/goal/goal-create-screen');
+  expect(screen.getByDisplayValue(RAW)).toBeTruthy();
+
+  mockProposal = null; // Skip asks for none
+  await link('Skip — fill it in myself');
+  expect(app.getPathname()).toBe('/goal/goal-propose-screen');
+  expect(screen.getByLabelText('THE GOAL').props.value).toBe(RAW);
+  expect(alert).toHaveBeenCalledTimes(1);
+});
+
+// A notification tapped in the meantime: OK closes the wizard's page under it.
+it('leaves a page opened over the crisis alert where it is', async () => {
+  mockProposal = { title: RAW, safetyFlag: true, crisisResponse: 'Call or text 988' };
+  const app = await onStep2('', 'Next →');
+  mockProposal = null;
+  await act(async () => router.push('/home-screen' as never));
+  await act(async () => alert.mock.calls[0][2]?.[0].onPress?.());
+  expect(app.getPathname()).toBe('/home-screen');
+  await act(async () => router.back());
+  expect(app.getPathname()).toBe('/goal/goal-create-screen');
 });

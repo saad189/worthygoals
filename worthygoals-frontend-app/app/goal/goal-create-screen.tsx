@@ -6,13 +6,14 @@
  * warm-paper ui/ primitives (U5).
  */
 import React, { useEffect, useState } from 'react';
-import { AccessibilityInfo, StyleSheet, View } from 'react-native';
+import { AccessibilityInfo, Platform, StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { ParamListBase } from '@react-navigation/native';
 
 import { Button, Header, Screen, StepDots, Text, TextInput } from '@/components/ui';
 import { useAppTheme } from '@/hooks/useAppTheme';
+import { useToast } from '@/hooks/useToastNotification';
 import { ROUTE_NAMES } from '@/constants/Routes';
 import { track } from '@/services/observability';
 
@@ -22,6 +23,7 @@ const FULL = "That's all that fits. The short version is enough.";
 export default function GoalCreateScreen() {
   const { colors, space, radius, fonts, fontSizes } = useAppTheme();
   const navigation = useNavigation<StackNavigationProp<ParamListBase>>();
+  const { showInfoMessage } = useToast();
   const [raw, setRaw] = useState('');
   const { mentor, onboarding } = useLocalSearchParams<{ mentor?: string; onboarding?: string }>();
   useEffect(
@@ -59,7 +61,11 @@ export default function GoalCreateScreen() {
         value={raw}
         onChangeText={(v) => {
           setRaw(v);
-          if (v.length >= RAW_MAX) AccessibilityInfo.announceForAccessibility(FULL);
+          if (v.length < RAW_MAX || raw.length >= RAW_MAX) return;
+          // The line below the field is under the keyboard by now.
+          showInfoMessage(FULL);
+          // The message is a live region, which is Android's alone.
+          if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(FULL);
         }}
         maxLength={RAW_MAX}
         multiline
@@ -80,7 +86,7 @@ export default function GoalCreateScreen() {
           borderStyle: 'dashed',
           borderColor: colors.textMuted,
           padding: space['4'],
-          minHeight: 150,
+          minHeight: 120,
           textAlignVertical: 'top',
         }}
       />
@@ -90,7 +96,7 @@ export default function GoalCreateScreen() {
         </Text>
       ) : null}
 
-      <View style={{ marginTop: space['8'], gap: space['2'] }}>
+      <View style={{ marginTop: space['5'], gap: space['2'] }}>
         <Button label="Next →" onPress={() => goPropose()} disabled={!canProceed} />
         {/* Never disabled: "fill it in myself" is the way past the AI step,
             so gating it on the AI step's own input made it look dead. */}

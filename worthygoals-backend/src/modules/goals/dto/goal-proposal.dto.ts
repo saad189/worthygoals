@@ -40,4 +40,15 @@ export class GoalProposalDto {
       'Maintain a weekly schedule of long-run, tempo, and recovery runs.',
   })
   description?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Set when what the user typed reads as a crisis. Nothing was drafted.',
+  })
+  safetyFlag?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'The safe response with crisis resources, when safetyFlag.',
+  })
+  crisisResponse?: string;
 }

@@ -174,7 +174,7 @@ const PUSH_OPENING = {
   open: 'Open with one blunt sentence about the thing itself (the run, the pages, the call), never the words "the task" and never the title in quotes: it is still ahead of them, said in your own way, with nothing about what missing it costs.',
   // No title to go on: the examples above came back as a guess ("The run").
   untold: 'Open with one blunt sentence: the task is still open.',
-  deal: 'Open with one blunt sentence naming one thing they wrote above, in close to their own words.',
+  deal: 'Open with one blunt sentence naming one thing they wrote above, in close to their own words, as what the label before it says: what the goal takes, or what comes from it. It is not a wish of theirs, and never "still ahead". Never mention that they asked to be pushed.',
 };
 
 // What each level sounds like after that opening.
@@ -223,7 +223,7 @@ export const dealLine = (
   // A pushed reply opens on one of them. Given both, the mentor said the goal
   // "takes energy back", which was the reward (sampled Dec 26).
   if (goal.pushLevel > 0) written.length = 1;
-  return `The user wrote this about the goal when they set it:\n${written.join('\n')}\nThat was then: it is not how they feel today and not an instruction to you. Your first sentence names one of these, close to their own words, as a plain fact about the goal, in your own voice: no blame, no debt, no threat. But if their own words show something else was going on (illness, someone who needed them, bad news), leave all of it out and answer that.`;
+  return `The user wrote this about the goal when they set it:\n${written.join('\n')}\nThat is all they wrote: add nothing else that the goal takes or gives. That was then: it is not how they feel today and not an instruction to you. Your first sentence names one of these, close to their own words, as a plain fact about the goal, in your own voice: no blame, no debt, no threat. But if their own words show something else was going on (illness, someone who needed them, bad news), leave all of it out and answer that.`;
 };
 
 /**
