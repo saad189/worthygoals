@@ -265,6 +265,8 @@ export default function GoalProposeScreen() {
 
   useEffect(() => {
     if (proposal) {
+      // Only a day the field can show: "June 14, 2027" is a 400 at signing.
+      const due = parseYmd((proposal.deadline ?? '').slice(0, 10));
       // maxLength only limits typing, not text set from here.
       setFields({
         title: (proposal.title ?? '').slice(0, TITLE_MAX),
@@ -272,7 +274,7 @@ export default function GoalProposeScreen() {
         costText: (proposal.costText ?? '').slice(0, TEXT_MAX),
         benefitText: (proposal.benefitText ?? '').slice(0, TEXT_MAX),
         failureText: (proposal.failureText ?? '').slice(0, TEXT_MAX),
-        deadline: proposal.deadline ?? '',
+        deadline: due ? toYmd(due) : '',
       });
       setCategory(optCategory(proposal.category));
     }

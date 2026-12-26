@@ -105,3 +105,22 @@ describe('GoalProposeScreen length limits', () => {
     expect(goal.description).toBe(raw);
   });
 });
+
+// The field showed nothing for these, but sent them on: a date in words is a
+// 400 on every try, and a timestamp set a deadline the user never saw.
+describe('GoalProposeScreen deadline', () => {
+  beforeEach(() => mockNavigate.mockClear());
+
+  it.each([
+    ['2027-06-14', '2027-06-14'],
+    ['2027-06-14T00:00:00.000Z', '2027-06-14'],
+    ['June 14, 2027', undefined],
+    ['2027-06', undefined],
+  ])('sends the draft deadline %s as %s, the day it shows', (deadline, sent) => {
+    mockProposal = { title: 'Read 12 books', deadline };
+    render(<GoalProposeScreen />);
+    expect(!!screen.queryByText('Tap to pick a date')).toBe(!sent);
+    expect(!!screen.queryByText(/14.*2027/)).toBe(!!sent);
+    expect(sentGoal().deadline).toBe(sent);
+  });
+});
