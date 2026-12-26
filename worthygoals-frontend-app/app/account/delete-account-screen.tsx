@@ -11,7 +11,7 @@
  * and the auth guard redirects to start-auth.
  */
 import React, { useState } from "react";
-import { KeyboardAvoidingView, Platform, StyleSheet, View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 
 import { Screen, Header, Card, Text, Button, Field } from "@/components/ui";
@@ -53,71 +53,65 @@ export default function DeleteAccountScreen() {
   };
 
   return (
-    <Screen scroll>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={styles.flex}
-      >
-        <Header
-          eyebrow="account"
-          title="Delete your account."
-          onBack={() => router.back()}
-          backDisabled={deleting}
-        />
+    <Screen scroll avoidKeyboard>
+      <Header
+        eyebrow="account"
+        title="Delete your account."
+        onBack={() => router.back()}
+        backDisabled={deleting}
+      />
 
-        <Text variant="body">
-          This permanently erases your account. It can't be undone, and your
-          mentors won't remember you.
-        </Text>
+      <Text variant="body">
+        This permanently erases your account. It can't be undone, and your
+        mentors won't remember you.
+      </Text>
 
-        <Text variant="eyebrow" color="textMuted" style={styles.groupLabel}>
-          what goes
-        </Text>
-        <Card>
-          {ERASED.map((item) => (
-            <Text key={item} variant="body" style={{ paddingVertical: space["1"] }}>
-              — {item}
-            </Text>
-          ))}
-        </Card>
+      <Text variant="eyebrow" color="textMuted" style={styles.groupLabel}>
+        what goes
+      </Text>
+      <Card>
+        {ERASED.map((item) => (
+          <Text key={item} variant="body" style={{ paddingVertical: space["1"] }}>
+            — {item}
+          </Text>
+        ))}
+      </Card>
 
-        <View style={{ marginTop: space["6"] }}>
-          <Field
-            label={`Type "${CONFIRM_WORD}" to confirm`}
-            value={confirmText}
-            onChangeText={(t: string) => {
-              setConfirmText(t);
-              if (error) setError("");
-            }}
-            autoCapitalize="none"
-            autoCorrect={false}
-            disabled={deleting}
-            errorText={error}
-            returnKeyType="done"
-            onSubmitEditing={handleDelete}
-          />
-        </View>
-
-        <Button
-          label="Delete my account"
-          variant="accent"
-          onPress={handleDelete}
-          disabled={!confirmed}
-          loading={deleting}
-        />
-        <Button
-          label="Keep my account"
-          variant="link"
-          onPress={() => router.back()}
+      <View style={{ marginTop: space["6"] }}>
+        <Field
+          label={`Type "${CONFIRM_WORD}" to confirm`}
+          value={confirmText}
+          onChangeText={(t: string) => {
+            setConfirmText(t);
+            if (error) setError("");
+          }}
+          autoCapitalize="none"
+          autoCorrect={false}
           disabled={deleting}
+          errorText={error}
+          returnKeyType="done"
+          onSubmitEditing={handleDelete}
         />
-      </KeyboardAvoidingView>
+      </View>
+
+      <Button
+        label="Delete my account"
+        variant="accent"
+        onPress={handleDelete}
+        disabled={!confirmed}
+        loading={deleting}
+      />
+      <Button
+        label="Keep my account"
+        variant="link"
+        onPress={() => router.back()}
+        disabled={deleting}
+      />
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
   groupLabel: {
     marginTop: 28,
     marginBottom: 10,

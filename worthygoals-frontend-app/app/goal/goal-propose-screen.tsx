@@ -7,7 +7,6 @@
  */
 import React, { useEffect, useState } from 'react';
 import {
-  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -368,139 +367,134 @@ export default function GoalProposeScreen() {
   };
 
   return (
-    <Screen scroll>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.flex}
-      >
-        <View style={styles.stepRow}>
-          <StepDots total={3} active={1} />
-          <Text variant="mono">{isSkip ? '2 / 3' : '2 / 3 · DRAFT'}</Text>
+    <Screen scroll avoidKeyboard>
+      <View style={styles.stepRow}>
+        <StepDots total={3} active={1} />
+        <Text variant="mono">{isSkip ? '2 / 3' : '2 / 3 · DRAFT'}</Text>
+      </View>
+      <Header
+        title={loading ? 'Shaping it…' : isSkip ? 'Fill in your goal' : 'Here’s the shape of it.'}
+      />
+
+      {!isSkip && error ? (
+        <View style={{ marginBottom: space['4'], gap: space['2'] }}>
+          <Text variant="muted" color="primary">
+            {error}
+          </Text>
+          {/* The proposal ran once on mount with no way to ask again; a
+              transient failure meant filling the form by hand. */}
+          {raw ? (
+            <Button label="Try again" variant="secondary" onPress={() => propose(raw)} />
+          ) : null}
         </View>
-        <Header
-          title={loading ? 'Shaping it…' : isSkip ? 'Fill in your goal' : 'Here’s the shape of it.'}
-        />
+      ) : null}
 
-        {!isSkip && error ? (
-          <View style={{ marginBottom: space['4'], gap: space['2'] }}>
-            <Text variant="muted" color="primary">
-              {error}
-            </Text>
-            {/* The proposal ran once on mount with no way to ask again; a
-                transient failure meant filling the form by hand. */}
-            {raw ? (
-              <Button label="Try again" variant="secondary" onPress={() => propose(raw)} />
-            ) : null}
-          </View>
-        ) : null}
+      {loading ? (
+        <View style={{ gap: space['5'] }}>
+          <FieldSkeleton />
+          <FieldSkeleton />
+          <FieldSkeleton />
+          <FieldSkeleton />
+        </View>
+      ) : (
+        <View style={{ gap: space['5'] }}>
+          <EditableField
+            label="THE GOAL"
+            value={fields.title}
+            onChange={set('title')}
+            maxLength={TITLE_MAX}
+            placeholder="Run 5k 3×/week by June 14"
+            multiline={false}
+          />
+          <EditableField
+            label="DETAIL"
+            value={fields.description}
+            onChange={set('description')}
+            maxLength={DESCRIPTION_MAX}
+            placeholder="Anything that makes it concrete"
+          />
+          <EditableField
+            label={DEAL_LABELS.costText}
+            value={fields.costText}
+            onChange={set('costText')}
+            maxLength={TEXT_MAX}
+            placeholder="shoes · 90 min/wk · sore legs"
+          />
+          <EditableField
+            label={DEAL_LABELS.benefitText}
+            value={fields.benefitText}
+            onChange={set('benefitText')}
+            maxLength={TEXT_MAX}
+            placeholder="energy back · wedding photos"
+          />
+          <EditableField
+            label={DEAL_LABELS.failureText}
+            value={fields.failureText}
+            onChange={set('failureText')}
+            maxLength={TEXT_MAX}
+            placeholder="another summer of the same loop"
+            accent
+          />
+          <DeadlineField value={fields.deadline} onChange={set('deadline')} />
+          {draftRepeats ? null : <RepeatField value={repeat} onChange={setRepeat} />}
+          <CategoryField value={category} onChange={setCategory} />
 
-        {loading ? (
-          <View style={{ gap: space['5'] }}>
-            <FieldSkeleton />
-            <FieldSkeleton />
-            <FieldSkeleton />
-            <FieldSkeleton />
-          </View>
-        ) : (
-          <View style={{ gap: space['5'] }}>
-            <EditableField
-              label="THE GOAL"
-              value={fields.title}
-              onChange={set('title')}
-              maxLength={TITLE_MAX}
-              placeholder="Run 5k 3×/week by June 14"
-              multiline={false}
-            />
-            <EditableField
-              label="DETAIL"
-              value={fields.description}
-              onChange={set('description')}
-              maxLength={DESCRIPTION_MAX}
-              placeholder="Anything that makes it concrete"
-            />
-            <EditableField
-              label={DEAL_LABELS.costText}
-              value={fields.costText}
-              onChange={set('costText')}
-              maxLength={TEXT_MAX}
-              placeholder="shoes · 90 min/wk · sore legs"
-            />
-            <EditableField
-              label={DEAL_LABELS.benefitText}
-              value={fields.benefitText}
-              onChange={set('benefitText')}
-              maxLength={TEXT_MAX}
-              placeholder="energy back · wedding photos"
-            />
-            <EditableField
-              label={DEAL_LABELS.failureText}
-              value={fields.failureText}
-              onChange={set('failureText')}
-              maxLength={TEXT_MAX}
-              placeholder="another summer of the same loop"
-              accent
-            />
-            <DeadlineField value={fields.deadline} onChange={set('deadline')} />
-            {draftRepeats ? null : <RepeatField value={repeat} onChange={setRepeat} />}
-            <CategoryField value={category} onChange={setCategory} />
-
-            <Pressable
-              onPress={() => setStakeOn((s) => !s)}
-              accessibilityRole="switch"
-              accessibilityLabel="Put something on the line"
-              accessibilityState={{ checked: stakeOn }}
-              style={{ flexDirection: 'row', alignItems: 'center', gap: space['3'] }}
+          <Pressable
+            onPress={() => setStakeOn((s) => !s)}
+            accessibilityRole="switch"
+            accessibilityLabel="Put something on the line"
+            accessibilityState={{ checked: stakeOn }}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: space['3'] }}
+          >
+            <View
+              style={{
+                width: 22,
+                height: 22,
+                borderRadius: radius.sm,
+                borderWidth: 1.5,
+                borderColor: stakeOn ? colors.primary : colors.border,
+                backgroundColor: stakeOn ? colors.primary : 'transparent',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
             >
-              <View
-                style={{
-                  width: 22,
-                  height: 22,
-                  borderRadius: radius.sm,
-                  borderWidth: 1.5,
-                  borderColor: stakeOn ? colors.primary : colors.border,
-                  backgroundColor: stakeOn ? colors.primary : 'transparent',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                {stakeOn ? (
-                  <Icon name="check" size={13} color="white" />
-                ) : null}
-              </View>
-              <Text variant="label">Put something on the line</Text>
-            </Pressable>
+              {stakeOn ? (
+                <Icon name="check" size={13} color="white" />
+              ) : null}
+            </View>
+            <Text variant="label">Put something on the line</Text>
+          </Pressable>
 
-            {stakeOn ? (
-              <TextInput
-                value={stake}
-                onChangeText={setStake}
-                maxLength={8} // the column is numeric(10,2)
-                keyboardType="number-pad"
-                placeholder="Amount you forfeit if you quit (e.g. 50)"
-                placeholderTextColor={colors.textMuted}
-                accessibilityLabel="Stake amount"
-                style={{
-                  fontFamily: fonts.mono,
-                  fontSize: fontSizes.base,
-                  color: colors.text,
-                  backgroundColor: colors.surface,
-                  borderRadius: radius.md,
-                  borderWidth: StyleSheet.hairlineWidth,
-                  borderColor: colors.border,
-                  paddingHorizontal: space['4'],
-                  paddingVertical: space['3'],
-                }}
-              />
-            ) : null}
+          {stakeOn ? (
+            <TextInput
+              value={stake}
+              onChangeText={setStake}
+              maxLength={8} // the column is numeric(10,2)
+              keyboardType="number-pad"
+              placeholder="Amount you forfeit if you quit (e.g. 50)"
+              placeholderTextColor={colors.textMuted}
+              accessibilityLabel="Stake amount"
+              style={{
+                fontFamily: fonts.mono,
+                fontSize: fontSizes.base,
+                color: colors.text,
+                backgroundColor: colors.surface,
+                borderRadius: radius.md,
+                borderWidth: StyleSheet.hairlineWidth,
+                borderColor: colors.border,
+                paddingHorizontal: space['4'],
+                paddingVertical: space['3'],
+              }}
+            />
+          ) : null}
 
-            {onboarding === 'true' ? <CheckInField /> : null}
-          </View>
-        )}
-
-        <View style={{ marginTop: space['8'], paddingBottom: space['4'] }}>
-          <Button label="Looks right →" onPress={handleNext} disabled={loading || !canProceed} />
+          {onboarding === 'true' ? <CheckInField /> : null}
         </View>
-      </KeyboardAvoidingView>
+      )}
+
+      <View style={{ marginTop: space['8'], paddingBottom: space['4'] }}>
+        <Button label="Looks right →" onPress={handleNext} disabled={loading || !canProceed} />
+      </View>
     </Screen>
   );
 }

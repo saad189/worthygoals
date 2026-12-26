@@ -6,15 +6,8 @@
  * voice note + location chips from the design stay future work.
  */
 import React, { useCallback, useState } from 'react';
-import {
-  Alert,
-  Image,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  StyleSheet,
-  View,
-} from 'react-native';
+import { Alert, Image, Pressable, StyleSheet, View } from 'react-native';
+import { initialWindowMetrics } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { useNavigation } from 'expo-router';
@@ -97,141 +90,143 @@ export default function StatusComposeScreen() {
   }, []);
 
   return (
-    <Screen scroll>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.flex}
-      >
-        <View style={styles.topRow}>
-          <Header eyebrow="STATUS" title="tell the team." style={styles.noMargin} />
-          <Pressable
-            onPress={() => navigation.goBack()}
-            accessibilityRole="button"
-            accessibilityLabel="Cancel"
-            disabled={submitting}
-          >
-            <Text variant="muted">cancel</Text>
-          </Pressable>
-        </View>
+    // This page is an iOS sheet that starts below the status bar, and Screen
+    // measures from the page's own top: it ends that much under the keyboard.
+    // The padding keeps Send reachable.
+    <Screen
+      scroll
+      avoidKeyboard
+      contentStyle={{ paddingBottom: (initialWindowMetrics?.insets.top ?? 0) + space['3'] }}
+    >
+      <View style={styles.topRow}>
+        <Header eyebrow="STATUS" title="tell the team." style={styles.noMargin} />
+        <Pressable
+          onPress={() => navigation.goBack()}
+          accessibilityRole="button"
+          accessibilityLabel="Cancel"
+          disabled={submitting}
+        >
+          <Text variant="muted">cancel</Text>
+        </Pressable>
+      </View>
 
-        <TextInput
-          value={text}
-          onChangeText={setText}
-          multiline
-          autoFocus
-          editable={!submitting}
-          placeholder="wrote 500 words today. skipped the run."
-          placeholderTextColor={colors.textMuted}
-          accessibilityLabel="Write your status"
-          style={{
-            fontFamily: fonts.serifItalic,
-            fontStyle: 'italic',
-            fontSize: fontSizes.lg,
-            lineHeight: fontSizes.lg * 1.5,
-            color: colors.text,
-            backgroundColor: colors.surface,
-            borderRadius: radius.lg,
-            borderWidth: 1,
-            borderStyle: 'dashed',
-            borderColor: colors.textMuted,
-            padding: space['4'],
-            minHeight: 130,
-            marginTop: space['6'],
-            textAlignVertical: 'top',
-          }}
-        />
+      <TextInput
+        value={text}
+        onChangeText={setText}
+        multiline
+        autoFocus
+        editable={!submitting}
+        placeholder="wrote 500 words today. skipped the run."
+        placeholderTextColor={colors.textMuted}
+        accessibilityLabel="Write your status"
+        style={{
+          fontFamily: fonts.serifItalic,
+          fontStyle: 'italic',
+          fontSize: fontSizes.lg,
+          lineHeight: fontSizes.lg * 1.5,
+          color: colors.text,
+          backgroundColor: colors.surface,
+          borderRadius: radius.lg,
+          borderWidth: 1,
+          borderStyle: 'dashed',
+          borderColor: colors.textMuted,
+          padding: space['4'],
+          minHeight: 130,
+          marginTop: space['6'],
+          textAlignVertical: 'top',
+        }}
+      />
 
-        {error ? (
-          <Text variant="muted" color="primary" style={{ marginTop: space['3'] }}>
-            {error}
-          </Text>
-        ) : null}
+      {error ? (
+        <Text variant="muted" color="primary" style={{ marginTop: space['3'] }}>
+          {error}
+        </Text>
+      ) : null}
 
-        {/* Screen 12's photo chip — one picture, shown as a small proof
-            thumbnail once uploaded. */}
-        <View style={[styles.chipRow, { marginTop: space['4'] }]}>
-          {photoUri ? (
-            <View style={styles.chipRow}>
-              <Image
-                source={{ uri: photoUri }}
-                style={{
-                  width: 56,
-                  height: 42,
-                  borderRadius: radius.md,
-                  borderWidth: 1,
-                  borderColor: colors.border,
-                }}
-                accessibilityLabel="Attached photo"
-              />
-              <Pressable
-                onPress={removePhoto}
-                disabled={submitting}
-                accessibilityRole="button"
-                accessibilityLabel="Remove photo"
-                style={{ marginLeft: space['3'] }}
-              >
-                <Text variant="muted">remove</Text>
-              </Pressable>
-            </View>
-          ) : (
-            <Pressable
-              onPress={pickAndUploadPhoto}
-              disabled={submitting || photoUploading}
-              accessibilityRole="button"
-              accessibilityLabel="Attach a photo"
+      {/* Screen 12's photo chip — one picture, shown as a small proof
+          thumbnail once uploaded. */}
+      <View style={[styles.chipRow, { marginTop: space['4'] }]}>
+        {photoUri ? (
+          <View style={styles.chipRow}>
+            <Image
+              source={{ uri: photoUri }}
               style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: space['2'],
-                paddingVertical: space['2'],
-                paddingHorizontal: space['4'],
-                borderRadius: radius.pill,
+                width: 56,
+                height: 42,
+                borderRadius: radius.md,
                 borderWidth: 1,
                 borderColor: colors.border,
-                backgroundColor: colors.surface,
               }}
+              accessibilityLabel="Attached photo"
+            />
+            <Pressable
+              onPress={removePhoto}
+              disabled={submitting}
+              accessibilityRole="button"
+              accessibilityLabel="Remove photo"
+              style={{ marginLeft: space['3'] }}
             >
-              {photoUploading ? null : <Icon name="camera" size={14} color="textMuted" />}
-              <Text variant="muted">{photoUploading ? 'uploading…' : 'photo'}</Text>
+              <Text variant="muted">remove</Text>
             </Pressable>
-          )}
-        </View>
-
-        <View
-          style={[
-            styles.listeningRow,
-            {
-              marginTop: space['6'],
-              paddingVertical: space['3'],
+          </View>
+        ) : (
+          <Pressable
+            onPress={pickAndUploadPhoto}
+            disabled={submitting || photoUploading}
+            accessibilityRole="button"
+            accessibilityLabel="Attach a photo"
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: space['2'],
+              paddingVertical: space['2'],
               paddingHorizontal: space['4'],
               borderRadius: radius.pill,
               borderWidth: 1,
               borderColor: colors.border,
               backgroundColor: colors.surface,
-            },
-          ]}
-        >
-          <Text variant="eyebrow">{submitting ? 'reacting' : 'listening'}</Text>
-          <View style={styles.avatars}>
-            {PERSONALITIES.map((p, i) => (
-              <MentorAvatar
-                key={p.slug}
-                mentor={p.slug}
-                size={26}
-                style={i === 0 ? undefined : { marginLeft: -8 }}
-              />
-            ))}
-          </View>
-          <View style={styles.flex} />
-          <Button
-            label={submitting ? 'Sending…' : 'Send'}
-            onPress={() => post(text.trim(), mediaId ?? undefined)}
-            disabled={!canSend}
-            loading={submitting}
-            block={false}
-          />
+            }}
+          >
+            {photoUploading ? null : <Icon name="camera" size={14} color="textMuted" />}
+            <Text variant="muted">{photoUploading ? 'uploading…' : 'photo'}</Text>
+          </Pressable>
+        )}
+      </View>
+
+      <View
+        style={[
+          styles.listeningRow,
+          {
+            marginTop: space['6'],
+            paddingVertical: space['3'],
+            paddingHorizontal: space['4'],
+            borderRadius: radius.pill,
+            borderWidth: 1,
+            borderColor: colors.border,
+            backgroundColor: colors.surface,
+          },
+        ]}
+      >
+        <Text variant="eyebrow">{submitting ? 'reacting' : 'listening'}</Text>
+        <View style={styles.avatars}>
+          {PERSONALITIES.map((p, i) => (
+            <MentorAvatar
+              key={p.slug}
+              mentor={p.slug}
+              size={26}
+              style={i === 0 ? undefined : { marginLeft: -8 }}
+            />
+          ))}
         </View>
-      </KeyboardAvoidingView>
+        <View style={styles.flex} />
+        <Button
+          label={submitting ? 'Sending…' : 'Send'}
+          onPress={() => post(text.trim(), mediaId ?? undefined)}
+          disabled={!canSend}
+          loading={submitting}
+          block={false}
+        />
+      </View>
     </Screen>
   );
 }

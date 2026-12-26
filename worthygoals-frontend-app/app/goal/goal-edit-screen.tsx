@@ -12,7 +12,7 @@
  * deadline, mentor. With kind=task and no id the screen adds a task instead.
  */
 import React, { useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
+import { Alert, StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 
 import RepeatField, { Repeat } from '@/components/RepeatField';
@@ -172,130 +172,125 @@ export default function GoalEditScreen() {
     );
 
   return (
-    <Screen scroll>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.flex}
-      >
-        <Header
-          eyebrow={adding ? 'new task' : `edit ${noun}`}
-          title={adding ? 'Add a task.' : isGoal ? 'Reshape the goal.' : 'Reshape the task.'}
-          onBack={busy ? undefined : () => router.back()}
-        />
+    <Screen scroll avoidKeyboard>
+      <Header
+        eyebrow={adding ? 'new task' : `edit ${noun}`}
+        title={adding ? 'Add a task.' : isGoal ? 'Reshape the goal.' : 'Reshape the task.'}
+        onBack={busy ? undefined : () => router.back()}
+      />
 
-        {/* Nothing in the form takes a tap while saving: it would look chosen
-            and not be sent. */}
-        <View
-          pointerEvents={busy ? 'none' : 'auto'}
-          style={{ gap: space['4'], marginBottom: space['6'] }}
-        >
-          <Field
-            label={isGoal ? 'The goal' : 'The task'}
-            value={title}
-            onChangeText={setText('title')}
-            maxLength={255}
-            disabled={busy}
-            errorText={!adding && !title.trim() ? 'Give it a name.' : undefined}
-          />
-          <Field
-            label="Detail"
-            value={description}
-            onChangeText={setText('description')}
-            multiline
-            maxLength={2000}
-            disabled={busy}
-          />
-          {adding ? <RepeatField value={repeat} onChange={setRepeat} /> : null}
-          {goal ? (
-            <>
-              {DEAL_KEYS.map((key) => (
-                <Field
-                  key={key}
-                  label={DEAL_LABELS[key]}
-                  value={texts[key] ?? goal[key] ?? ''}
-                  onChangeText={setText(key)}
-                  multiline
-                  maxLength={TEXT_MAX}
+      {/* Nothing in the form takes a tap while saving: it would look chosen
+          and not be sent. */}
+      <View
+        pointerEvents={busy ? 'none' : 'auto'}
+        style={{ gap: space['4'], marginBottom: space['6'] }}
+      >
+        <Field
+          label={isGoal ? 'The goal' : 'The task'}
+          value={title}
+          onChangeText={setText('title')}
+          maxLength={255}
+          disabled={busy}
+          errorText={!adding && !title.trim() ? 'Give it a name.' : undefined}
+        />
+        <Field
+          label="Detail"
+          value={description}
+          onChangeText={setText('description')}
+          multiline
+          maxLength={2000}
+          disabled={busy}
+        />
+        {adding ? <RepeatField value={repeat} onChange={setRepeat} /> : null}
+        {goal ? (
+          <>
+            {DEAL_KEYS.map((key) => (
+              <Field
+                key={key}
+                label={DEAL_LABELS[key]}
+                value={texts[key] ?? goal[key] ?? ''}
+                onChangeText={setText(key)}
+                multiline
+                maxLength={TEXT_MAX}
+                disabled={busy}
+              />
+            ))}
+            <View>
+              <DeadlineField value={day} onChange={setDeadline} />
+              {day ? (
+                <Button
+                  label="Remove the deadline"
+                  variant="link"
+                  onPress={() => setDeadline('')}
                   disabled={busy}
                 />
-              ))}
-              <View>
-                <DeadlineField value={day} onChange={setDeadline} />
-                {day ? (
-                  <Button
-                    label="Remove the deadline"
-                    variant="link"
-                    onPress={() => setDeadline('')}
-                    disabled={busy}
-                  />
-                ) : null}
-              </View>
-              <View style={{ gap: space['2'] }}>
-                <Text variant="eyebrow">WHO HOLDS YOU TO THIS</Text>
-                {PERSONALITIES.map((p) => (
-                  <Card
-                    key={p.slug}
-                    selected={p.slug === (mentor ?? goalMentor)}
-                    onPress={() => setMentor(p.slug)}
-                    accessibilityLabel={`${p.name}, ${p.role}`}
-                    style={{ padding: space['3'] }}
-                  >
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space['3'] }}>
-                      <MentorAvatar mentor={p.slug} size={36} decorative />
-                      <View style={styles.flex}>
-                        <Text variant="title">{p.name}</Text>
-                        <Text variant="muted">{p.role}</Text>
-                      </View>
-                    </View>
-                  </Card>
-                ))}
-              </View>
-              {pushLevel > 0 ? (
-                <View style={{ gap: space['2'] }}>
-                  <Text variant="eyebrow">PUSH HARDER</Text>
-                  <Text accessibilityLiveRegion="polite">
-                    {easedOff
-                      ? 'Back to normal once you save.'
-                      : `You asked your mentor to push harder on this goal. It's at ${pushLevel} of ${PUSH_MAX}.`}
-                  </Text>
-                  <Button
-                    label={easedOff ? 'Keep pushing' : 'Ease off'}
-                    variant="secondary"
-                    onPress={() => setEasedOff((e) => !e)}
-                    disabled={busy}
-                  />
-                </View>
               ) : null}
-            </>
-          ) : null}
-        </View>
-
-        {error ? (
-          <Text
-            variant="muted"
-            color="dangerColor"
-            accessibilityLiveRegion="polite"
-            role="alert"
-            style={{ marginBottom: space['3'] }}
-          >
-            {error}
-          </Text>
+            </View>
+            <View style={{ gap: space['2'] }}>
+              <Text variant="eyebrow">WHO HOLDS YOU TO THIS</Text>
+              {PERSONALITIES.map((p) => (
+                <Card
+                  key={p.slug}
+                  selected={p.slug === (mentor ?? goalMentor)}
+                  onPress={() => setMentor(p.slug)}
+                  accessibilityLabel={`${p.name}, ${p.role}`}
+                  style={{ padding: space['3'] }}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: space['3'] }}>
+                    <MentorAvatar mentor={p.slug} size={36} decorative />
+                    <View style={styles.flex}>
+                      <Text variant="title">{p.name}</Text>
+                      <Text variant="muted">{p.role}</Text>
+                    </View>
+                  </View>
+                </Card>
+              ))}
+            </View>
+            {pushLevel > 0 ? (
+              <View style={{ gap: space['2'] }}>
+                <Text variant="eyebrow">PUSH HARDER</Text>
+                <Text accessibilityLiveRegion="polite">
+                  {easedOff
+                    ? 'Back to normal once you save.'
+                    : `You asked your mentor to push harder on this goal. It's at ${pushLevel} of ${PUSH_MAX}.`}
+                </Text>
+                <Button
+                  label={easedOff ? 'Keep pushing' : 'Ease off'}
+                  variant="secondary"
+                  onPress={() => setEasedOff((e) => !e)}
+                  disabled={busy}
+                />
+              </View>
+            ) : null}
+          </>
         ) : null}
+      </View>
+
+      {error ? (
+        <Text
+          variant="muted"
+          color="dangerColor"
+          accessibilityLiveRegion="polite"
+          role="alert"
+          style={{ marginBottom: space['3'] }}
+        >
+          {error}
+        </Text>
+      ) : null}
+      <Button
+        label={adding ? 'Add it' : 'Save'}
+        onPress={save}
+        loading={busy}
+        disabled={busy || !title.trim()}
+      />
+      {adding ? null : (
         <Button
-          label={adding ? 'Add it' : 'Save'}
-          onPress={save}
-          loading={busy}
-          disabled={busy || !title.trim()}
+          label={`Delete this ${noun}`}
+          variant="link"
+          onPress={confirmRemove}
+          disabled={busy}
         />
-        {adding ? null : (
-          <Button
-            label={`Delete this ${noun}`}
-            variant="link"
-            onPress={confirmRemove}
-            disabled={busy}
-          />
-        )}
-      </KeyboardAvoidingView>
+      )}
     </Screen>
   );
 }
