@@ -205,6 +205,24 @@ describe('GoalEditScreen', () => {
       expect(sent()).toEqual({ mentorId: 2 });
     });
 
+    it('reads the deadline out, not only its label', () => {
+      render(<GoalEditScreen />);
+      expect(
+        screen.getByRole('button', { name: 'Deadline' }).props.accessibilityValue.text,
+      ).toMatch(/14.*2027/);
+    });
+
+    // Tapped while saving, it looked chosen and was never sent.
+    it('takes no changes while it is saving', async () => {
+      let done!: (v: unknown) => void;
+      (goalsApiService.update as jest.Mock).mockReturnValueOnce(new Promise((r) => (done = r)));
+      render(<GoalEditScreen />);
+      await press('Save');
+      fireEvent.press(screen.getByLabelText('Lyra, the steady one'));
+      expect(screen.queryByRole('button', { name: /^Lyra/, selected: true })).toBeNull();
+      await act(async () => done({}));
+    });
+
     it('says how hard the mentor pushes and puts it back to normal', async () => {
       render(<GoalEditScreen />);
       expect(screen.getByText(/It's at 2 of 3/)).toBeTruthy();
@@ -254,6 +272,16 @@ describe('GoalEditScreen', () => {
       expect(screen.getByText('No connection')).toBeTruthy();
       expect(screen.getByDisplayValue('Stretch')).toBeTruthy();
       expect(router.back).not.toHaveBeenCalled();
+    });
+
+    it('says a refused save in words, not as a status code', async () => {
+      (tasksService.create as jest.Mock).mockRejectedValueOnce(
+        Object.assign(new Error('Request failed with status code 409'), { response: { status: 409 } }),
+      );
+      render(<GoalEditScreen />);
+      fireEvent.changeText(screen.getByLabelText('The task'), 'Stretch');
+      await press('Add it');
+      expect(screen.getByText("Couldn't save. Try again.")).toBeTruthy();
     });
   });
 });

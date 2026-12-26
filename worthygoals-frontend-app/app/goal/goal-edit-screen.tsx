@@ -48,6 +48,9 @@ const refreshEverywhere = () => {
   );
 };
 
+/** An answer from the server only says "Request failed with status code 409". */
+const reason = (e: any, fallback: string): string => (!e?.response && e?.message) || fallback;
+
 export default function GoalEditScreen() {
   const { space } = useAppTheme();
   const { kind, id, goalId } = useLocalSearchParams<Params>();
@@ -130,7 +133,7 @@ export default function GoalEditScreen() {
       await refreshEverywhere();
       router.back();
     } catch (e: any) {
-      setError(e?.message || "Couldn't save. Try again.");
+      setError(reason(e, "Couldn't save. Try again."));
       setBusy(false);
     }
   };
@@ -145,7 +148,7 @@ export default function GoalEditScreen() {
       await refreshEverywhere();
       router.back();
     } catch (e: any) {
-      setError(e?.message || "Couldn't delete. Try again.");
+      setError(reason(e, "Couldn't delete. Try again."));
       setBusy(false);
     }
   };
@@ -180,7 +183,12 @@ export default function GoalEditScreen() {
           onBack={busy ? undefined : () => router.back()}
         />
 
-        <View style={{ gap: space['4'], marginBottom: space['6'] }}>
+        {/* Nothing in the form takes a tap while saving: it would look chosen
+            and not be sent. */}
+        <View
+          pointerEvents={busy ? 'none' : 'auto'}
+          style={{ gap: space['4'], marginBottom: space['6'] }}
+        >
           <Field
             label={isGoal ? 'The goal' : 'The task'}
             value={title}

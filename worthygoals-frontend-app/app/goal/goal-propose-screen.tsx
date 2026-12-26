@@ -168,7 +168,12 @@ export function DeadlineField({ value, onChange }: { value: string; onChange: (v
       <Text variant="eyebrow" color="textMuted">
         DEADLINE
       </Text>
-      <Pressable onPress={openPicker} accessibilityRole="button" accessibilityLabel="Deadline">
+      <Pressable
+        onPress={openPicker}
+        accessibilityRole="button"
+        accessibilityLabel="Deadline"
+        accessibilityValue={{ text: value ? prettyDate(value) : 'not set' }}
+      >
         <View
           pointerEvents="none"
           style={{
