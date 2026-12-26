@@ -12,6 +12,7 @@ import { MotiView } from 'moti';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import AnswerSheet, { AnswerSheetHandle } from '@/components/AnswerSheet';
+import CrisisResources from '@/components/CrisisResources';
 import { Button, Icon, MentorAvatar, Text } from '@/components/ui';
 import { MAX_SCALE } from '@/components/ui/Text';
 import { useAppTheme } from '@/hooks/useAppTheme';
@@ -23,14 +24,6 @@ import { triggerPersonalityHaptic, triggerSelectionHaptic } from '@/helpers/hapt
 
 // Hi-Fi screen 09 (SUCCESS → REFLECT): mood + memory pic + in-voice reaction.
 const MAX_IMAGE_DIMENSION = 1024;
-
-const CRISIS_RESOURCES =
-  "Your wellbeing matters far more than any goal. " +
-  "You don't have to be okay, and you're not alone.\n\n" +
-  "If you're in crisis:\n" +
-  "• Call or text 988 (Suicide & Crisis Lifeline)\n" +
-  "• Text HOME to 741741 (Crisis Text Line)\n" +
-  "• International: findahelpline.com";
 
 interface Props {
   taskTitle?: string;
@@ -208,7 +201,7 @@ const CompletionSheet = forwardRef<CompletionSheetHandle, Props>(
         lineHeight: 27,
         marginBottom: space['4'],
       },
-      crisisText: { lineHeight: 22, marginBottom: space['4'] },
+      resources: { marginBottom: space['4'] },
     });
 
     const renderReactionView = () => (
@@ -218,13 +211,19 @@ const CompletionSheet = forwardRef<CompletionSheetHandle, Props>(
         transition={{ type: 'timing', duration: 350 }}
         style={s.reactionCard}
       >
-        <View style={s.mentorRow}>
-          <MentorAvatar mentor={personalityId ?? undefined} size={32} decorative={!showingCrisis} />
-          <Text variant="eyebrow">{showingCrisis ? 'Resources' : mentorName}</Text>
-        </View>
-        <Text variant="body" style={showingCrisis ? s.crisisText : [voice, s.reactionText]}>
-          {showingCrisis ? CRISIS_RESOURCES : mentorReaction}
-        </Text>
+        {showingCrisis ? (
+          <CrisisResources style={s.resources} />
+        ) : (
+          <>
+            <View style={s.mentorRow}>
+              <MentorAvatar mentor={personalityId ?? undefined} size={32} decorative />
+              <Text variant="eyebrow">{mentorName}</Text>
+            </View>
+            <Text variant="body" style={[voice, s.reactionText]}>
+              {mentorReaction}
+            </Text>
+          </>
+        )}
         <Button label="Close" onPress={onClose} />
       </MotiView>
     );
