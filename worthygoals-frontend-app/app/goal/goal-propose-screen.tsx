@@ -7,6 +7,7 @@
  */
 import React, { useEffect, useState } from 'react';
 import {
+  Alert,
   Modal,
   Platform,
   Pressable,
@@ -15,9 +16,9 @@ import {
   View,
 } from 'react-native';
 import DateTimePicker from '@react-native-community/datetimepicker';
-import { useNavigation, useLocalSearchParams } from 'expo-router';
+import { router, useNavigation, useLocalSearchParams } from 'expo-router';
 import { StackNavigationProp } from '@react-navigation/stack';
-import { ParamListBase } from '@react-navigation/native';
+import { ParamListBase, usePreventRemove } from '@react-navigation/native';
 
 import { Button, Card, Header, Icon, Screen, StepDots, Text, TextInput } from '@/components/ui';
 import { useAppTheme } from '@/hooks/useAppTheme';
@@ -28,7 +29,7 @@ import { formatHour } from '@/helpers';
 import CheckInHours from '@/components/CheckInHours';
 import { ROUTE_NAMES } from '@/constants/Routes';
 import Skeleton from '@/components/Common/Skeleton';
-import RepeatField, { Repeat } from '@/components/RepeatField';
+import RepeatField, { repeatRule, toRepeat } from '@/components/RepeatField';
 import { track } from '@/services/observability';
 import { CATEGORIES, DEAL_LABELS, optCategory } from '@/constants/Goals';
 
@@ -40,6 +41,17 @@ type FieldKey = 'title' | 'description' | 'costText' | 'benefitText' | 'failureT
 const TITLE_MAX = 255;
 const DESCRIPTION_MAX = 2000;
 export const TEXT_MAX = 1000;
+
+const SKIP_TITLE_MAX = 80;
+/** Step 1's text as a title: all of it, or up to the last sentence or word that fits. */
+const skipTitle = (raw: string): string => {
+  const text = [...raw.trim().replace(/\s+/g, ' ')];
+  if (text.length <= SKIP_TITLE_MAX) return text.join('');
+  const head = text.slice(0, SKIP_TITLE_MAX + 1).join('');
+  // Not a full stop in the first few words: "Dr. Shah says…".
+  const sentence = head.match(/^.{20,}[.!?](?= )/)?.[0].replace(/\.$/, '');
+  return sentence ?? head.replace(/\s+\S*$/, '');
+};
 
 function EditableField({
   label,
@@ -69,6 +81,8 @@ function EditableField({
         onChangeText={onChange}
         maxLength={maxLength}
         multiline={multiline}
+        // A long text grows the page; scrolling inside, it kept every swipe.
+        scrollEnabled={multiline ? false : undefined}
         placeholder={placeholder}
         placeholderTextColor={colors.textMuted}
         accessibilityLabel={label}
@@ -385,22 +399,43 @@ export default function GoalProposeScreen() {
   const [fields, setFields] = useState<Record<FieldKey, string>>({
     // Skipping the AI draft still keeps what was typed on step 1.
     // Too long for a title: the whole of it stays in the detail.
-    title: isSkip ? (raw ?? '').slice(0, TITLE_MAX) : '',
-    description: isSkip && raw && raw.length > TITLE_MAX ? raw.slice(0, DESCRIPTION_MAX) : '',
+    title: isSkip ? skipTitle(raw ?? '') : '',
+    description:
+      isSkip && raw && [...raw].length > SKIP_TITLE_MAX ? raw.slice(0, DESCRIPTION_MAX) : '',
     costText: '',
     benefitText: '',
     failureText: '',
     deadline: '',
   });
   const [category, setCategory] = useState<Category>();
-  // The first task repeats as the draft says. With no draft, or one that names
-  // no rhythm the server knows, a goal got one single task: ask instead.
-  const [repeat, setRepeat] = useState<Repeat>('none');
-  const draftRepeats = /^(daily|weekly|monthly)$/i.test(String(proposal?.repeatRule?.frequency));
+  // The first task repeats as this says. It opens on the draft's rhythm.
+  const [repeat, setRepeat] = useState(() => toRepeat());
   const [stakeOn, setStakeOn] = useState(false);
   const [stake, setStake] = useState('');
 
-  const set = (key: FieldKey) => (v: string) => setFields((f) => ({ ...f, [key]: v }));
+  // Step 1 keeps its text, but this page is made anew each time: warn before
+  // what was changed here goes. Only on a way back: signing removes it too, and
+  // a sign-out must not wait.
+  const [edited, setEdited] = useState(false);
+  const edit =
+    <T,>(setter: (v: T) => void) =>
+    (v: T) => {
+      setEdited(true);
+      setter(v);
+    };
+  usePreventRemove(edited, ({ data: { action } }) => {
+    // As it came: dispatch adds this screen as its source, and the root stack
+    // then drops an action meant for itself.
+    const leave = () => navigation.dispatch({ source: undefined, ...action });
+    if (action.type !== 'GO_BACK' && action.type !== 'POP') return leave();
+    Alert.alert('Go back?', 'What you changed on this page will be lost.', [
+      { text: 'Stay', style: 'cancel' },
+      { text: 'Go back', style: 'destructive', onPress: leave },
+    ]);
+  });
+
+  const set = (key: FieldKey) =>
+    edit((v: string) => setFields((f) => ({ ...f, [key]: v })));
 
   useEffect(() => {
     if (!isSkip && raw) propose(raw);
@@ -420,6 +455,8 @@ export default function GoalProposeScreen() {
         deadline: due ? toYmd(due) : '',
       });
       setCategory(optCategory(proposal.category));
+      setRepeat(toRepeat(proposal.repeatRule));
+      setEdited(false);
     }
   }, [proposal]);
 
@@ -436,11 +473,7 @@ export default function GoalProposeScreen() {
         deadline: fields.deadline.trim() || undefined,
         stakeAmount: stakeOf(stakeOn, stake) ?? undefined,
         category,
-        repeatRule: draftRepeats
-          ? proposal?.repeatRule
-          : repeat === 'none'
-            ? undefined
-            : { frequency: repeat },
+        repeatRule: repeat.frequency === 'none' ? undefined : repeatRule(repeat),
       }),
       ...(mentor ? { mentor } : {}),
       ...(onboarding ? { onboarding } : {}),
@@ -455,6 +488,7 @@ export default function GoalProposeScreen() {
       </View>
       <Header
         title={loading ? 'Shaping it…' : isSkip ? 'Fill in your goal' : 'Here’s the shape of it.'}
+        onBack={() => router.back()}
       />
 
       {!isSkip && error ? (
@@ -517,10 +551,15 @@ export default function GoalProposeScreen() {
             accent
           />
           <DeadlineField value={fields.deadline} onChange={set('deadline')} />
-          {draftRepeats ? null : <RepeatField value={repeat} onChange={setRepeat} />}
-          <CategoryField value={category} onChange={setCategory} />
+          <RepeatField value={repeat} onChange={edit(setRepeat)} />
+          <CategoryField value={category} onChange={edit(setCategory)} />
 
-          <StakeField on={stakeOn} onToggle={setStakeOn} amount={stake} onChange={setStake} />
+          <StakeField
+            on={stakeOn}
+            onToggle={edit(setStakeOn)}
+            amount={stake}
+            onChange={edit(setStake)}
+          />
 
           {onboarding === 'true' ? <CheckInField /> : null}
         </View>

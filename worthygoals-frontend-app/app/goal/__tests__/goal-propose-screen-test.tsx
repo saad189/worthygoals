@@ -14,8 +14,13 @@ let mockProposal: Record<string, unknown> | null = null;
 let mockParams: { raw: string; skip?: string } = { raw: 'Read more' };
 
 jest.mock('expo-router', () => ({
+  router: { back: jest.fn() },
   useNavigation: () => ({ navigate: mockNavigate }),
   useLocalSearchParams: () => mockParams,
+}));
+// goal-wizard-back-test has the way back, on real navigation.
+jest.mock('@react-navigation/native', () => ({
+  usePreventRemove: () => undefined,
 }));
 jest.mock('@/hooks/useGoalProposal', () => ({
   useGoalProposal: () => ({
@@ -127,8 +132,36 @@ describe('GoalProposeScreen length limits', () => {
     render(<GoalProposeScreen />);
 
     const goal = sentGoal();
-    expect(goal.title.length).toBeLessThanOrEqual(255);
+    expect(goal.title).toBe('run '.repeat(20).trim());
     expect(goal.description).toBe(raw);
+  });
+
+  it.each([
+    [
+      'at a sentence end',
+      'I want to learn to swim. Not for races. I grew up by a lake and I was always the one on the shore.',
+      'I want to learn to swim. Not for races',
+    ],
+    [
+      'at a word, not at an early full stop',
+      'Dr. Shah says I have to walk for thirty minutes on every working day until the spring comes',
+      'Dr. Shah says I have to walk for thirty minutes on every working day until the',
+    ],
+    ['nowhere when it fits', 'Read every night', 'Read every night'],
+  ])('cuts the title %s', (_where, raw, title) => {
+    mockProposal = null;
+    mockParams = { raw, skip: 'true' };
+    render(<GoalProposeScreen />);
+    const goal = sentGoal();
+    expect(goal.title).toBe(title);
+    expect(goal.description).toBe(raw === title ? undefined : raw);
+  });
+
+  // The boxes scrolled inside and kept the swipe, so the button was out of reach.
+  it('lets the page scroll, not the long texts', () => {
+    mockProposal = { title: 'Read 12 books' };
+    render(<GoalProposeScreen />);
+    expect(screen.getByLabelText('DETAIL').props.scrollEnabled).toBe(false);
   });
 });
 
@@ -158,29 +191,71 @@ describe('GoalProposeScreen how often', () => {
     mockParams = { raw: 'Read more' };
   });
 
-  it.each([
-    ['Once', undefined],
-    ['Daily', { frequency: 'daily' }],
-    ['Weekly', { frequency: 'weekly' }],
-  ])('sends %s for a goal written by hand', (name, repeatRule) => {
+  // Oct 3 2026 is a Saturday, Oct 4 a Sunday.
+  beforeEach(() => jest.useFakeTimers({ now: new Date(2026, 9, 3, 12) }));
+  afterEach(() => jest.useRealTimers());
+
+  const chosen = () =>
+    screen
+      .getAllByRole('button', { selected: true })
+      .map((c) => c.props.accessibilityLabel as string);
+  const tap = (name: string) => fireEvent.press(screen.getByRole('button', { name }));
+  const byHand = () => {
     mockProposal = null;
     mockParams = { raw: 'Read every night', skip: 'true' };
     render(<GoalProposeScreen />);
-    expect(screen.getByRole('button', { name: 'Once', selected: true })).toBeTruthy();
-    fireEvent.press(screen.getByRole('button', { name }));
+  };
+
+  it.each([
+    ['Once', undefined],
+    ['Daily', { frequency: 'daily' }],
+    ['Weekly', { frequency: 'weekly', days: [6] }],
+    ['Monthly', { frequency: 'monthly' }],
+  ])('sends %s for a goal written by hand', (name, repeatRule) => {
+    byHand();
+    expect(chosen()).toEqual(['Once']);
+    expect(screen.queryByRole('button', { name: 'Monday' })).toBeNull();
+    tap(name);
+    expect(screen.getByText('Starts today.')).toBeTruthy();
     expect(sentGoal().repeatRule).toEqual(repeatRule);
   });
 
-  it("keeps the draft's own rhythm and asks only when it has none", () => {
-    const rule = { frequency: 'weekly', days: [1, 3] };
-    mockProposal = { title: 'Read', repeatRule: rule };
-    const { unmount } = render(<GoalProposeScreen />);
-    expect(screen.queryByText('HOW OFTEN')).toBeNull();
-    expect(sentGoal().repeatRule).toEqual(rule);
-    unmount();
-
-    mockProposal = { title: 'Read', repeatRule: { frequency: 'sometimes' } };
+  it.each([
+    [{ frequency: 'weekly', days: [2, 4] }, ['Weekly', 'Tuesday', 'Thursday'], 'Tuesday'],
+    [{ frequency: 'weekly', days: [3, 6] }, ['Weekly', 'Wednesday', 'Saturday'], 'today'],
+    [{ frequency: 'weekly', days: [5, 7] }, ['Weekly', 'Friday', 'Sunday'], 'Sunday'],
+    [{ frequency: 'daily' }, ['Daily'], 'today'],
+    [{ frequency: 'monthly' }, ['Monthly'], 'today'],
+    [undefined, ['Once'], 'today'],
+  ])('shows the rhythm of the draft %j and sends the same', (repeatRule, shown, starts) => {
+    mockProposal = { title: 'Swim', repeatRule };
     render(<GoalProposeScreen />);
-    expect(screen.getByText('HOW OFTEN')).toBeTruthy();
+    expect(chosen()).toEqual(shown);
+    expect(screen.getByText(`Starts ${starts}.`)).toBeTruthy();
+    expect(sentGoal().repeatRule).toEqual(repeatRule);
+  });
+
+  it('sends the days that were picked, in order, and never none', () => {
+    byHand();
+    tap('Weekly');
+    tap('Saturday'); // the only one: stays
+    expect(chosen()).toEqual(['Weekly', 'Saturday']);
+    tap('Tuesday');
+    tap('Saturday');
+    expect(screen.getByText('Starts Tuesday.')).toBeTruthy();
+    tap('Monday');
+    // Looking at another choice does not lose them.
+    tap('Daily');
+    tap('Weekly');
+    expect(chosen()).toEqual(['Weekly', 'Monday', 'Tuesday']);
+    expect(screen.getByText('Starts Monday.')).toBeTruthy();
+    expect(sentGoal().repeatRule).toEqual({ frequency: 'weekly', days: [1, 2] });
+  });
+
+  it('sends all seven days as daily, which is how they are kept', () => {
+    mockProposal = { title: 'Swim', repeatRule: { frequency: 'weekly', days: [1, 2, 3, 4, 5, 6] } };
+    render(<GoalProposeScreen />);
+    tap('Sunday');
+    expect(sentGoal().repeatRule).toEqual({ frequency: 'daily' });
   });
 });

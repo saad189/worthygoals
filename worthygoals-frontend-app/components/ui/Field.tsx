@@ -68,6 +68,8 @@ export default function Field({
           accessibilityLabel={errorText ? `${label}. Error: ${errorText}` : label}
           accessibilityHint={description}
           aria-invalid={!!errorText}
+          // A long text grows the page; scrolling inside, it kept every swipe.
+          scrollEnabled={rest.multiline ? false : undefined}
           accessibilityState={{ disabled }}
           style={{
             flex: 1,

@@ -18,7 +18,8 @@ import { pastDayLabel } from '@/helpers/DateUtil';
 // a recurring one rolls forward, and the task can be edited from goal detail.
 // Three verbs, three tones; "chose not to" is the honest one — it's accent-only (the same rust
 // as the stake in goal creation) and it triggers the seriousness check (screen 11).
-// `lateNote` is for a day already over, whose next task isn't tomorrow's.
+// `lateNote` is for when the next one isn't tomorrow's: a day already over, or
+// a weekly or monthly task.
 const REASONS: {
   value: ExplanationReason;
   label: string;
@@ -56,6 +57,8 @@ interface Props {
   taskTitle?: string;
   /** The day the task belongs to ("YYYY-MM-DD"), when it can be an earlier one. */
   taskDay?: string | null;
+  /** It comes back some later day than tomorrow: weekly and monthly tasks. */
+  notTomorrow?: boolean;
   /** The goal's cost and reward, as the user wrote them. */
   costText?: string | null;
   benefitText?: string | null;
@@ -84,6 +87,7 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
     {
       taskTitle,
       taskDay,
+      notTomorrow = false,
       costText,
       benefitText,
       personalityId,
@@ -348,7 +352,7 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
                     {label}
                   </Text>
                   <Text variant="muted" style={{ marginTop: 2 }}>
-                    {pastDay ? (lateNote ?? line) : line}
+                    {pastDay || notTomorrow ? (lateNote ?? line) : line}
                   </Text>
                 </TouchableOpacity>
               );

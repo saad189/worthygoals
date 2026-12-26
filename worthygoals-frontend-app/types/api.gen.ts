@@ -1021,6 +1021,7 @@ export interface components {
             /** @example 2026-10-01T00:00:00.000Z */
             deadline?: string;
             /**
+             * @description frequency: daily, weekly or monthly. With weekly, days: the weekdays it falls on, 1 = Monday to 7 = Sunday
              * @example {
              *       "frequency": "weekly",
              *       "days": [
@@ -1055,8 +1056,13 @@ export interface components {
             /** @example 2026-12-31T00:00:00.000Z */
             deadline?: string;
             /**
+             * @description frequency: daily, weekly or monthly. With weekly, days: the weekdays it falls on, 1 = Monday to 7 = Sunday
              * @example {
-             *       "frequency": "daily"
+             *       "frequency": "weekly",
+             *       "days": [
+             *         2,
+             *         4
+             *       ]
              *     }
              */
             repeatRule?: {
@@ -1108,8 +1114,13 @@ export interface components {
             benefitText?: string;
             failureText?: string;
             /**
+             * @description frequency: daily, weekly or monthly. With weekly, days: the weekdays it falls on, 1 = Monday to 7 = Sunday
              * @example {
-             *       "frequency": "daily"
+             *       "frequency": "weekly",
+             *       "days": [
+             *         2,
+             *         4
+             *       ]
              *     }
              */
             repeatRule?: {
@@ -1164,6 +1175,14 @@ export interface components {
              * @enum {string}
              */
             repeatFrequency?: "none" | "daily" | "weekly" | "monthly";
+            /**
+             * @description Weekly only: the weekdays it falls on, 1 = Monday to 7 = Sunday. Without them it is every seven days
+             * @example [
+             *       2,
+             *       4
+             *     ]
+             */
+            repeatDays?: number[];
         };
         TaskCompletion: {
             id: string;
@@ -1206,6 +1225,11 @@ export interface components {
             dueOn?: string;
             /** @enum {string} */
             repeatFrequency: "none" | "daily" | "weekly" | "monthly";
+            /**
+             * @description The weekdays a weekly task falls on: ISO, 1 = Monday to 7 = Sunday. Null
+             *     is every seven days from the last one, and all a task from before had.
+             */
+            repeatDays?: number[] | null;
             /** @description Populated for recurring instances: which occurrence # is this */
             occurrenceIndex: number;
             /** @description UUID of the parent recurring task (null for originals) */

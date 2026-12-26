@@ -76,7 +76,8 @@ export class WeeklyReviewService {
     if (!user) throw new NotFoundException('User not found');
 
     // The user's Monday–Sunday, bounded by their own local midnights.
-    const monday = mondayOf(localDay(user.timezone));
+    const today = localDay(user.timezone);
+    const monday = mondayOf(today);
     const weekStart = zonedMidnight(monday, user.timezone);
     const weekEnd = zonedMidnight(addDays(monday, 7), user.timezone); // exclusive
     const lastWeekStart = zonedMidnight(addDays(monday, -7), user.timezone);
@@ -89,7 +90,16 @@ export class WeeklyReviewService {
 
     const rows = await Promise.all(
       goals.map((goal) =>
-        this.buildRow(user.id, goal, weekStart, weekEnd, lastWeekStart),
+        this.buildRow(
+          user.id,
+          goal,
+          weekStart,
+          weekEnd,
+          lastWeekStart,
+          (goal.tasks ?? []).every(
+            (t) => t.dueOn && (t.dueOn < monday || t.dueOn > today),
+          ),
+        ),
       ),
     );
 
@@ -113,6 +123,7 @@ export class WeeklyReviewService {
     weekStart: Date,
     weekEnd: Date,
     lastWeekStart: Date,
+    noneDue: boolean,
   ): Promise<GoalWeekRowDto> {
     const completionDates = (goal.tasks ?? []).flatMap((t) =>
       (t.completions ?? []).map((c) => new Date(c.createdAt)),
@@ -139,21 +150,26 @@ export class WeeklyReviewService {
 
     const delta = thisWeekCount - lastWeekCount;
     const trend: WeekTrend = delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat';
-    const danger = thisWeekCount === 0;
+    // A goal whose days are still to come, or a monthly one: nothing was missed,
+    // and the personas are told to say that nothing got done.
+    const nothingDue = thisWeekCount === 0 && !skips.length && noneDue;
+    const danger = thisWeekCount === 0 && !nothingDue;
 
     const personalityId = goal.mentor?.personalityId ?? DEFAULT_PERSONALITY;
     const mentorName = goal.mentor?.name ?? DEFAULT_MENTOR_NAME;
 
-    const commentary = await this.generateCommentary(
-      userId,
-      personalityId,
-      goal.title,
-      thisWeekCount,
-      lastWeekCount,
-      skips.length,
-      skipReasons,
-      trend,
-    );
+    const commentary = nothingDue
+      ? 'Nothing has been due so far this week.'
+      : await this.generateCommentary(
+          userId,
+          personalityId,
+          goal.title,
+          thisWeekCount,
+          lastWeekCount,
+          skips.length,
+          skipReasons,
+          trend,
+        );
 
     return {
       goalId: goal.id,

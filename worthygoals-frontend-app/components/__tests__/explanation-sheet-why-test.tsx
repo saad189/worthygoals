@@ -163,6 +163,13 @@ describe('a task from an earlier day', () => {
     expect(screen.queryByText(/tomorrow/)).toBeNull();
   });
 
+  // "It's back tomorrow" was said of a weekly task too.
+  it('is not put on tomorrow when it is back some later day', () => {
+    show({ taskDay: '2026-10-19', notTomorrow: true });
+    expect(screen.queryByText(/tomorrow/)).toBeNull();
+    expect(screen.getByText(/NOT TODAY/)).toBeTruthy();
+  });
+
   it("keeps today's words for today's task", () => {
     show({ taskDay: '2026-10-19' });
     expect(screen.getByText('RUN · NOT TODAY')).toBeTruthy();

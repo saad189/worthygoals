@@ -32,10 +32,12 @@ import { SafetyService } from 'src/core/safety/safety.service';
 import { MemoryService } from 'src/core/memory/memory.service';
 import { addDays, dueOnDay, localDay } from 'src/common/timezone';
 import {
+  firstDueOn,
   lockChains,
   nextDueOn,
   nextOccurrence,
   removeOccurrences,
+  rhythmOf,
 } from './task-chain';
 
 export interface TaskReactionResult<T> {
@@ -228,11 +230,13 @@ export class TasksService {
     // Always on a day: without one a task is never on the today screen, and a
     // repeating one never rolls forward. No lockChains: a first occurrence has
     // no parent, so it can't fork or reopen a chain.
+    const rhythm = rhythmOf(dto.repeatFrequency, dto.repeatDays);
     const task = this.taskRepo.create({
       ...dto,
+      ...rhythm,
       ...(dto.dueDate
         ? { dueOn: localDay(user.timezone, new Date(dto.dueDate)) }
-        : dueOnDay(localDay(user.timezone), user.timezone)),
+        : dueOnDay(firstDueOn(localDay(user.timezone), rhythm), user.timezone)),
     });
     return this.taskRepo.save(task);
   }
@@ -309,11 +313,7 @@ export class TasksService {
         !(await tasks.existsBy({ parentTaskId: task.id }))
       ) {
         const today = localDay(user.timezone);
-        const dueOn = nextDueOn(
-          task.dueOn ?? today,
-          task.repeatFrequency,
-          today,
-        );
+        const dueOn = nextDueOn(task.dueOn ?? today, task, today);
         await tasks.save(
           tasks.create(nextOccurrence(task, dueOn, user.timezone)),
         );
@@ -522,13 +522,14 @@ export class TasksService {
           title: string;
           description: string | null;
           repeatFrequency: TaskRepeatFrequency;
+          repeatDays: number[] | null;
           dueOn: string;
           occurrenceIndex: number;
           timezone: string;
         }> = await tasks.query(
           `
           SELECT p.id, p."goalId", p.title, p.description, p."repeatFrequency",
-                 to_char(p."dueOn", 'YYYY-MM-DD') AS "dueOn",
+                 p."repeatDays", to_char(p."dueOn", 'YYYY-MM-DD') AS "dueOn",
                  p."occurrenceIndex", u.timezone
             FROM tasks p
             JOIN goals g ON g.id = p."goalId"
@@ -551,7 +552,7 @@ export class TasksService {
             ? [
                 nextOccurrence(
                   parent,
-                  nextDueOn(parent.dueOn, parent.repeatFrequency, today),
+                  nextDueOn(parent.dueOn, parent, today),
                   parent.timezone,
                 ),
               ]

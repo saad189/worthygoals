@@ -198,6 +198,24 @@ describe('GoalsService', () => {
       );
     });
 
+    // A Saturday where the user is, still Friday on the server.
+    it("tells the model the user's weekday, and days to use from it", async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-10-02T20:30:00Z'));
+      usersService.findByAccountSub.mockResolvedValue({
+        id: USER_ID,
+        timezone: 'Asia/Karachi',
+      });
+      gateway.chat.mockResolvedValue({ text: '{}' });
+      await service.propose(USER_SUB, { raw: 'Test' });
+      jest.useRealTimers();
+      const system = gateway.chat.mock.calls[0][0].messages[0].content;
+      expect(system).toContain('Today is Saturday, 2026-10-03.');
+      expect(system).toContain('1 = Monday');
+      expect(system).toContain(
+        'once a week [6]; twice a week [2,6]; three times a week [1,3,6]; four times a week [2,4,6,7]',
+      );
+    });
+
     it('strips a past or malformed deadline', async () => {
       gateway.chat
         .mockResolvedValueOnce({
@@ -302,6 +320,29 @@ describe('GoalsService', () => {
       expect(task.dueDate).toEqual(new Date('2026-10-17T19:00:00Z'));
     });
 
+    // "Twice a week" was saved with its days and came back once a week, on the
+    // weekday it was signed. Oct 3 2026 is a Saturday.
+    it.each([
+      [[2, 4], '2026-10-06', [2, 4]],
+      [[2, 6], '2026-10-03', [2, 6]],
+      [[0, 3], '2026-10-03', undefined],
+    ])(
+      'seeds a weekly goal on %j first on %s',
+      async (days, dueOn, repeatDays) => {
+        jest.useFakeTimers().setSystemTime(new Date('2026-10-03T12:00:00Z'));
+        const goal = makeGoal({ repeatRule: { frequency: 'weekly', days } });
+        repo.create.mockReturnValue(goal);
+        repo.save.mockResolvedValue(goal);
+
+        await service.create(USER_SUB, { title: 'Swim' } as any);
+        jest.useRealTimers();
+
+        const task = taskRepo.create.mock.calls[0][0];
+        expect(task).toMatchObject({ repeatFrequency: 'weekly', dueOn });
+        expect(task.repeatDays).toEqual(repeatDays);
+      },
+    );
+
     // The app has no way to add a task, so a goal seeded with none was a dead
     // end (every hand-filled wizard goal, Oct 17 simulator QA).
     it('seeds a single one-off task when the goal has no recognisable repeatRule', async () => {
@@ -399,7 +440,7 @@ describe('GoalsService', () => {
       expect(await deadlineFor(today)).toBe(today);
       expect(await deadlineFor(yesterday)).toBeUndefined();
       expect(gateway.chat.mock.calls[0][0].messages[0].content).toContain(
-        `Today's date is ${today}.`,
+        `, ${today}.`,
       );
     });
   });
@@ -643,6 +684,36 @@ describe('toProposal', () => {
     );
     expect(p.costText).toBeUndefined();
     expect(p.repeatRule).toBeUndefined();
+  });
+
+  it.each([
+    [
+      { frequency: 'weekly', days: [4, 2] },
+      { frequency: 'weekly', days: [2, 4] },
+    ],
+    [
+      { frequency: 'Weekly', days: [2, 2] },
+      { frequency: 'weekly', days: [2] },
+    ],
+    // Counted from Sunday = 0: which days it means is a guess.
+    [{ frequency: 'weekly', days: [0, 3] }, { frequency: 'weekly' }],
+    [{ frequency: 'weekly', days: [8] }, { frequency: 'weekly' }],
+    [{ frequency: 'weekly', days: ['Tuesday'] }, { frequency: 'weekly' }],
+    [{ frequency: 'weekly', days: 2 }, { frequency: 'weekly' }],
+    [
+      { frequency: 'weekly', days: [1, 2, 3, 4, 5, 6, 7] },
+      { frequency: 'daily' },
+    ],
+    [{ frequency: 'daily', days: [1] }, { frequency: 'daily' }],
+    [{ frequency: 'monthly' }, { frequency: 'monthly' }],
+    [{ frequency: 'none' }, undefined],
+    [{ frequency: 'sometimes' }, undefined],
+    [{ frequency: { toString: 0 } }, undefined], // String() throws on this
+    [{}, undefined],
+  ])('reads the repeat rule %j as %j', (repeatRule, expected) => {
+    expect(toProposal({ title: 'Swim', repeatRule }, 'x').repeatRule).toEqual(
+      expected,
+    );
   });
 
   it('caps text at the CreateGoalDto limits', () => {

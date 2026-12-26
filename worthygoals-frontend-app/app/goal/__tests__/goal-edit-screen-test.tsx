@@ -324,6 +324,7 @@ describe('GoalEditScreen', () => {
         title: 'Stretch',
         description: undefined,
         repeatFrequency: 'weekly',
+        repeatDays: [new Date().getDay() || 7],
       });
       expect(refreshed()).toEqual(EVERY_VIEW);
       expect(router.back).toHaveBeenCalled();
@@ -343,6 +344,7 @@ describe('GoalEditScreen', () => {
     it.each([
       ['is there', { id: 't9' }, 1],
       ['is not there', { id: 't9', repeatFrequency: 'daily' }, 2],
+      ['is on other days', { id: 't9', repeatDays: [2] }, 2],
       ['is an older one', { id: 't2' }, 2],
     ])('looks before adding it again: it %s', async (_what, found, tries) => {
       (tasksService.create as jest.Mock).mockRejectedValueOnce(new Error('No connection'));

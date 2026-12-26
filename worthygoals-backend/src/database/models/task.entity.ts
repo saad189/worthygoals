@@ -55,6 +55,13 @@ export class Task {
   @Column({ type: 'varchar', length: 16, default: TaskRepeatFrequency.NONE })
   repeatFrequency!: TaskRepeatFrequency;
 
+  /**
+   * The weekdays a weekly task falls on: ISO, 1 = Monday to 7 = Sunday. Null
+   * is every seven days from the last one, and all a task from before had.
+   */
+  @Column({ type: 'smallint', array: true, nullable: true })
+  repeatDays?: number[] | null;
+
   /** Populated for recurring instances: which occurrence # is this */
   @Column({ type: 'int', default: 0 })
   occurrenceIndex!: number;

@@ -251,7 +251,8 @@ export class NotificationProcessor extends WorkerHost {
    *   tasks have a day, not a time, so the check-in hour is when it fires);
    *   `evening_check_in` once they're all answered; nothing on an empty day.
    * - weekly review: only with an active goal to review.
-   * - re_engage: only if they are still quiet and did not pause everything.
+   * - re_engage: only if they are still quiet, missed something and did not
+   *   pause everything.
    */
   private async resolveKind(
     userId: number,
@@ -259,7 +260,7 @@ export class NotificationProcessor extends WorkerHost {
     tz: string,
   ): Promise<NotificationJobKind | null> {
     if (kind === 're_engage') {
-      return (await this.notifService.shouldReEngage(userId)) ? kind : null;
+      return (await this.notifService.shouldReEngage(userId, tz)) ? kind : null;
     }
     const today = await this.notifService.todayWork(userId, tz);
     switch (kind) {
