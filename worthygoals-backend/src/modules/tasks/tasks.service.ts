@@ -67,7 +67,7 @@ const PUSH_HARDER_STYLE = [
   // 1
   'Skip the comfort and the small talk. Say plainly what was missed (or done), then ask what one specific thing they will do tomorrow.',
   // 2
-  'Open with the gap: what they said they would do and did not (or, if it is done, how far it still is from the goal). No reassurance, no thanks, no joke. Then tell them one specific thing to do tomorrow, as a statement, not a question.',
+  'Open with the gap: what they said they would do and did not (or, if it is done, how far it still is from the goal). No reassurance, no thanks, no joke, no question. Then tell them one specific thing to do tomorrow.',
   // 3
   'Open with the gap in one blunt sentence. No comfort, no praise, no thanks, no excuse accepted, no question. Then make one concrete demand for tomorrow with a clock time (if the task is done, one small step up from today).',
 ];
