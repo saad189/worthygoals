@@ -108,7 +108,8 @@ describe('ConversationsService.markRead', () => {
     await service.markRead({ id: 'c1', sub: 's' });
     const [where, set] = conversationRepo.update.mock.calls[0];
     expect(where).toEqual({ id: 'c1', userId: 7 });
-    expect(set.lastReadAt).toBeInstanceOf(Date);
+    // The database's clock, like the messages it is compared with.
+    expect(set.lastReadAt()).toBe('now()');
   });
 
   it("404s on a conversation that isn't the caller's", async () => {

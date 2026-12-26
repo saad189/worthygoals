@@ -14,11 +14,12 @@ jest.mock('expo-router', () => ({
 
 let mockWeek = { weekStart: '', weekEnd: '' };
 let mockGoals: unknown[] = [];
+let mockError: string | null = null;
 jest.mock('@/hooks/useWeeklyReview', () => ({
   useWeeklyReview: () => ({
     review: { ...mockWeek, weekNumber: 52, onTrackCount: 0, totalGoals: 0, goals: mockGoals },
     loading: false,
-    error: null,
+    error: mockError,
     refetch: jest.fn(),
   }),
 }));
@@ -47,22 +48,46 @@ it('has a way back', () => {
   expect(router.back).toHaveBeenCalled();
 });
 
-describe('why the week had skips', () => {
-  const row = (skipReasons?: { couldnt: number; forgot: number; chose_not_to: number }) => ({
-    goalId: 'g1',
-    title: 'Run',
-    mentorPersonalityId: 'marcus',
-    mentorName: 'Marcus',
-    thisWeekCount: 1,
-    lastWeekCount: 1,
-    delta: 0,
-    trend: 'flat',
-    danger: false,
-    commentary: 'Steady.',
-    skipReasons,
-  });
-  afterEach(() => (mockGoals = []));
+const row = (skipReasons?: { couldnt: number; forgot: number; chose_not_to: number }) => ({
+  goalId: 'g1',
+  title: 'Run',
+  mentorPersonalityId: 'marcus',
+  mentorName: 'Marcus',
+  thisWeekCount: 1,
+  lastWeekCount: 1,
+  delta: 0,
+  trend: 'flat',
+  danger: false,
+  commentary: 'Steady.',
+  skipReasons,
+});
+afterEach(() => {
+  mockGoals = [];
+  mockError = null;
+});
 
+// Pulling down with the server unreachable threw the loaded review away.
+it('keeps the review when a refresh fails, and says so', () => {
+  mockGoals = [row()];
+  mockError = 'Failed to load the weekly review';
+  render(<ReviewScreen />);
+  expect(screen.getByText('Steady.')).toBeTruthy();
+  expect(screen.getByText(/^Couldn't refresh your week\./)).toBeTruthy();
+  expect(screen.queryByText("Couldn't load your week.")).toBeNull();
+});
+
+it.each([
+  ['a change', { thisWeekCount: 0, delta: -5, trend: 'down', danger: true }, true],
+  ['none', {}, false],
+  ['Monday morning, with nothing missed yet', { thisWeekCount: 0, delta: -5, trend: 'down' }, false],
+])('sets the week against the last one for %s', (_, change, shown) => {
+  mockGoals = [{ ...row(), ...change }];
+  render(<ReviewScreen />);
+  expect(screen.queryByText('-5') !== null).toBe(shown);
+  expect(screen.queryByText('—')).toBeNull();
+});
+
+describe('why the week had skips', () => {
   it.each([
     [{ couldnt: 0, forgot: 2, chose_not_to: 1 }, '3 skips: forgot twice, chose not to once.'],
     [{ couldnt: 1, forgot: 0, chose_not_to: 3 }, "4 skips: chose not to 3 times, couldn't once."],

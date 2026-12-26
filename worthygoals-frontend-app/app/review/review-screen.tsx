@@ -88,23 +88,17 @@ function TrendIcon({ trend, color }: { trend: WeekTrend; color: string }) {
  *  4.5:1 on the card. */
 function GoalReviewRow({ row }: { row: GoalWeekRow }) {
   const slug = row.mentorPersonalityId;
-  const { colors, space, radius, fonts } = useAppTheme();
+  const { colors, space, radius, voice } = useAppTheme(slug);
 
   const metaColor = row.danger ? colors.text : colors.textMuted;
   const trendColor = row.danger ? colors.textAccent : colors.text;
 
-  const isGoggs = slug === "goggs";
-  const isLyra = slug === "lyra";
-  const commentaryStyle = isGoggs
-    ? { fontFamily: fonts.mono, letterSpacing: 0.3 }
-    : isLyra
-      ? { fontFamily: fonts.serifItalic, fontStyle: "italic" as const }
-      : null;
-
   const skips = skipLine(row.skipReasons);
 
-  const deltaLabel =
-    row.delta > 0 ? `+${row.delta}` : row.delta < 0 ? `${row.delta}` : "—";
+  // Nothing done and not red: no day has been missed yet, so there is nothing to
+  // set against last week. Monday morning read "-5" on a goal kept all week.
+  const comparable = row.thisWeekCount > 0 || row.danger;
+  const delta = comparable ? row.delta : 0;
 
   const cardStyle: ViewStyle = {
     ...styles.row,
@@ -120,10 +114,13 @@ function GoalReviewRow({ row }: { row: GoalWeekRow }) {
         <Text variant="label" style={styles.rowTitle} numberOfLines={1}>
           {row.title}
         </Text>
-        <Text variant="mono" style={{ color: metaColor, marginRight: space["2"] }}>
-          {deltaLabel}
-        </Text>
-        <TrendIcon trend={row.trend} color={trendColor} />
+        {/* No change is the flat icon alone: a dash beside it read "- -". */}
+        {delta !== 0 ? (
+          <Text variant="mono" style={{ color: metaColor, marginRight: space["2"] }}>
+            {delta > 0 ? `+${delta}` : delta}
+          </Text>
+        ) : null}
+        <TrendIcon trend={comparable ? row.trend : "flat"} color={trendColor} />
       </View>
       {skips ? (
         <Text variant="muted" color="text" style={{ marginTop: space["2"] }}>
@@ -131,9 +128,9 @@ function GoalReviewRow({ row }: { row: GoalWeekRow }) {
         </Text>
       ) : null}
       <Text
-        variant={isGoggs ? "mono" : "body"}
+        variant="body"
         color="text"
-        style={[{ marginTop: space["2"] }, commentaryStyle, { borderRadius: radius.xs }]}
+        style={[{ marginTop: space["2"] }, voice, { borderRadius: radius.xs }]}
       >
         {row.commentary}
       </Text>
@@ -176,13 +173,18 @@ const ReviewScreen = () => {
               {sub}
             </Text>
           ) : null}
+          {error && review ? (
+            <Text variant="muted" style={{ marginTop: space["1"] }}>
+              Couldn't refresh your week. Pull down to try again.
+            </Text>
+          ) : null}
         </View>
 
         {loading && !review ? (
           <Card>
             <Text variant="muted">Pulling your week together…</Text>
           </Card>
-        ) : error ? (
+        ) : error && !review ? (
           // retry:false on this query, so a timeout or 500 landed here as "No
           // goals yet" and read as if the user's goals were gone.
           <Card>
