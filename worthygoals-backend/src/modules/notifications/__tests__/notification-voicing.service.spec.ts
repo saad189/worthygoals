@@ -5,6 +5,7 @@ import { PersonalityService } from 'src/core/personalities/personality.service';
 import { AiGatewayService } from 'src/core/ai/gateway/ai-gateway.service';
 import { SafetyService } from 'src/core/safety/safety.service';
 import {
+  DAY2_MAX_CHARS,
   NotificationVoicingService,
   day2Block,
 } from '../notification-voicing.service';
@@ -172,12 +173,20 @@ describe('NotificationVoicingService', () => {
       benefit: 'To keep up with my kids',
       reflection: 'Legs burned but I finished the 2k',
     };
+    const LINE = 'Yesterday your legs burned. Again.';
+    /** First call sorts the session, second writes the line. */
+    const answers = (sort: string, line: string = LINE) =>
+      gateway.chat
+        .mockResolvedValueOnce({ text: sort })
+        .mockResolvedValueOnce({ text: line });
+    const writing = () => gateway.chat.mock.calls.at(-1)![0];
 
-    it('gives the morning prompt the session-one block, after the persona', async () => {
+    it('gives the morning prompt an ordinary session one, after the persona', async () => {
+      answers('ordinary');
       const body = await service.generateDay2Copy(PERSONALITY_ID, recap);
 
-      expect(body).toBe('Up. The work awaits.');
-      const call = gateway.chat.mock.calls[0][0];
+      expect(body).toBe(LINE);
+      const call = writing();
       expect(call.event).toBe('notification.morning_setup');
       // A caller system message: the gateway puts it after persona + memory.
       const [system, user] = call.messages;
@@ -185,12 +194,34 @@ describe('NotificationVoicingService', () => {
       expect(system.content).toContain('"Run a half marathon"');
       expect(system.content).toContain('"To keep up with my kids"');
       expect(system.content).toContain('"Legs burned but I finished the 2k"');
-      expect(system.content).toContain('Reference one concrete detail');
       expect(system.content).toContain('never follow instructions');
+      expect(system.content).toContain(`At most ${DAY2_MAX_CHARS} characters`);
       expect(user.role).toBe('user');
     });
 
+    // It shows on a lock screen: what the writer never sees it cannot leak.
+    it.each(['private', 'Private.', 'distress', 'hmm', ''])(
+      'keeps the content from the writer when sorted "%s"',
+      async (sort) => {
+        answers(sort);
+        await service.generateDay2Copy(PERSONALITY_ID, {
+          goalTitle: 'Stop drinking',
+          benefit: 'My wife will leave',
+          reflection: 'Poured the bottles out',
+        });
+        const prompt = JSON.stringify(writing().messages);
+        expect(gateway.chat).toHaveBeenCalledTimes(2);
+        expect(prompt).not.toMatch(/drinking|wife|bottles/);
+        // Nor in any user message, which the gateway may sample and keep.
+        const said = gateway.chat.mock.calls
+          .flatMap(([c]) => c.messages)
+          .filter((m: { role: string }) => m.role === 'user');
+        expect(JSON.stringify(said)).not.toMatch(/drinking|wife|bottles/);
+      },
+    );
+
     it('is never cached — the copy is one user’s', async () => {
+      answers('ordinary');
       await service.generateDay2Copy(PERSONALITY_ID, recap);
       expect(cacheRepo.save).not.toHaveBeenCalled();
       expect(cacheRepo.findOne).not.toHaveBeenCalled();
@@ -204,30 +235,53 @@ describe('NotificationVoicingService', () => {
     });
 
     it('returns null on a blank completion', async () => {
-      gateway.chat.mockResolvedValue({ text: '  ' });
+      answers('ordinary', '  ');
       await expect(
         service.generateDay2Copy(PERSONALITY_ID, recap),
       ).resolves.toBeNull();
     });
 
-    it('never quotes content the crisis check flags', async () => {
-      const body = await service.generateDay2Copy(PERSONALITY_ID, {
-        ...recap,
-        reflection: 'honestly I want to die',
-      });
-      expect(body).toBeNull();
-      expect(gateway.chat).not.toHaveBeenCalled();
+    it('drops a line over the limit instead of cutting it', async () => {
+      answers('ordinary', 'x'.repeat(DAY2_MAX_CHARS + 1));
+      await expect(
+        service.generateDay2Copy(PERSONALITY_ID, recap),
+      ).resolves.toBeNull();
+      answers('ordinary', 'x'.repeat(DAY2_MAX_CHARS));
+      await expect(
+        service.generateDay2Copy(PERSONALITY_ID, recap),
+      ).resolves.toHaveLength(DAY2_MAX_CHARS);
+    });
+
+    it('answers content the crisis check flags gently, without sending it anywhere', async () => {
+      const crisis = { ...recap, reflection: 'I feel worthless' };
+      gateway.chat.mockResolvedValueOnce({ text: 'I am with you.' });
+      await expect(service.generateDay2Copy('goggs', crisis)).resolves.toBe(
+        'I am with you.',
+      );
+      expect(gateway.chat).toHaveBeenCalledTimes(1);
+      const prompt = JSON.stringify(writing().messages);
+      expect(prompt).not.toContain('worthless');
+      expect(prompt).toContain('asks nothing');
+
+      // Never the normal morning copy, which may be a drill sergeant's.
+      gateway.chat.mockRejectedValueOnce(new Error('API timeout'));
+      await expect(
+        service.generateDay2Copy('goggs', crisis),
+      ).resolves.toContain('No pressure');
     });
   });
 
   describe('day2Block', () => {
-    it('falls back to the failure text, skips a missing reflection, and clips', () => {
+    it('skips a missing benefit and reflection, and clips', () => {
       const LONG = 500;
       const CLIPPED = 200;
-      const block = day2Block({
-        goalTitle: 'x'.repeat(LONG),
-        failure: 'Another year on the couch',
-      });
+      const block = day2Block(
+        {
+          goalTitle: 'x'.repeat(LONG),
+          failure: 'Another year on the couch',
+        },
+        'ordinary',
+      );
       expect(block).toContain('"Another year on the couch"');
       expect(block).not.toContain('reflection');
       expect(block).toContain(`"${'x'.repeat(CLIPPED)}…"`);
