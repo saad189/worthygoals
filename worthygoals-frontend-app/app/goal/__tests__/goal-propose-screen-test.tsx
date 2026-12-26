@@ -238,9 +238,11 @@ describe('GoalProposeScreen how often', () => {
   it('sends the days that were picked, in order, and never none', () => {
     byHand();
     tap('Weekly');
-    tap('Saturday'); // the only one: stays
+    tap('Saturday'); // the only one: stays, and says why
     expect(chosen()).toEqual(['Weekly', 'Saturday']);
+    expect(screen.getByText('Pick at least one day.')).toBeTruthy();
     tap('Tuesday');
+    expect(screen.queryByText('Pick at least one day.')).toBeNull();
     tap('Saturday');
     expect(screen.getByText('Starts Tuesday.')).toBeTruthy();
     tap('Monday');

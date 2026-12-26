@@ -2,8 +2,8 @@
  * How often a task comes back, and on which weekdays. Shared by "Add a task"
  * and by the goal wizard, which opens it on what the draft says.
  */
-import React from 'react';
-import { View } from 'react-native';
+import React, { useState } from 'react';
+import { AccessibilityInfo, View } from 'react-native';
 
 import { Card, Text } from '@/components/ui';
 import { useAppTheme } from '@/hooks/useAppTheme';
@@ -23,6 +23,10 @@ const OPTIONS: ReadonlyArray<{ value: TaskRepeatFrequency; label: string }> = [
 ];
 
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+const NO_DAY = 'Pick at least one day.';
+/** The seven share one row: past this the two letters break on a 320 pt screen. */
+const DAY_MAX_SCALE = 1.4;
 
 const isoToday = () => new Date().getDay() || 7;
 
@@ -61,11 +65,15 @@ export default function RepeatField({
   onChange: (r: Repeat) => void;
 }) {
   const { space } = useAppTheme();
+  // The last day was tapped, which leaves it chosen.
+  const [refused, setRefused] = useState(false);
   const toggle = (day: number) => {
     const days = value.days.includes(day)
       ? value.days.filter((d) => d !== day)
       : [...value.days, day].sort();
+    setRefused(!days.length);
     if (days.length) onChange({ ...value, days });
+    else AccessibilityInfo.announceForAccessibility(NO_DAY);
   };
   return (
     <View style={{ gap: space['2'] }}>
@@ -78,7 +86,10 @@ export default function RepeatField({
           <Card
             key={o.value}
             selected={o.value === value.frequency}
-            onPress={() => onChange({ ...value, frequency: o.value })}
+            onPress={() => {
+              setRefused(false);
+              onChange({ ...value, frequency: o.value });
+            }}
             accessibilityLabel={o.label}
             style={{ flexGrow: 1, minWidth: '40%', alignItems: 'center', padding: space['3'] }}
           >
@@ -87,8 +98,8 @@ export default function RepeatField({
         ))}
       </View>
       {value.frequency === 'weekly' ? (
-        // Seven in a row on the smallest phone; at large text they wrap.
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space['1'] }}>
+        // Seven equal columns on every phone, so no padding beside the letters.
+        <View style={{ flexDirection: 'row', gap: space['1'] }}>
           {WEEKDAYS.map((name, i) => (
             <Card
               key={name}
@@ -96,18 +107,24 @@ export default function RepeatField({
               onPress={() => toggle(i + 1)}
               accessibilityLabel={name}
               style={{
-                flexGrow: 1,
-                minWidth: 36,
+                flex: 1,
                 minHeight: 44,
                 alignItems: 'center',
                 justifyContent: 'center',
-                padding: space['2'],
+                padding: 0,
               }}
             >
-              <Text variant="label">{name[0]}</Text>
+              <Text variant="label" maxFontSizeMultiplier={DAY_MAX_SCALE}>
+                {name.slice(0, 2)}
+              </Text>
             </Card>
           ))}
         </View>
+      ) : null}
+      {refused ? (
+        <Text variant="muted" color="dangerColor" role="alert">
+          {NO_DAY}
+        </Text>
       ) : null}
       <Text variant="muted">{`Starts ${startsOn(value)}.`}</Text>
     </View>
