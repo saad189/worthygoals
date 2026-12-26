@@ -72,6 +72,8 @@ const buildProposalPrompt = (today: string) =>
 - repeatRule: how often they will do it, if regularity is implied: {"frequency":"daily"}, {"frequency":"weekly","days":[...]} or, only if they say it is monthly, {"frequency":"monthly"}. days are ISO weekdays: ${WEEKDAYS.map((d, i) => `${i + 1} = ${d}`).join(', ')}. If the user names the days, use exactly those. If the user gives only a number of times a week, or no number and you pick one, use exactly these days: ${TIMES_A_WEEK.map((t, i) => `${t} a week ${spreadDays(today, i + 1)}`).join('; ')}
 - category: one of ${Object.values(GoalCategory).join(' | ')} (knowledge: reading, studying, learning a skill; spiritual: faith, prayer, meditation, gratitude; power: body, health, and anything that is neither of those, such as habits, money, work or people)
 
+The app shows costText, benefitText and failureText as the user's own words. Write each the way they would jot it down themselves: one short phrase naming something they would see or feel day to day, such as "Quiet evenings", "A song at my brother's table" or "The guitar back under the bed". Never "you", a full sentence, or an abstraction like "missed opportunity" or "improved health".
+
 Return ONLY valid JSON — no prose, no markdown fences.`;
 
 /**
