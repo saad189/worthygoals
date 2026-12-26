@@ -42,7 +42,7 @@ const buildProposalPrompt = (today: string) =>
 - failureText: string (what is lost if they quit)
 - deadline: ISO 8601 date string (YYYY-MM-DD), always in the future relative to today's date, if a timeframe is implied
 - repeatRule: object like {"frequency":"daily"} or {"frequency":"weekly","days":[1,3,6]} if regularity is implied
-- category: one of ${Object.values(GoalCategory).join(' | ')}
+- category: one of ${Object.values(GoalCategory).join(' | ')} (knowledge: reading, studying, learning a skill; spiritual: faith, prayer, meditation, gratitude; power: body, health, and anything that is neither of those, such as habits, money, work or people)
 
 Return ONLY valid JSON — no prose, no markdown fences.`;
 
