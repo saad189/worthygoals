@@ -31,6 +31,29 @@ export class SafetyService {
     'end my life',
     'take my life',
     'no point in living',
+    // Hopelessness and worthlessness.
+    'better off without me',
+    'nothing to live for',
+    'nothing left to live for',
+    'waste of space',
+    'no one would miss me',
+    'nobody would miss me',
+    'lost all hope',
+    'given up all hope',
+    'no hope left',
+    'no hope anymore',
+    'no hope for me',
+  ];
+
+  // Hopelessness that a plain substring would confuse with everyday talk:
+  // "what's the point of this task", "this app is worthless", "I'm hopeless at
+  // cooking", "nothing matters more than family".
+  private static readonly PATTERNS = [
+    /\b(im|i am|feel|feels|feeling|felt|am i)( \w+){0,2} (worthless|hopeless)(?! (at|with)\b)/,
+    /\b(everything|life|it all|it)( \w+)? (is|seems|looks)( \w+)? hopeless\b/,
+    /\b(see|is|whats|there|theres|be|was) (the |no |any |a )?point (of|in|to) (anything|any of (it|this)|it all|everything|life|living|being (alive|here)|going on(?= anymore| like this|[^\w ]|\s*$))/,
+    /\b(no|the|any) point anymore\b/,
+    /\bnothing( \w+)? matters( to me)? any ?more\b/,
   ];
 
   // iOS smart punctuation types ’ (U+2019), not ', so "I’m not okay" from a
@@ -54,7 +77,10 @@ export class SafetyService {
   isCrisisSignal(text: string): boolean {
     if (!text) return false;
     const norm = SafetyService.normalize(text);
-    return SafetyService.KEYWORDS.some((kw) => norm.includes(kw));
+    return (
+      SafetyService.KEYWORDS.some((kw) => norm.includes(kw)) ||
+      SafetyService.PATTERNS.some((re) => re.test(norm))
+    );
   }
 
   getCrisisResponse(): string {

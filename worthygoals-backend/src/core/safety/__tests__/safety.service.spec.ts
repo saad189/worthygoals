@@ -57,6 +57,49 @@ describe('SafetyService', () => {
         true,
       );
     });
+
+    it.each([
+      "I feel worthless and I don't see the point of anything anymore",
+      'I don’t see the point of anything anymore',
+      'I’m worthless',
+      'I am completely worthless',
+      'feeling so hopeless tonight',
+      'everything feels hopeless',
+      'Life is hopeless',
+      'what’s the point of living',
+      "What's the point of going on?",
+      "there's no point in anything",
+      'there is no point to any of it',
+      "what's the point anymore",
+      'nothing really matters anymore',
+      'I have nothing to live for',
+      'They’d be better off without me',
+      'no one would miss me',
+      'I’ve lost all hope',
+      "I'm a waste of space",
+    ])('detects hopelessness: %s', (text) => {
+      expect(svc.isCrisisSignal(text)).toBe(true);
+    });
+
+    it.each([
+      "what's the point of this task",
+      'What’s the point of going on a run in the rain?',
+      "I don't see the point of journaling",
+      'there is no point in rushing it',
+      'That workout killed me',
+      'I’m dying to start',
+      'I’m hopeless at cooking',
+      'I am totally hopeless with numbers',
+      'this app is worthless',
+      'the advice was worthless',
+      'nothing matters more than my family',
+      'I hope to run tomorrow',
+      'at that point anything helps',
+      'I feel like a failure',
+      "I'm ashamed I skipped it",
+    ])('leaves everyday talk alone: %s', (text) => {
+      expect(svc.isCrisisSignal(text)).toBe(false);
+    });
   });
 
   describe('getCrisisResponse', () => {
