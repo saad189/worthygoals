@@ -37,6 +37,10 @@ jest.mock('../useToastNotification', () => ({
 }));
 
 const post = jest.spyOn(axios, 'post');
+const ACCESS = `h.${Buffer.from('{"username":"u"}').toString('base64')}.s`;
+const refused = () =>
+  new axios.AxiosError('', undefined, undefined, undefined, { status: 401 } as never);
+const isRefresh = (url: string) => url.endsWith('/auth/refresh-token');
 
 const signedIn = async () => {
   const { result } = renderHook(() => useAuth(), {
@@ -50,7 +54,7 @@ const signedIn = async () => {
 
 beforeEach(() => {
   mockStore.clear();
-  mockStore.set(ACCESS_TOKEN, 'access');
+  mockStore.set(ACCESS_TOKEN, ACCESS);
   mockStore.set(REFRESH_TOKEN, 'refresh');
   post.mockReset().mockResolvedValue({ data: undefined });
 });
@@ -58,26 +62,66 @@ beforeEach(() => {
 it.each([
   ['the server accepts', () => undefined],
   ['offline', () => post.mockRejectedValue(new axios.AxiosError('Network Error'))],
-  [
-    'the token is refused',
-    () =>
-      post.mockRejectedValue(
-        new axios.AxiosError('', undefined, undefined, undefined, { status: 401 } as never),
-      ),
-  ],
 ])('ends the session with one bounded call and signs out: %s', async (_label, arrange) => {
   const auth = await signedIn();
   arrange();
   await act(() => auth.current.logout());
 
-  // Exactly one: no refresh, no retry.
   expect(post).toHaveBeenCalledTimes(1);
   const [url, , options] = post.mock.calls[0];
   expect(url).toMatch(/\/auth\/logout$/);
-  expect(options?.headers).toEqual({ Authorization: 'Bearer access' });
-  expect(options?.timeout).toBe(3000);
+  expect(options?.headers).toEqual({ Authorization: `Bearer ${ACCESS}` });
+  expect(options?.timeout).toBeGreaterThan(0);
+  expect(options?.timeout).toBeLessThanOrEqual(3000);
   expect(auth.current.isAuthenticated).toBe(false);
   expect(mockStore.size).toBe(0);
+});
+
+it('ends the session with a fresh token when the access token has expired', async () => {
+  const auth = await signedIn();
+  post.mockImplementation(async (url, _body, options) => {
+    if (isRefresh(url)) return { data: { accessToken: 'fresh', idToken: 'id' } };
+    if (options?.headers?.Authorization !== 'Bearer fresh') throw refused();
+    return { data: undefined };
+  });
+  await act(() => auth.current.logout());
+
+  expect(post).toHaveBeenCalledTimes(3);
+  await expect(post.mock.results[2].value).resolves.toEqual({ data: undefined });
+  expect(auth.current.isAuthenticated).toBe(false);
+  expect(mockStore.size).toBe(0);
+});
+
+it('signs out once when the refresh token is refused too', async () => {
+  const auth = await signedIn();
+  post.mockRejectedValue(refused());
+  await act(() => auth.current.logout());
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(auth.current.isAuthenticated).toBe(false);
+  expect(mockStore.size).toBe(0);
+});
+
+it('does not wait for a hung refresh, and drops its late answer', async () => {
+  const auth = await signedIn();
+  let answer!: (value: unknown) => void;
+  post.mockImplementation((url) =>
+    isRefresh(url) ? new Promise((r) => (answer = r)) : Promise.reject(refused()),
+  );
+  jest.useFakeTimers();
+  try {
+    await act(async () => {
+      const done = auth.current.logout();
+      await jest.advanceTimersByTimeAsync(3000);
+      await done;
+    });
+  } finally {
+    jest.useRealTimers();
+  }
+  expect(auth.current.isAuthenticated).toBe(false);
+
+  await act(async () => answer({ data: { accessToken: 'late', idToken: 'late' } }));
+  expect(mockStore.size).toBe(0);
+  expect(post).toHaveBeenCalledTimes(2);
 });
 
 it('makes no call for a deleted account', async () => {
