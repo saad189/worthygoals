@@ -230,6 +230,11 @@ export default function GoalListScreen() {
   // Context, not useBottomTabBarHeight(), which throws outside a navigator.
   const tabBarHeight = useContext(BottomTabBarHeightContext) ?? 0;
 
+  // Whether each sheet is showing the resources. An earlier or later answer can
+  // still be on its way, and one with no reaction must not close them. A ref:
+  // the callback of an answer already sent is from an older render.
+  const inCrisis = useRef({ complete: false, explain: false });
+
   const {
     complete,
     submitting: completing,
@@ -237,7 +242,7 @@ export default function GoalListScreen() {
     safetyFlag: completionSafety,
     clearReaction: clearCompletionReaction,
   } = useCompleteTask((taskId, hasReaction) => {
-    if (!hasReaction) {
+    if (!hasReaction && !inCrisis.current.complete) {
       completionRef.current?.close();
       setActiveTask(null);
     }
@@ -251,11 +256,13 @@ export default function GoalListScreen() {
     safetyFlag: explanationSafety,
     clearReaction: clearExplanationReaction,
   } = useExplainTask((taskId, hasReaction) => {
-    if (!hasReaction) {
+    if (!hasReaction && !inCrisis.current.explain) {
       explanationRef.current?.close();
       setActiveTask(null);
     }
   });
+
+  inCrisis.current = { complete: completionSafety, explain: explanationSafety };
 
   // The sheet can be closed, and the goal or the tab left, before the server has
   // read the words. If they read as a crisis the sheet comes back up by itself;

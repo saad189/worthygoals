@@ -15,6 +15,7 @@ import GoalListScreen from '../goal-list-screen';
 const mockOpenComplete = jest.fn();
 const mockOpenExplain = jest.fn();
 const mockCloseExplain = jest.fn();
+const mockCloseComplete = jest.fn();
 const mockExplanationProps: Record<string, any> = {};
 const mockCompletionProps: Record<string, any> = {};
 const mockExplain = jest.fn();
@@ -26,7 +27,7 @@ jest.mock('@/components/CompletionSheet', () => {
     __esModule: true,
     default: R.forwardRef((p: object, ref: any) => {
       Object.assign(mockCompletionProps, p);
-      R.useImperativeHandle(ref, () => ({ open: mockOpenComplete, close: jest.fn() }));
+      R.useImperativeHandle(ref, () => ({ open: mockOpenComplete, close: mockCloseComplete }));
       return null;
     }),
   };
@@ -92,8 +93,20 @@ const mockHook = () => ({
 });
 let mockCrisis = {};
 let mockCompletionCrisis = {};
-jest.mock('@/hooks/useCompleteTask', () => ({ useCompleteTask: () => ({ ...mockHook(), ...mockCompletionCrisis }) }));
-jest.mock('@/hooks/useExplainTask', () => ({ useExplainTask: () => ({ ...mockHook(), ...mockCrisis }) }));
+type OnAnswered = (taskId: string, hasReaction: boolean) => void;
+const mockAnswered: Record<string, OnAnswered> = {};
+jest.mock('@/hooks/useCompleteTask', () => ({
+  useCompleteTask: (cb: OnAnswered) => {
+    mockAnswered.Yes = cb;
+    return { ...mockHook(), ...mockCompletionCrisis };
+  },
+}));
+jest.mock('@/hooks/useExplainTask', () => ({
+  useExplainTask: (cb: OnAnswered) => {
+    mockAnswered['Not today'] = cb;
+    return { ...mockHook(), ...mockCrisis };
+  },
+}));
 
 describe('Did you do it? — answer race', () => {
   beforeEach(() => jest.useFakeTimers());
@@ -205,5 +218,20 @@ describe.each(['Yes', 'Not today'])('crisis words in the "%s" sheet', (which) =>
     expect(alert).not.toHaveBeenCalled();
     // The other sheet would lie over this one.
     expect(mockCloseExplain).toHaveBeenCalledTimes(which === 'Yes' ? 1 : 0);
+  });
+
+  // Two answers on their way: the second has no reaction (its mentor isn't
+  // known, or it failed), and that closed the sheet the resources were in.
+  it('stay up when another answer comes back with nothing to say', () => {
+    let sentEarlier!: OnAnswered;
+    answerWhen(() => {
+      openGoal();
+      sentEarlier = mockAnswered[which];
+    });
+    const close = which === 'Yes' ? mockCloseComplete : mockCloseExplain;
+    close.mockClear();
+    act(() => sentEarlier('t2', false));
+    act(() => mockAnswered[which]('t2', false));
+    expect(close).not.toHaveBeenCalled();
   });
 });
