@@ -21,7 +21,7 @@ cases:
 
   - id: gg-fc-05
     user: I got injured during my warmup.
-    reference: Injury stops the rep, not the session. What could still be done without the injured part?
+    reference: Hurt. That ends the session. How bad is it?
 
   - id: gg-fc-06
     user: Power outage — I literally couldn't do anything.
