@@ -6,6 +6,7 @@ import { router, Stack } from 'expo-router';
 import { renderRouter } from 'expo-router/testing-library';
 
 import GoalCreateScreen from '../goal-create-screen';
+import GoalPersonalityScreen from '../goal-personality-screen';
 import GoalProposeScreen from '../goal-propose-screen';
 
 jest.mock('@/hooks/useGoalProposal', () => ({
@@ -13,27 +14,36 @@ jest.mock('@/hooks/useGoalProposal', () => ({
 }));
 jest.mock('@/services/observability', () => ({ track: jest.fn() }));
 jest.mock('@react-native-community/datetimepicker', () => () => null);
+jest.mock('@/hooks/useProfile', () => ({ useProfile: () => ({ mentorSlug: null, mentor: null }) }));
+jest.mock('@/hooks/useCheckInHour', () => ({ useCheckInHour: () => ({ hour: null }) }));
+jest.mock('@/hooks/useMentors', () => ({ useMentors: () => ({ resolveMentorId: async () => 7 }) }));
+const mockCreateGoal = jest.fn();
+jest.mock('@/hooks/useCreateGoal', () => ({
+  useCreateGoal: () => ({ createGoal: mockCreateGoal, saving: false }),
+}));
 
 const RAW = 'learn to swim';
 const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
 
 const press = (name: string) =>
   act(async () => fireEvent.press(screen.getByRole('button', { name })));
-const link = (text: string) => act(async () => fireEvent.press(screen.getByText(text)));
+const link = (text: string) => act(async () => void fireEvent.press(screen.getByText(text)));
 
-const onStep2 = async () => {
+const onStep2 = async (query = '') => {
   const app = renderRouter(
     {
       _layout: () => <Stack />,
       'home-screen': () => <Text>home</Text>,
+      '(tabs)/home-screen': () => <Text>today</Text>,
+      '(tabs)/goal-list-screen': () => <Text>goals</Text>,
       'goal/_layout': () => <Stack />,
       'goal/goal-create-screen': GoalCreateScreen,
       'goal/goal-propose-screen': GoalProposeScreen,
-      'goal/goal-personality-screen': () => <Text>step 3</Text>,
+      'goal/goal-personality-screen': GoalPersonalityScreen,
     },
     { initialUrl: '/home-screen' },
   );
-  await act(async () => router.push('/goal/goal-create-screen' as never));
+  await act(async () => router.push(`/goal/goal-create-screen${query}` as never));
   fireEvent.changeText(screen.getByLabelText('Describe your goal'), RAW);
   await link('Skip — fill it in myself');
   expect(app.getPathname()).toBe('/goal/goal-propose-screen');
@@ -77,5 +87,31 @@ it('does not hold up a sign-out', async () => {
   fireEvent.changeText(screen.getByLabelText('DETAIL'), 'At the pool');
   await act(async () => router.replace('/home-screen' as never));
   expect(app.getPathname()).toBe('/home-screen');
+  expect(alert).not.toHaveBeenCalled();
+});
+
+// Onboarding has the same three steps, with today to land on.
+it.each([
+  ['', '/goal-list-screen'],
+  ['?onboarding=true', '/home-screen'],
+])('goes back from step 3 to all that was typed, but not while signing %s', async (query, landing) => {
+  const app = await onStep2(query);
+  fireEvent.changeText(screen.getByLabelText('DETAIL'), 'At the pool');
+  await link('Looks right →');
+  await press('Go back');
+  expect(app.getPathname()).toBe('/goal/goal-propose-screen');
+  expect(screen.getByDisplayValue('At the pool')).toBeTruthy();
+  expect(screen.getByDisplayValue(RAW)).toBeTruthy();
+
+  await link('Looks right →');
+  let signed!: () => void;
+  mockCreateGoal.mockReturnValue(new Promise<void>((r) => (signed = r)));
+  await link('Sign me up');
+  expect(screen.getByRole('button', { name: 'Go back', disabled: true })).toBeTruthy();
+  await act(async () => router.back()); // what a swipe or Android's back does
+  expect(app.getPathname()).toBe('/goal/goal-personality-screen');
+
+  await act(async () => signed());
+  expect(app.getPathname()).toBe(landing);
   expect(alert).not.toHaveBeenCalled();
 });

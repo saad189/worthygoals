@@ -88,7 +88,7 @@ describe('useExplainTask', () => {
     // A live request leaves the time to the server's clock.
     expect(mockedTasks.explain).toHaveBeenCalledWith('t1', { reason: 'forgot' });
     expect(onSuccess).toHaveBeenCalledWith('t1', false);
-    expect(mockToast.mock.calls).toEqual([["Your answer is saved. It'll be sent when you're back online."]]);
+    expect(mockToast.mock.calls).toEqual([["Your answer is saved on this phone. It'll be sent as soon as it can be."]]);
   });
 
   it('refreshes the goal after "Push harder", which raised its level', async () => {

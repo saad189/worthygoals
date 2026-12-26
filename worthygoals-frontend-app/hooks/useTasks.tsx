@@ -1,4 +1,5 @@
-import { QueryClient, useQuery } from '@tanstack/react-query';
+import { QueryClient, QueryKey, useQuery } from '@tanstack/react-query';
+import { isToday } from 'date-fns';
 import { tasksService } from '@/services/tasks.service';
 import type { DashboardData } from '@/services/dashboard.service';
 import { TaskItem, TaskStatus } from '@/models';
@@ -39,11 +40,11 @@ export async function markTaskStatus(
   taskId: string,
   status: Exclude<TaskStatus, 'pending'>,
 ): Promise<void> {
-  // Not a first load: nothing would start it again once the answer is queued, and
-  // today would read "Nothing scheduled".
+  // Not the first load of a day: nothing would start it again once the answer is
+  // queued, and today would read "Loading your day…" for good.
   await queryClient.cancelQueries({
     predicate: ({ queryKey, state }) =>
-      ['tasks', 'dashboard'].includes(String(queryKey[0])) && state.data !== undefined,
+      ['tasks', 'dashboard'].includes(String(queryKey[0])) && isToday(state.dataUpdatedAt),
   });
   showTaskStatus(queryClient, taskId, status);
 }
@@ -54,13 +55,23 @@ export function showTaskStatus(
   taskId: string,
   status: Exclude<TaskStatus, 'pending'>,
 ): void {
-  queryClient.setQueriesData<TaskItem[]>({ queryKey: ['tasks'] }, (prev) =>
-    prev?.map((t) => (t.id === taskId ? { ...t, status } : t)),
-  );
+  // As old as it was: stamped with now, what was fetched yesterday passes for
+  // today's, and isn't fetched again.
+  const change = <T,>(queryKey: QueryKey, to: (prev: T) => T) =>
+    queryClient.setQueryData(queryKey, (prev: T | undefined) => prev && to(prev), {
+      updatedAt: queryClient.getQueryState(queryKey)?.dataUpdatedAt,
+    });
+  for (const [key] of queryClient.getQueriesData({ queryKey: ['tasks'] })) {
+    change<TaskItem[]>(key, (tasks) =>
+      tasks.map((t) => (t.id === taskId ? { ...t, status } : t)),
+    );
+  }
+  // Yesterday's isn't on screen (useDashboard), and a write would clear the error
+  // that lets the user retry.
+  if (!isToday(queryClient.getQueryState(['dashboard'])?.dataUpdatedAt ?? 0)) return;
   // Counted as the server does: a skipped task isn't left to do, and
   // yesterday's answer is not part of today's ring.
-  queryClient.setQueryData<DashboardData>(['dashboard'], (prev) => {
-    if (!prev) return prev;
+  change<DashboardData>(['dashboard'], (prev) => {
     const others = (t: { id: string }) => t.id !== taskId;
     const { completed, total } = prev.todayProgress;
     return {

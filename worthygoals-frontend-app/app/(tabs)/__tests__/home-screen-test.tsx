@@ -123,6 +123,20 @@ it("does not pass yesterday's saved day off as today's", async () => {
   expect(screen.queryByText(/Today's list is done/)).toBeNull();
 });
 
+it('asks for the day when opened offline minutes after midnight', async () => {
+  jest.useFakeTimers({ now: new Date(2026, 11, 27, 0, 1), advanceTimers: true });
+  try {
+    // As in the app: what is a few minutes old isn't fetched again.
+    client.setDefaultOptions({ queries: { retry: false, gcTime: Infinity, staleTime: 5 * 60_000 } });
+    client.setQueryData(['dashboard'], EMPTY_DAY, { updatedAt: Date.now() - 2 * 60_000 });
+    getDashboard.mockRejectedValue(new Error('offline'));
+    show();
+    expect(await screen.findByText(/Couldn't load your day/)).toBeTruthy();
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 it('names a mentor only once one was chosen', async () => {
   getDashboard.mockResolvedValue(EMPTY_DAY);
   const { rerender } = show();
@@ -210,4 +224,14 @@ it('does not ask for a goal on a day between two of its days', async () => {
   show();
   expect(await screen.findByText('Nothing to do today.')).toBeTruthy();
   expect(screen.queryByText(/Add a goal/)).toBeNull();
+});
+
+it('keeps a free day it has when the refresh fails', async () => {
+  const { goals } = dayWith(new Date());
+  client.setQueryData(['dashboard'], { ...EMPTY_DAY, goals });
+  getDashboard.mockRejectedValue(new Error('offline'));
+  show();
+  await waitFor(() => expect(client.getQueryState(['dashboard'])?.status).toBe('error'));
+  expect(screen.getByText('Nothing to do today.')).toBeTruthy();
+  expect(screen.queryByText(/Couldn't load your day/)).toBeNull();
 });

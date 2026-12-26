@@ -88,7 +88,7 @@ describe('useCompleteTask', () => {
     // A live request leaves the time to the server's clock.
     expect(mockedTasks.complete).toHaveBeenCalledWith('t1', { moodScore: 2 });
     expect(onSuccess).toHaveBeenCalledWith('t1', false);
-    expect(mockToast.mock.calls).toEqual([["Your answer is saved. It'll be sent when you're back online."]]);
+    expect(mockToast.mock.calls).toEqual([["Your answer is saved on this phone. It'll be sent as soon as it can be."]]);
     expect(result.current.mentorReaction).toBeNull();
   });
 

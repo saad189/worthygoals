@@ -158,7 +158,7 @@ const MotivationalBoardScreen: React.FC = () => {
     return (
       <Screen padded={false} edges={['top']} style={styles.container}>
         <View style={styles.titleContainer}>
-          <Header title="board" eyebrow="your wins" />
+          <Header title="board" eyebrow="your wins" onBack={() => navigation.goBack()} />
         </View>
         <View style={{ flexDirection: 'row', gap: 12, paddingHorizontal: 12, paddingTop: 12 }}>
           <View style={{ flex: 1, gap: 12 }}>

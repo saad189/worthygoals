@@ -8,7 +8,8 @@
  */
 import React, { useMemo, useRef, useState } from 'react';
 import { Alert, View } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
+import { usePreventRemove } from '@react-navigation/native';
 import type { ApiCreateGoalPayload } from '@/types/api';
 
 import { Button, Card, Header, MentorAvatar, Screen, StepDots, Text } from '@/components/ui';
@@ -104,6 +105,15 @@ export default function GoalPersonalityScreen() {
     }
   };
 
+  // Left while it is being signed, the goal could be signed again from step 2.
+  // This is for a swipe and Android's back; signing itself leaves by another action.
+  const busy = saving || submitting;
+  const navigation = useNavigation();
+  usePreventRemove(busy, ({ data: { action } }) => {
+    if (action.type === 'GO_BACK' || action.type === 'POP') return;
+    navigation.dispatch({ source: undefined, ...action }); // as step 2 does
+  });
+
   const signGoal = async () => {
     if (!parsedGoal) {
       Alert.alert('Nothing to sign', 'This goal draft is missing its title. Go back and try again.');
@@ -150,7 +160,11 @@ export default function GoalPersonalityScreen() {
         <StepDots total={3} active={2} />
         <Text variant="mono">3 / 3</Text>
       </View>
-      <Header title="Who's going to hold you to this?" />
+      <Header
+        title="Who's going to hold you to this?"
+        onBack={() => router.back()}
+        backDisabled={busy}
+      />
 
       <View style={{ gap: space['4'] }}>
         {PERSONALITIES.map((p) => (
@@ -191,7 +205,7 @@ export default function GoalPersonalityScreen() {
       </Card>
 
       <View style={{ marginTop: space['8'], paddingBottom: space['4'], gap: space['1'] }}>
-        <Button label="Sign me up" onPress={handleSign} loading={saving || submitting} disabled={saving || submitting} />
+        <Button label="Sign me up" onPress={handleSign} loading={busy} disabled={busy} />
         <Text variant="muted" style={{ textAlign: 'center' }}>
           One tap = a verbal contract.
         </Text>

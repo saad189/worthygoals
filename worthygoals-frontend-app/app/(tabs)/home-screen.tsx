@@ -131,8 +131,9 @@ const DashboardScreen = () => {
     todayProgress.total === 0 ? 0 : todayProgress.completed / todayProgress.total;
   const remaining = Math.max(0, todayProgress.total - todayProgress.completed);
   // Nothing to show for the day. A saved day with everything done isn't that:
-  // "Couldn't load your day" under "Today's list is done" said both at once.
-  const failed = !!error && todayProgress.total === 0;
+  // "Couldn't load your day" under "Today's list is done" said both at once. Nor
+  // is a saved day that none of the goals falls on, or whose tasks were skipped.
+  const failed = !!error && todayProgress.total === 0 && goals.length === 0;
   // While loading or failed the zeros aren't the user's day, and "Nothing on
   // the list" would be a guess.
   const dayKnown = !loading && !failed;

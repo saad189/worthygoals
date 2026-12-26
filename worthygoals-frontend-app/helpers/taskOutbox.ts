@@ -7,8 +7,8 @@ import { CompleteTaskPayload, ExplainTaskPayload } from '@/models';
 
 const OUTBOX_KEY = 'wg_task_outbox';
 
-/** What the user is told when their answer goes in the queue. */
-export const ANSWER_QUEUED = "Your answer is saved. It'll be sent when you're back online.";
+/** What the user is told when their answer goes in the queue, online or not. */
+export const ANSWER_QUEUED = "Your answer is saved on this phone. It'll be sent as soon as it can be.";
 
 type OutboxEntry =
   | { type: 'complete'; taskId: string; payload: CompleteTaskPayload; queuedAt: number }
