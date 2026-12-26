@@ -99,6 +99,10 @@ const weekdayWords = ({ repeatDays }: TaskItem): string | null => {
   return names.length ? `${names.join(', ')} and ${last}` : `${last}`;
 };
 
+/** "50" and "1,250.50": cents both or not at all. */
+const money = (n: number) =>
+  n.toLocaleString(undefined, { minimumFractionDigits: Number.isInteger(n) ? 0 : 2 });
+
 // ponytail: cut by characters, not measured lines, so whether there is more to
 // read never depends on the text size. A text of many short lines runs taller.
 const DEAL_PREVIEW = 140;
@@ -133,7 +137,7 @@ function Deal({ goal }: { goal: ApiGoal }) {
       {stake ? (
         <View style={{ gap: space['1'] }}>
           <Text variant="eyebrow">ON THE LINE</Text>
-          <Text>{`You forfeit ${Number(stake).toLocaleString()} if you quit`}</Text>
+          <Text>{`You forfeit ${money(Number(stake))} if you quit`}</Text>
           <Text variant="muted">A promise to yourself. No money moves.</Text>
         </View>
       ) : null}

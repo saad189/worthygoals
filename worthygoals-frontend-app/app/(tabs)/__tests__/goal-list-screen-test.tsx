@@ -323,6 +323,12 @@ describe('GoalListScreen', () => {
     });
 
     // It read as a bill, and no money moves in this app.
+    it('writes the cents of a stake in full', () => {
+      open({ stakeAmount: 1250.5 });
+
+      expect(screen.getByText('You forfeit 1,250.50 if you quit')).toBeTruthy();
+    });
+
     it('drops the stake once the goal is let go, and keeps the words', () => {
       open({ status: 'archived', costText: 'sore legs', stakeAmount: 50 });
       expect(screen.getByText('sore legs')).toBeTruthy();
