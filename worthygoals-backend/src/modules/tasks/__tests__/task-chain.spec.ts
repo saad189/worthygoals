@@ -221,6 +221,18 @@ describe('a repeating habit', () => {
     expect(dueDays()).toEqual(['2026-10-02']);
   });
 
+  it('a skipped day can still be completed, a completed one not skipped', async () => {
+    goTo(DAY_1);
+    add({ dueOn: DAY_1 });
+    const explain = () =>
+      tasks.explain('sub', on(DAY_1).id, { reason: 'forgot' as any });
+    await explain();
+    await complete(DAY_1);
+    expect(on(DAY_1).status).toBe(TaskStatus.COMPLETED);
+    await expect(explain()).rejects.toThrow('Task already answered');
+    expect(on(DAY_1).status).toBe(TaskStatus.COMPLETED);
+  });
+
   it('deleting a one-off just deletes it', async () => {
     goTo(DAY_1);
     add({ dueOn: DAY_1, repeatFrequency: NONE });

@@ -49,21 +49,18 @@ const UNIQUE_VIOLATION = '23505';
 
 const RECURRING_PAGE_SIZE = 500;
 
-const CLOCK_SKEW_MS = 5 * 60_000;
 const MAX_ANSWER_AGE_MS = 7 * 86_400_000;
 
 /**
  * When the user answered: what the app says for an answer it sent late, now
  * for anything else. The claim is only believed inside bounds, because it
  * decides which day the streak credits: from the task's creation, at most 7
- * days back, and never ahead of the server's clock.
+ * days back. One ahead of the server's clock counts as now.
  */
 function answerTime(claimed: string | undefined, task: Task): Date {
   const now = Date.now();
   const at = claimed ? Date.parse(claimed) : NaN;
-  return at >= now - MAX_ANSWER_AGE_MS &&
-    at >= task.createdAt.getTime() &&
-    at <= now + CLOCK_SKEW_MS
+  return at >= now - MAX_ANSWER_AGE_MS && at >= task.createdAt.getTime()
     ? new Date(Math.min(at, now))
     : new Date(now);
 }
