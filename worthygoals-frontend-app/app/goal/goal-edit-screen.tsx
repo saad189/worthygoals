@@ -15,7 +15,7 @@ import React, { useRef, useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 
-import RepeatField, { Repeat } from '@/components/RepeatField';
+import RepeatField, { repeatRule, toRepeat } from '@/components/RepeatField';
 import { Button, Card, Field, Header, MentorAvatar, Screen, Text } from '@/components/ui';
 import { DEAL_KEYS, DEAL_LABELS, DealKey } from '@/constants/Goals';
 import { PERSONALITIES, PersonalitySlug, personaBySlug } from '@/constants/Personalities';
@@ -72,7 +72,7 @@ export default function GoalEditScreen() {
   const [stake, setStake] = useState<string>();
   const [mentor, setMentor] = useState<PersonalitySlug>();
   const [easedOff, setEasedOff] = useState(false);
-  const [repeat, setRepeat] = useState<Repeat>('none');
+  const [repeat, setRepeat] = useState(() => toRepeat());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   // The tasks there were before the first try at adding one.
@@ -132,11 +132,13 @@ export default function GoalEditScreen() {
       if (isGoal) await saveGoal(id!, changed);
       else if (id) await tasksService.update(id, changed);
       else {
+        const { frequency, days } = repeatRule(repeat);
         const task = {
           goalId: goalId!,
           title: title.trim(),
           description: description.trim() || undefined,
-          repeatFrequency: repeat,
+          repeatFrequency: frequency,
+          repeatDays: days,
         };
         // A try that timed out may have been saved: look before adding it twice.
         const known = before.current;
@@ -147,7 +149,8 @@ export default function GoalEditScreen() {
               !known.has(t.id) &&
               t.title === task.title &&
               (t.description || undefined) === task.description &&
-              t.repeatFrequency === task.repeatFrequency,
+              t.repeatFrequency === task.repeatFrequency &&
+              String(t.repeatDays ?? '') === String(days ?? ''),
           );
         before.current ??= new Set(tasks.map((t) => t.id));
         if (!saved) await tasksService.create(task);

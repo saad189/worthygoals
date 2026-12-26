@@ -1,20 +1,57 @@
 /**
- * How often a task comes back: once, daily or weekly. Shared by "Add a task"
- * and by the goal wizard when there is no AI draft to say it.
+ * How often a task comes back, and on which weekdays. Shared by "Add a task"
+ * and by the goal wizard, which opens it on what the draft says.
  */
 import React from 'react';
 import { View } from 'react-native';
 
 import { Card, Text } from '@/components/ui';
 import { useAppTheme } from '@/hooks/useAppTheme';
+import type { TaskRepeatFrequency } from '@/models';
 
-export type Repeat = 'none' | 'daily' | 'weekly';
+export type Repeat = {
+  frequency: TaskRepeatFrequency;
+  /** For weekly: ISO weekdays, 1 = Monday to 7 = Sunday, in order, never none. */
+  days: number[];
+};
 
-const OPTIONS: ReadonlyArray<{ value: Repeat; label: string }> = [
+const OPTIONS: ReadonlyArray<{ value: TaskRepeatFrequency; label: string }> = [
   { value: 'none', label: 'Once' },
   { value: 'daily', label: 'Daily' },
   { value: 'weekly', label: 'Weekly' },
+  { value: 'monthly', label: 'Monthly' },
 ];
+
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+const isoToday = () => new Date().getDay() || 7;
+
+/** What a draft's rule says; once, when there is none. */
+export const toRepeat = (rule?: Record<string, unknown>): Repeat => {
+  const days = Array.isArray(rule?.days) ? (rule.days as number[]) : [];
+  return {
+    frequency: OPTIONS.find((o) => o.value === rule?.frequency)?.value ?? 'none',
+    // A weekly without days is every seven days from today.
+    days: days.length ? days : [isoToday()],
+  };
+};
+
+/** What to send. All seven days are a daily, which is how the server keeps them. */
+export const repeatRule = ({
+  frequency,
+  days,
+}: Repeat): { frequency: TaskRepeatFrequency; days?: number[] } => {
+  if (frequency !== 'weekly') return { frequency };
+  return days.length === WEEKDAYS.length ? { frequency: 'daily' } : { frequency, days };
+};
+
+/** The day the first one is due: the server puts it on the same one. */
+const startsOn = (repeat: Repeat): string => {
+  const { days } = repeatRule(repeat);
+  const today = isoToday();
+  if (!days || days.includes(today)) return 'today';
+  return WEEKDAYS[(days.find((d) => d > today) ?? days[0]) - 1];
+};
 
 export default function RepeatField({
   value,
@@ -24,26 +61,55 @@ export default function RepeatField({
   onChange: (r: Repeat) => void;
 }) {
   const { space } = useAppTheme();
+  const toggle = (day: number) => {
+    const days = value.days.includes(day)
+      ? value.days.filter((d) => d !== day)
+      : [...value.days, day].sort();
+    if (days.length) onChange({ ...value, days });
+  };
   return (
     <View style={{ gap: space['2'] }}>
       <Text variant="eyebrow" color="textMuted">
         HOW OFTEN
       </Text>
-      {/* Same row as the wizard's categories: it wraps before a word splits. */}
+      {/* Two by two: four in a row cut "Monthly" on a small phone. */}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space['2'] }}>
         {OPTIONS.map((o) => (
           <Card
             key={o.value}
-            selected={o.value === value}
-            onPress={() => onChange(o.value)}
+            selected={o.value === value.frequency}
+            onPress={() => onChange({ ...value, frequency: o.value })}
             accessibilityLabel={o.label}
-            style={{ flexGrow: 1, minWidth: '30%', alignItems: 'center', padding: space['3'] }}
+            style={{ flexGrow: 1, minWidth: '40%', alignItems: 'center', padding: space['3'] }}
           >
             <Text variant="label">{o.label}</Text>
           </Card>
         ))}
       </View>
-      <Text variant="muted">Starts today.</Text>
+      {value.frequency === 'weekly' ? (
+        // Seven in a row on the smallest phone; at large text they wrap.
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space['1'] }}>
+          {WEEKDAYS.map((name, i) => (
+            <Card
+              key={name}
+              selected={value.days.includes(i + 1)}
+              onPress={() => toggle(i + 1)}
+              accessibilityLabel={name}
+              style={{
+                flexGrow: 1,
+                minWidth: 36,
+                minHeight: 44,
+                alignItems: 'center',
+                justifyContent: 'center',
+                padding: space['2'],
+              }}
+            >
+              <Text variant="label">{name[0]}</Text>
+            </Card>
+          ))}
+        </View>
+      ) : null}
+      <Text variant="muted">{`Starts ${startsOn(value)}.`}</Text>
     </View>
   );
 }

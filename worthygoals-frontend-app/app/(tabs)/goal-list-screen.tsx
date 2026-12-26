@@ -679,6 +679,9 @@ export default function GoalListScreen() {
           bottomInset={tabBarHeight}
           taskTitle={activeTask?.title}
           taskDay={activeTask?.dueOn}
+          notTomorrow={
+            activeTask?.repeatFrequency === 'weekly' || activeTask?.repeatFrequency === 'monthly'
+          }
           costText={selectedGoal.costText}
           benefitText={selectedGoal.benefitText}
           personalityId={personalityId}

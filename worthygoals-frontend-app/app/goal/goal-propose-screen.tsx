@@ -29,7 +29,7 @@ import { formatHour } from '@/helpers';
 import CheckInHours from '@/components/CheckInHours';
 import { ROUTE_NAMES } from '@/constants/Routes';
 import Skeleton from '@/components/Common/Skeleton';
-import RepeatField, { Repeat } from '@/components/RepeatField';
+import RepeatField, { repeatRule, toRepeat } from '@/components/RepeatField';
 import { track } from '@/services/observability';
 import { CATEGORIES, DEAL_LABELS, optCategory } from '@/constants/Goals';
 
@@ -408,10 +408,8 @@ export default function GoalProposeScreen() {
     deadline: '',
   });
   const [category, setCategory] = useState<Category>();
-  // The first task repeats as the draft says. With no draft, or one that names
-  // no rhythm the server knows, a goal got one single task: ask instead.
-  const [repeat, setRepeat] = useState<Repeat>('none');
-  const draftRepeats = /^(daily|weekly|monthly)$/i.test(String(proposal?.repeatRule?.frequency));
+  // The first task repeats as this says. It opens on the draft's rhythm.
+  const [repeat, setRepeat] = useState(() => toRepeat());
   const [stakeOn, setStakeOn] = useState(false);
   const [stake, setStake] = useState('');
 
@@ -457,6 +455,7 @@ export default function GoalProposeScreen() {
         deadline: due ? toYmd(due) : '',
       });
       setCategory(optCategory(proposal.category));
+      setRepeat(toRepeat(proposal.repeatRule));
       setEdited(false);
     }
   }, [proposal]);
@@ -474,11 +473,7 @@ export default function GoalProposeScreen() {
         deadline: fields.deadline.trim() || undefined,
         stakeAmount: stakeOf(stakeOn, stake) ?? undefined,
         category,
-        repeatRule: draftRepeats
-          ? proposal?.repeatRule
-          : repeat === 'none'
-            ? undefined
-            : { frequency: repeat },
+        repeatRule: repeat.frequency === 'none' ? undefined : repeatRule(repeat),
       }),
       ...(mentor ? { mentor } : {}),
       ...(onboarding ? { onboarding } : {}),
@@ -556,7 +551,7 @@ export default function GoalProposeScreen() {
             accent
           />
           <DeadlineField value={fields.deadline} onChange={set('deadline')} />
-          {draftRepeats ? null : <RepeatField value={repeat} onChange={edit(setRepeat)} />}
+          <RepeatField value={repeat} onChange={edit(setRepeat)} />
           <CategoryField value={category} onChange={edit(setCategory)} />
 
           <StakeField

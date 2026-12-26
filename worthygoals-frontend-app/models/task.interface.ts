@@ -12,6 +12,8 @@ export interface TaskItem {
   /** The user's calendar day this task belongs to ("YYYY-MM-DD"). */
   dueOn?: string | null;
   repeatFrequency: TaskRepeatFrequency;
+  /** Weekly on these days, 1 = Monday to 7 = Sunday; null is every seven days. */
+  repeatDays?: number[] | null;
   occurrenceIndex: number;
   parentTaskId?: string;
   createdAt: string;
@@ -24,6 +26,7 @@ export interface CreateTaskPayload {
   description?: string;
   dueDate?: string;
   repeatFrequency?: TaskRepeatFrequency;
+  repeatDays?: number[];
 }
 
 export interface CompleteTaskPayload {
