@@ -13,13 +13,17 @@ import GoalListScreen from '../goal-list-screen';
 
 const mockOpenComplete = jest.fn();
 const mockOpenExplain = jest.fn();
-const mockExplanationProps: { missCountThisWeek?: number } = {};
+const mockExplanationProps: Record<string, any> = {};
+const mockCompletionProps: Record<string, any> = {};
+const mockExplain = jest.fn();
+const mockComplete = jest.fn();
 
 jest.mock('@/components/CompletionSheet', () => {
   const R = require('react');
   return {
     __esModule: true,
-    default: R.forwardRef((_p: unknown, ref: any) => {
+    default: R.forwardRef((p: object, ref: any) => {
+      Object.assign(mockCompletionProps, p);
       R.useImperativeHandle(ref, () => ({ open: mockOpenComplete, close: jest.fn() }));
       return null;
     }),
@@ -29,8 +33,8 @@ jest.mock('@/components/ExplanationSheet', () => {
   const R = require('react');
   return {
     __esModule: true,
-    default: R.forwardRef((p: { missCountThisWeek?: number }, ref: any) => {
-      mockExplanationProps.missCountThisWeek = p.missCountThisWeek;
+    default: R.forwardRef((p: object, ref: any) => {
+      Object.assign(mockExplanationProps, p);
       R.useImperativeHandle(ref, () => ({ open: mockOpenExplain, close: jest.fn() }));
       return null;
     }),
@@ -71,8 +75,8 @@ jest.mock('@/hooks/useTasks', () => ({
   }),
 }));
 const mockHook = () => ({
-  complete: jest.fn(),
-  explain: jest.fn(),
+  complete: mockComplete,
+  explain: mockExplain,
   submitting: false,
   mentorReaction: null,
   safetyFlag: false,
@@ -121,5 +125,27 @@ describe('misses this week', () => {
     fireEvent.press(screen.getByLabelText(`Open goal ${mockGoal.title}`));
 
     expect(mockExplanationProps.missCountThisWeek).toBe(1);
+  });
+});
+
+describe("an answer for yesterday's task", () => {
+  beforeEach(() => jest.useFakeTimers({ now: new Date(2026, 9, 21, 0, 30) }));
+  afterEach(() => jest.useRealTimers());
+
+  it('carries its day from both sheets', () => {
+    mockTasks = [{ ...mockTask, dueOn: '2026-10-20' }];
+    render(<GoalListScreen />);
+    fireEvent.press(screen.getByLabelText(`Open goal ${mockGoal.title}`));
+    fireEvent.press(screen.getByLabelText(`Answer for ${mockTask.title}`));
+    act(() => mockAsk.onNotToday?.());
+    act(() => {
+      jest.runAllTimers();
+    });
+
+    expect(mockExplanationProps.taskDay).toBe('2026-10-20');
+    act(() => mockExplanationProps.onSubmit({ reason: 'forgot' }));
+    expect(mockExplain).toHaveBeenCalledWith('t1', { reason: 'forgot' }, '2026-10-20');
+    act(() => mockCompletionProps.onSubmit({ moodScore: 3 }));
+    expect(mockComplete).toHaveBeenCalledWith('t1', { moodScore: 3 }, '2026-10-20');
   });
 });

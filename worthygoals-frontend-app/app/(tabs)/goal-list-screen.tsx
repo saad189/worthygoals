@@ -564,7 +564,7 @@ export default function GoalListScreen() {
           safetyFlag={completionSafety}
           onSubmit={(payload) => {
             const t = actingTaskRef.current;
-            if (t) complete(t.id, payload);
+            if (t) complete(t.id, payload, t.dueOn);
           }}
           onClose={() => completionRef.current?.close()}
         />
@@ -573,6 +573,9 @@ export default function GoalListScreen() {
           ref={explanationRef}
           bottomInset={tabBarHeight}
           taskTitle={activeTask?.title}
+          taskDay={activeTask?.dueOn}
+          costText={selectedGoal.costText}
+          benefitText={selectedGoal.benefitText}
           personalityId={personalityId}
           submitting={explaining}
           mentorReaction={explanationReaction}
@@ -580,7 +583,7 @@ export default function GoalListScreen() {
           missCountThisWeek={missCountThisWeek}
           onSubmit={(payload) => {
             const t = actingTaskRef.current;
-            if (t) explain(t.id, payload);
+            if (t) explain(t.id, payload, t.dueOn);
           }}
           onGoalAction={(action) =>
             setStatus(selectedGoal.id, action === 'pause' ? 'paused' : 'archived')
