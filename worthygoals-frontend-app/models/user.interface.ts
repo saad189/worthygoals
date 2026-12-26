@@ -13,6 +13,8 @@ export interface UserModel {
     tone?: string | null;
     /** Onboarding-matched mentor (personality slug); null until chosen. */
     personalityId?: string | null;
+    /** The hour of the evening push, in the user's own zone. */
+    checkInHour?: number;
 }
 
 export interface CreateUserModel {

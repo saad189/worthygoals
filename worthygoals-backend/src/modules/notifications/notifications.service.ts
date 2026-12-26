@@ -34,31 +34,42 @@ export function isSecondLocalDay(
 const DAILY_CAP = 3;
 
 /** The evening slot goes out as either of these. */
-const EVENING_KINDS: NotificationJobKind[] = ['evening_check_in', 'task_due'];
+const EVENING_KINDS = ['evening_check_in', 'task_due'] as const;
+type EveningKind = (typeof EVENING_KINDS)[number];
+const isEvening = (kind: NotificationJobKind): kind is EveningKind =>
+  EVENING_KINDS.includes(kind as EveningKind);
 
-/** The user's local hour each push belongs to. */
-const SLOT_HOUR: Record<NotificationJobKind, number> = {
+/** The user's local hour each push belongs to; the evening has their own. */
+const SLOT_HOUR: Record<Exclude<NotificationJobKind, EveningKind>, number> = {
   morning_setup: 8,
   re_engage: 11,
   weekly_review: 18,
-  evening_check_in: 20,
-  task_due: 20,
 };
+const slotHour = (kind: NotificationJobKind, checkInHour: number): number =>
+  isEvening(kind) ? checkInHour : SLOT_HOUR[kind];
+
+/** What decides when a user's pushes go out. */
+export interface UserClock {
+  timezone: string;
+  checkInHour: number;
+}
 // How far from its hour a push may still go out: a little early for clock
 // skew, late enough for queue delay and the job's retries.
 const SLOT_EARLY_MIN = 5;
 const SLOT_LATE_MIN = 90;
+/** As Date.getDay() counts. */
+const SUNDAY = 0;
 
 // The evening slot goes out as `task_due` while today's tasks are still open
 // (the processor decides at send time). Sunday adds the weekly review, which
 // keeps the busiest day at DAILY_CAP.
 const DAILY_SCHEDULE: Array<{
   kind: NotificationJobKind;
-  /** Only on this local weekday (0 = Sunday). */
+  /** Only on this local weekday. */
   weekday?: number;
 }> = [
   { kind: 'morning_setup' },
-  { kind: 'weekly_review', weekday: 0 },
+  { kind: 'weekly_review', weekday: SUNDAY },
   { kind: 'evening_check_in' },
 ];
 
@@ -124,6 +135,7 @@ export class NotificationsService {
         [dto.timezone, userId],
       );
     }
+    this.scheduleSoon(userId);
   }
 
   /**
@@ -153,11 +165,39 @@ export class NotificationsService {
    * Whether now is this push's hour where the user is. A job is queued up to
    * 25 hours ahead for the zone they were in then; after a flight it fires at
    * some other hour, and the job queued for the new zone replaces it.
+   *
+   * The evening job must also be the one for the hour they have now. Moving
+   * 20:00 to 19:00 leaves the old job queued, and at 20:00 it is still inside
+   * the 19:00 window. So its own instant is compared, not only the clock.
    */
-  isSlotTime(kind: NotificationJobKind, tz: string, now = new Date()): boolean {
-    const local = toZonedTime(now, tz);
-    const late =
-      local.getHours() * 60 + local.getMinutes() - SLOT_HOUR[kind] * 60;
+  isSlotTime(
+    { kind, scheduledFor }: NotificationJobData,
+    { timezone, checkInHour }: UserClock,
+    now = new Date(),
+  ): boolean {
+    const minutesPast = (at: Date) => {
+      const local = toZonedTime(at, timezone);
+      return (
+        local.getHours() * 60 +
+        local.getMinutes() -
+        slotHour(kind, checkInHour) * 60
+      );
+    };
+    if (isEvening(kind)) {
+      const slot = new Date(scheduledFor);
+      if (minutesPast(slot) !== 0) return false;
+      // Two pushes in one minute is one too many. The weekly review wins: it
+      // comes once a week, so losing here would mean never. It goes out to
+      // anyone with an active goal, which the evening push needs too, so
+      // somebody always checks in.
+      if (
+        checkInHour === SLOT_HOUR.weekly_review &&
+        toZonedTime(slot, timezone).getDay() === SUNDAY
+      ) {
+        return false;
+      }
+    }
+    const late = minutesPast(now);
     return late >= -SLOT_EARLY_MIN && late <= SLOT_LATE_MIN;
   }
 
@@ -230,13 +270,16 @@ export class NotificationsService {
     };
   }
 
-  /** The user's zone — what the processor's pacing and quiet hours use. */
-  async userTimezone(userId: number): Promise<string> {
+  /** The user's zone and evening hour, as they are now, not when queued. */
+  async userClock(userId: number): Promise<UserClock> {
     const [row] = await this.tokenRepo.manager.query(
-      `SELECT timezone FROM users WHERE id = $1`,
+      `SELECT timezone, "checkInHour" FROM users WHERE id = $1`,
       [userId],
     );
-    return safeTimeZone(row?.timezone);
+    return {
+      timezone: safeTimeZone(row?.timezone),
+      checkInHour: row?.checkInHour,
+    };
   }
 
   async unregisterToken(userId: number, token: string): Promise<void> {
@@ -264,41 +307,59 @@ export class NotificationsService {
    * then walk it with serial Redis round-trips per slot. Paging by userId keeps
    * memory flat as the user count grows. The zone is users.timezone — the
    * one the app keeps current — not a token's, which is only as fresh as the
-   * device's last registration.
+   * device's last registration. `onlyUserId` gives that one user's page.
    */
-  private async *activeUserPages(): AsyncGenerator<
-    Array<{ userId: number; timezone: string }>
-  > {
+  private async *activeUserPages(
+    onlyUserId?: number,
+  ): AsyncGenerator<Array<UserClock & { userId: number }>> {
     let afterUserId = -1;
     for (;;) {
-      const page: Array<{ userId: number; timezone: string | null }> =
-        await this.tokenRepo.manager.query(
-          `
-          SELECT DISTINCT ON (pt."userId") pt."userId", u.timezone
+      const page: Array<{
+        userId: number;
+        timezone: string | null;
+        checkInHour: number;
+      }> = await this.tokenRepo.manager.query(
+        `
+          SELECT DISTINCT ON (pt."userId")
+                 pt."userId", u.timezone, u."checkInHour"
             FROM push_tokens pt
             JOIN users u ON u.id = pt."userId"
            WHERE pt.active = true AND pt."userId" > $1
+             AND ($3::int IS NULL OR pt."userId" = $3)
            ORDER BY pt."userId"
            LIMIT $2
           `,
-          [afterUserId, USER_PAGE_SIZE],
-        );
+        [afterUserId, USER_PAGE_SIZE, onlyUserId ?? null],
+      );
       if (!page.length) return;
       yield page.map((r) => ({
         userId: r.userId,
         timezone: safeTimeZone(r.timezone),
+        checkInHour: r.checkInHour,
       }));
       if (page.length < USER_PAGE_SIZE) return;
       afterUserId = page[page.length - 1].userId;
     }
   }
 
-  async materializeNext24h(): Promise<void> {
+  /**
+   * Queue one user's next pushes now, for a change the hourly run would act on
+   * too late: that run starts on the hour, when the push for that hour is
+   * already behind it. A time moved to 19:00 at 18:40 would begin tomorrow.
+   * Not awaited, so a slow queue never holds up saving the change.
+   */
+  scheduleSoon(userId: number): void {
+    this.materializeNext24h(userId).catch((err) =>
+      this.logger.error(`Failed to schedule user ${userId}: ${err.message}`),
+    );
+  }
+
+  async materializeNext24h(onlyUserId?: number): Promise<void> {
     const nowUtc = new Date();
 
-    for await (const users of this.activeUserPages()) {
-      const jobs = users.flatMap(({ userId, timezone }) =>
-        this.dailyJobsForUser(userId, timezone, nowUtc),
+    for await (const users of this.activeUserPages(onlyUserId)) {
+      const jobs = users.flatMap((user) =>
+        this.dailyJobsForUser(user.userId, user, nowUtc),
       );
       if (!jobs.length) continue;
       try {
@@ -314,7 +375,11 @@ export class NotificationsService {
     }
   }
 
-  private dailyJobsForUser(userId: number, tz: string, nowUtc: Date) {
+  private dailyJobsForUser(
+    userId: number,
+    { timezone: tz, checkInHour }: UserClock,
+    nowUtc: Date,
+  ) {
     const nowLocal = toZonedTime(nowUtc, tz);
     const windowEnd = addHours(nowLocal, 25);
     const jobs: Array<{
@@ -325,7 +390,7 @@ export class NotificationsService {
 
     for (const slot of DAILY_SCHEDULE) {
       const candidate = new Date(nowLocal);
-      candidate.setHours(SLOT_HOUR[slot.kind], 0, 0, 0);
+      candidate.setHours(slotHour(slot.kind, checkInHour), 0, 0, 0);
 
       if (candidate <= nowLocal) {
         candidate.setDate(candidate.getDate() + 1);
@@ -494,8 +559,8 @@ export class NotificationsService {
 
   /**
    * Tokens this slot already reached today, so a retried job doesn't re-push
-   * them. The two evening kinds are one slot: a zone an hour east leaves the
-   * old job due at 21:00, still in the window, after the 20:00 one was sent.
+   * them. The two evening kinds are one slot: a check-in moved from 20:00 to
+   * 21:00 after the 20:00 push went out has a second job the same evening.
    */
   async tokensSentToday(
     userId: number,
@@ -507,7 +572,7 @@ export class NotificationsService {
       select: { token: true },
       where: {
         userId,
-        kind: EVENING_KINDS.includes(kind) ? In(EVENING_KINDS) : kind,
+        kind: isEvening(kind) ? In(EVENING_KINDS) : kind,
         sentDate,
         status: 'sent',
       },

@@ -89,6 +89,13 @@ export class User {
   @Column({ length: 64, default: 'UTC' })
   timezone: string;
 
+  /**
+   * The hour, in `timezone`, the evening push goes out. Limited to
+   * CHECK_IN_HOURS by UpdateUserDto.
+   */
+  @Column({ type: 'smallint', default: 20 })
+  checkInHour: number;
+
   @ManyToOne(() => Role, (role) => role.users, { eager: true })
   @JoinColumn({ name: 'roleId', foreignKeyConstraintName: 'fk_users_role' })
   role: Role;

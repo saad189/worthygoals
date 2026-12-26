@@ -113,8 +113,12 @@ describe('NotificationsService', () => {
   });
 
   describe('materializeNext24h', () => {
-    const onePage = (rows: Array<{ userId: number; timezone: string }>) =>
-      (tokenRepo.manager as any).query.mockResolvedValueOnce(rows);
+    const onePage = (
+      rows: Array<{ userId: number; timezone: string; checkInHour?: number }>,
+    ) =>
+      (tokenRepo.manager as any).query.mockResolvedValueOnce(
+        rows.map((r) => ({ checkInHour: 20, ...r })),
+      );
 
     it('does nothing when no tokens exist', async () => {
       await service.materializeNext24h();
@@ -138,6 +142,55 @@ describe('NotificationsService', () => {
       for (const j of jobs) {
         expect(j.opts.jobId).toMatch(/^1:(morning_setup|evening_check_in):/);
       }
+    });
+
+    it("queues the evening push at each user's own hour", async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-10-14T13:00:00Z'));
+      onePage([
+        { userId: 1, timezone: 'UTC' },
+        { userId: 2, timezone: 'Asia/Karachi', checkInHour: 22 },
+      ]);
+      await service.materializeNext24h();
+      const evenings = queue.addBulk.mock.calls[0][0]
+        .filter((j: { name: string }) => j.name === 'evening_check_in')
+        .map((j: { data: { scheduledFor: string } }) => j.data.scheduledFor);
+      expect(evenings).toEqual([
+        '2026-10-14T20:00:00.000Z',
+        '2026-10-14T17:00:00.000Z',
+      ]);
+    });
+
+    // The hourly run at 19:00 is too late for 19:00.
+    it('queues one user at once when a change asks for it', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-10-14T18:40:00Z'));
+      onePage([{ userId: USER_ID, timezone: 'UTC', checkInHour: 19 }]);
+      service.scheduleSoon(USER_ID);
+      await jest.advanceTimersByTimeAsync(0);
+      const [, params] = (tokenRepo.manager as any).query.mock.calls[0];
+      expect(params[2]).toBe(USER_ID);
+      expect(queue.addBulk.mock.calls[0][0]).toContainEqual(
+        expect.objectContaining({
+          name: 'evening_check_in',
+          opts: {
+            jobId: `1:evening_check_in:${Date.parse('2026-10-14T19:00:00Z')}`,
+            delay: 20 * 60 * 1000,
+          },
+        }),
+      );
+    });
+
+    it('queues for a phone that registers just before the hour', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-10-14T19:10:00Z'));
+      onePage([{ userId: USER_ID, timezone: 'UTC' }]);
+      await service.registerToken(USER_ID, { token: 'ExponentPushToken[abc]' });
+      await jest.advanceTimersByTimeAsync(0);
+      expect(queue.addBulk.mock.calls[0][0]).toContainEqual(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            scheduledFor: '2026-10-14T20:00:00.000Z',
+          }),
+        }),
+      );
     });
 
     // The weekly review push had copy and a route, but nothing scheduled it.
@@ -298,7 +351,38 @@ describe('NotificationsService', () => {
       ],
       ['re_engage at 11', 're_engage', '2026-12-27T11:10:00Z', 'UTC', true],
     ] as const)('%s', (_, kind, now, tz, expected) => {
-      expect(service.isSlotTime(kind, tz, new Date(now))).toBe(expected);
+      // An evening job is for 20:00 UTC here; the rest go by the clock alone.
+      const job = {
+        userId: USER_ID,
+        kind,
+        scheduledFor: '2026-12-27T20:00:00Z',
+      };
+      const clock = { timezone: tz, checkInHour: 20 };
+      expect(service.isSlotTime(job, clock, new Date(now))).toBe(expected);
+    });
+
+    // [the job's own hour, the hour now chosen, when it fires, expected], UTC.
+    // 2026-12-27 is a Sunday, the 28th a Monday.
+    it.each([
+      ['their hour', '28T19', 19, '28T19:00', true],
+      ['their hour, delivered late', '28T19', 19, '28T20:30', true],
+      ['moved an hour earlier', '28T20', 19, '28T20:00', false],
+      ['moved an hour later', '28T20', 21, '28T20:00', false],
+      ['moved later while the queue lagged', '28T20', 21, '28T21:00', false],
+      ['the last hour, delivered late', '28T22', 22, '28T23:30', true],
+      ['Sunday, the weekly review has 18:00', '27T18', 18, '27T18:00', false],
+      ['Sunday at another hour', '27T19', 19, '27T19:00', true],
+      ['18:00 on a weekday', '28T18', 18, '28T18:00', true],
+    ] as const)('evening: %s', (_, slot, checkInHour, now, expected) => {
+      const at = (s: string) => new Date(`2026-12-${s}Z`);
+      const job = {
+        userId: USER_ID,
+        kind: 'evening_check_in' as const,
+        scheduledFor: at(`${slot}:00`).toISOString(),
+      };
+      expect(
+        service.isSlotTime(job, { timezone: 'UTC', checkInHour }, at(now)),
+      ).toBe(expected);
     });
   });
 

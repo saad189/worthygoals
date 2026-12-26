@@ -118,6 +118,13 @@ class UserService {
     async updateOnboarding(choice: { tone?: string; personalityId?: string }): Promise<void> {
         await this.apiService.put(`${this.userEndPoint}/profile`, choice);
     }
+
+    /** Move the evening push. Nothing is stored here: the answer can arrive
+     *  after a sign-out, and only the caller knows whose profile is open. */
+    async updateCheckInHour(checkInHour: number): Promise<UserModel> {
+        const { data } = await this.apiService.put<UserModel>(`${this.userEndPoint}/profile`, { checkInHour });
+        return data;
+    }
 }
 
 const userService = new UserService(ApiService);

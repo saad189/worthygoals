@@ -572,8 +572,16 @@ export interface components {
             personalityId?: string | null;
             /** @description IANA zone every "today" is computed in; the app re-sends it on change. */
             timezone?: string;
+            /** @description The hour of the evening push in that zone, 17 to 22. */
+            checkInHour?: number;
         };
-        UpdateUserDto: Record<string, never>;
+        UpdateUserDto: {
+            /**
+             * @description The hour of the evening push, in the user’s own zone. Evenings only.
+             * @example 20
+             */
+            checkInHour?: number;
+        };
         CreateUserDto: {
             /**
              * Format: email
@@ -888,6 +896,11 @@ export interface components {
              *     push hours — is computed in it, never in the server's zone.
              */
             timezone: string;
+            /**
+             * @description The hour, in `timezone`, the evening push goes out. Limited to
+             *     CHECK_IN_HOURS by UpdateUserDto.
+             */
+            checkInHour: number;
             role: components["schemas"]["Role"];
             conversations: components["schemas"]["Conversation"][];
             messages: components["schemas"]["Message"][];
