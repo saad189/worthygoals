@@ -201,6 +201,10 @@ export class TasksService {
     });
     return latest.reverse();
   }
+    // Nothing on a paused or let-go goal is shown or rolled forward.
+    if (goal.status !== GoalStatus.ACTIVE) {
+      throw new ConflictException('This goal is not active');
+    }
 
   async findOne(sub: string, taskId: string): Promise<Task> {
     const task = await this.taskRepo.findOne({ where: { id: taskId } });
@@ -224,7 +228,7 @@ export class TasksService {
             dueDate: new Date(dueDate),
             dueOn: localDay(user.timezone, new Date(dueDate)),
           }
-        : {}),
+        : dueOnDay(localDay(user.timezone), user.timezone)),
     });
     return this.taskRepo.save(task);
   }

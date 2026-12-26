@@ -192,6 +192,44 @@ describe('TasksService', () => {
         service.create(SUB, { title: 'Run', goalId: GOAL_ID }),
       ).rejects.toThrow(ForbiddenException);
     });
+
+    // "Add a task": no day was sent, so it was never on the today screen and a
+    // repeating one never rolled forward.
+    it.each([TaskRepeatFrequency.NONE, TaskRepeatFrequency.WEEKLY])(
+      "puts a %s task on the user's today, as its own chain",
+      async (repeatFrequency) => {
+        jest.useFakeTimers({ now: new Date('2026-09-27T05:00:00Z') });
+        usersService.findByAccountSub.mockResolvedValue({
+          id: USER_ID,
+          timezone: 'America/Los_Angeles',
+        });
+        goalRepo.findOne.mockResolvedValue(makeGoal());
+        await service.create(SUB, {
+          title: 'Stretch',
+          goalId: GOAL_ID,
+          repeatFrequency,
+        });
+        jest.useRealTimers();
+        expect(taskRepo.create).toHaveBeenCalledWith({
+          title: 'Stretch',
+          goalId: GOAL_ID,
+          repeatFrequency,
+          dueOn: '2026-09-26',
+          dueDate: new Date('2026-09-26T07:00:00Z'),
+        });
+      },
+    );
+
+    it.each([GoalStatus.PAUSED, GoalStatus.ARCHIVED, GoalStatus.COMPLETED])(
+      'adds nothing to a goal that is %s',
+      async (status) => {
+        goalRepo.findOne.mockResolvedValue(makeGoal({ status }));
+        await expect(
+          service.create(SUB, { title: 'Run', goalId: GOAL_ID }),
+        ).rejects.toThrow(ConflictException);
+        expect(taskRepo.save).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe('findAllForGoal', () => {
