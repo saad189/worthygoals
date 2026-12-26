@@ -15,6 +15,7 @@ import { asyncStoragePersister, queryClient } from "@/core/queryClient";
 import onboardingService from "@/services/onboarding.service";
 import { LocationCoordinates, UserModel } from "@/models";
 import { router } from "expo-router";
+import authService from "@/services/AuthService";
 import userService from "@/services/UserService";
 import { forgetPushToken, syncPushToken, unregisterPushToken } from "@/services/push.service";
 import { useToast } from "./useToastNotification";
@@ -164,6 +165,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
         await unregisterPushToken();
       } catch (error) {
         console.warn("Could not unregister push token:", error);
+      }
+      try {
+        await authService.logoutUser();
+      } catch {
+        // Offline or refused: the phone is still signed out below.
       }
     }
 
