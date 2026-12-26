@@ -13,6 +13,9 @@ import {
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { GoalCategory } from 'src/common/constants';
 
+// The most numeric(10,2) holds: past it Postgres raises, which was a 500.
+export const STAKE_MAX = 99_999_999.99;
+
 // Every free-text field is spliced into the mentor's system prompt. The quota
 // counts calls, not tokens, so unbounded text let 20 free calls each burn a
 // full context window.
@@ -79,6 +82,8 @@ export class CreateGoalDto {
   @ApiPropertyOptional({ example: 50 })
   @IsOptional()
   @IsNumber()
+  @Min(0)
+  @Max(STAKE_MAX)
   stakeAmount?: number;
 
   @ApiPropertyOptional()
