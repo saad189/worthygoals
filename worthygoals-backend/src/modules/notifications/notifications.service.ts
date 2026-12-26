@@ -33,18 +33,30 @@ export function isSecondLocalDay(
 
 const DAILY_CAP = 3;
 
+/** The user's local hour each push belongs to. */
+const SLOT_HOUR: Record<NotificationJobKind, number> = {
+  morning_setup: 8,
+  re_engage: 11,
+  weekly_review: 18,
+  evening_check_in: 20,
+  task_due: 20,
+};
+// How far from its hour a push may still go out: a little early for clock
+// skew, late enough for queue delay and the job's retries.
+const SLOT_EARLY_MIN = 5;
+const SLOT_LATE_MIN = 90;
+
 // The evening slot goes out as `task_due` while today's tasks are still open
 // (the processor decides at send time). Sunday adds the weekly review, which
 // keeps the busiest day at DAILY_CAP.
 const DAILY_SCHEDULE: Array<{
   kind: NotificationJobKind;
-  localHour: number;
   /** Only on this local weekday (0 = Sunday). */
   weekday?: number;
 }> = [
-  { kind: 'morning_setup', localHour: 8 },
-  { kind: 'weekly_review', localHour: 18, weekday: 0 },
-  { kind: 'evening_check_in', localHour: 20 },
+  { kind: 'morning_setup' },
+  { kind: 'weekly_review', weekday: 0 },
+  { kind: 'evening_check_in' },
 ];
 
 // Lapse re-engagement (PRD 9.4): after 3+ quiet days the next push must be
@@ -52,11 +64,25 @@ const DAILY_SCHEDULE: Array<{
 // most one a week — never a daily drumbeat at someone who left.
 const LAPSE_DAYS = 3;
 const LAPSE_RESEND_DAYS = 7;
-const LAPSE_LOCAL_HOUR = 11;
 const LAPSE_GIVE_UP_DAYS = 90;
+
+// A goal made later than this after signing up is not from the first session.
+const FIRST_SESSION_HOURS = 6;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const USER_PAGE_SIZE = 500;
+
+/**
+ * One job per user, slot, local day and zone. The zone is part of it because
+ * BullMQ ignores an id it already holds: after a flight east, the job still
+ * queued for the old zone would block the one for the new zone's morning.
+ */
+const slotJobId = (
+  userId: number,
+  kind: NotificationJobKind,
+  localDate: Date,
+  tz: string,
+) => `${userId}:${kind}:${format(localDate, 'yyyy-MM-dd')}@${tz}`;
 
 @Injectable()
 export class NotificationsService {
@@ -123,9 +149,46 @@ export class NotificationsService {
   }
 
   /**
+   * Whether now is this push's hour where the user is. A job is queued up to
+   * 25 hours ahead for the zone they were in then; after a flight it fires at
+   * some other hour, and the job queued for the new zone replaces it.
+   */
+  isSlotTime(kind: NotificationJobKind, tz: string, now = new Date()): boolean {
+    const local = toZonedTime(now, tz);
+    const late =
+      local.getHours() * 60 + local.getMinutes() - SLOT_HOUR[kind] * 60;
+    return late >= -SLOT_EARLY_MIN && late <= SLOT_LATE_MIN;
+  }
+
+  /**
+   * Whether "haven't heard from you" is still true and welcome. Asked at send
+   * time: the job was queued up to a day ago. Someone who paused or let go of
+   * every goal was promised no nudges; someone who never made one was not.
+   */
+  async shouldReEngage(userId: number): Promise<boolean> {
+    const [[activity], [goals]] = await Promise.all([
+      this.lastActivity([userId]),
+      this.tokenRepo.manager.query(
+        `SELECT count(*)::int AS total,
+                (count(*) FILTER (WHERE status = 'active'))::int AS active,
+                max("updatedAt") AS "lastTs"
+           FROM goals WHERE "userId" = $1`,
+        [userId],
+      ),
+    ]);
+    if (goals.total > 0 && goals.active === 0) return false;
+    // Making or changing a goal is also coming back.
+    const quietSince = Date.now() - LAPSE_DAYS * DAY_MS;
+    return [activity?.lastTs, goals.lastTs].every(
+      (ts) => !ts || new Date(ts).getTime() <= quietSince,
+    );
+  }
+
+  /**
    * The user's session one, if today is their second local day — null
-   * otherwise. "First activity" is the first goal: onboarding creates it, and
-   * it is the content the day-2 push quotes. Existing columns only.
+   * otherwise. Session one is the oldest goal they still pursue, provided it
+   * dates from when they signed up: a goal made weeks later, or one they have
+   * since paused or let go of, is not "yesterday we started".
    */
   async sessionOneRecap(
     userId: number,
@@ -133,14 +196,19 @@ export class NotificationsService {
     now = new Date(),
   ): Promise<SessionOneRecap | null> {
     const [goal]: Array<{
+      id: string;
       title: string;
       benefitText: string | null;
       failureText: string | null;
       createdAt: Date;
     }> = await this.tokenRepo.manager.query(
-      `SELECT title, "benefitText", "failureText", "createdAt" FROM goals
-        WHERE "userId" = $1 ORDER BY "createdAt" LIMIT 1`,
-      [userId],
+      `SELECT g.id, g.title, g."benefitText", g."failureText", g."createdAt"
+         FROM goals g
+         JOIN users u ON u.id = g."userId"
+        WHERE g."userId" = $1 AND g.status = 'active'
+          AND g."createdAt" < u."dateAdded" + make_interval(hours => $2)
+        ORDER BY g."createdAt" LIMIT 1`,
+      [userId, FIRST_SESSION_HOURS],
     );
     if (!goal || !isSecondLocalDay(new Date(goal.createdAt), tz, now)) {
       return null;
@@ -149,10 +217,9 @@ export class NotificationsService {
       await this.tokenRepo.manager.query(
         `SELECT c.reflection FROM task_completions c
            JOIN tasks t ON t.id = c."taskId"
-           JOIN goals g ON g.id = t."goalId"
-          WHERE g."userId" = $1 AND c.reflection <> '' AND c."createdAt" < $2
+          WHERE t."goalId" = $1 AND c.reflection <> '' AND c."createdAt" < $2
           ORDER BY c."createdAt" LIMIT 1`,
-        [userId, zonedMidnight(localDay(tz, now), tz)],
+        [goal.id, zonedMidnight(localDay(tz, now), tz)],
       );
     return {
       goalTitle: goal.title,
@@ -257,7 +324,7 @@ export class NotificationsService {
 
     for (const slot of DAILY_SCHEDULE) {
       const candidate = new Date(nowLocal);
-      candidate.setHours(slot.localHour, 0, 0, 0);
+      candidate.setHours(SLOT_HOUR[slot.kind], 0, 0, 0);
 
       if (candidate <= nowLocal) {
         candidate.setDate(candidate.getDate() + 1);
@@ -284,7 +351,7 @@ export class NotificationsService {
           scheduledFor: scheduledUtc.toISOString(),
         },
         opts: {
-          jobId: `${userId}:${slot.kind}:${format(candidate, 'yyyy-MM-dd')}`,
+          jobId: slotJobId(userId, slot.kind, candidate, tz),
           delay: delayMs,
         },
       });
@@ -295,7 +362,7 @@ export class NotificationsService {
   /**
    * Find users who went quiet — no completion, explanation, status post, or
    * chat message for LAPSE_DAYS+ — and enqueue one voiced `re_engage` push at
-   * the next LAPSE_LOCAL_HOUR in their timezone. Users who were never active
+   * the next 11:00 in their timezone. Users who were never active
    * are skipped (that's an onboarding-funnel problem, not a lapse), and a
    * re_engage sent in the last LAPSE_RESEND_DAYS suppresses the next one.
    */
@@ -311,38 +378,7 @@ export class NotificationsService {
     const tzByUser = new Map(users.map((u) => [u.userId, u.timezone]));
     const userIds = [...tzByUser.keys()];
 
-    // Last activity per user across every surface that counts as "showing up".
-    // Bounded to LAPSE_GIVE_UP_DAYS: this ran over all of history every tick,
-    // and someone silent for that long has left — the PRD's rule is no drumbeat
-    // at people who left.
-    const rows: Array<{ userId: number; lastTs: string | null }> =
-      await this.logRepo.manager.query(
-        `
-        SELECT a."userId" AS "userId", MAX(a.ts) AS "lastTs"
-        FROM (
-          SELECT m."userId" AS "userId", m."createdAt" AS ts
-            FROM messages m
-           WHERE m.role = 'user' AND m."userId" = ANY($1) AND m."createdAt" >= $2
-          UNION ALL
-          SELECT p."userId", p."createdAt" FROM status_posts p
-           WHERE p."userId" = ANY($1) AND p."createdAt" >= $2
-          UNION ALL
-          SELECT g."userId", c."createdAt"
-            FROM task_completions c
-            JOIN tasks t ON t.id = c."taskId"
-            JOIN goals g ON g.id = t."goalId"
-           WHERE g."userId" = ANY($1) AND c."createdAt" >= $2
-          UNION ALL
-          SELECT g."userId", e."createdAt"
-            FROM task_explanations e
-            JOIN tasks t ON t.id = e."taskId"
-            JOIN goals g ON g.id = t."goalId"
-           WHERE g."userId" = ANY($1) AND e."createdAt" >= $2
-        ) a
-        GROUP BY a."userId"
-        `,
-        [userIds, subDays(new Date(), LAPSE_GIVE_UP_DAYS)],
-      );
+    const rows = await this.lastActivity(userIds);
 
     const lapsed = rows.filter(
       (r) =>
@@ -375,11 +411,11 @@ export class NotificationsService {
         (Date.now() - new Date(row.lastTs as string).getTime()) / DAY_MS,
       );
 
-      // Next LAPSE_LOCAL_HOUR in the user's timezone. Same jobId dedupe as
+      // Next 11:00 in the user's timezone. Same jobId dedupe as
       // the daily slots — BullMQ ignores a jobId it already holds.
       const nowLocal = toZonedTime(new Date(), tz);
       const candidate = new Date(nowLocal);
-      candidate.setHours(LAPSE_LOCAL_HOUR, 0, 0, 0);
+      candidate.setHours(SLOT_HOUR.re_engage, 0, 0, 0);
       if (candidate <= nowLocal) candidate.setDate(candidate.getDate() + 1);
 
       const scheduledUtc = fromZonedTime(candidate, tz);
@@ -395,11 +431,49 @@ export class NotificationsService {
           payload: { daysSince },
         },
         {
-          jobId: `${row.userId}:re_engage:${format(candidate, 'yyyy-MM-dd')}`,
+          jobId: slotJobId(row.userId, 're_engage', candidate, tz),
           delay: delayMs,
         },
       );
     }
+  }
+
+  /**
+   * Last activity per user across every surface that counts as "showing up".
+   * Bounded to LAPSE_GIVE_UP_DAYS: this ran over all of history every tick,
+   * and someone silent for that long has left — the PRD's rule is no drumbeat
+   * at people who left.
+   */
+  private lastActivity(
+    userIds: number[],
+  ): Promise<Array<{ userId: number; lastTs: string | null }>> {
+    return this.logRepo.manager.query(
+      `
+      SELECT a."userId" AS "userId", MAX(a.ts) AS "lastTs"
+      FROM (
+        SELECT m."userId" AS "userId", m."createdAt" AS ts
+          FROM messages m
+         WHERE m.role = 'user' AND m."userId" = ANY($1) AND m."createdAt" >= $2
+        UNION ALL
+        SELECT p."userId", p."createdAt" FROM status_posts p
+         WHERE p."userId" = ANY($1) AND p."createdAt" >= $2
+        UNION ALL
+        SELECT g."userId", c."createdAt"
+          FROM task_completions c
+          JOIN tasks t ON t.id = c."taskId"
+          JOIN goals g ON g.id = t."goalId"
+         WHERE g."userId" = ANY($1) AND c."createdAt" >= $2
+        UNION ALL
+        SELECT g."userId", e."createdAt"
+          FROM task_explanations e
+          JOIN tasks t ON t.id = e."taskId"
+          JOIN goals g ON g.id = t."goalId"
+         WHERE g."userId" = ANY($1) AND e."createdAt" >= $2
+      ) a
+      GROUP BY a."userId"
+      `,
+      [userIds, subDays(new Date(), LAPSE_GIVE_UP_DAYS)],
+    );
   }
 
   // The cap is notifications per day, not log rows: recordSent writes one row
