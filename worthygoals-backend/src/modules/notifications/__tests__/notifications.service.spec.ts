@@ -151,7 +151,9 @@ describe('NotificationsService', () => {
         (j: { name: string }) => j.name === 'weekly_review',
       );
       expect(review.data.scheduledFor).toBe('2026-10-18T13:00:00.000Z');
-      expect(review.opts.jobId).toBe('1:weekly_review:2026-10-18@Asia/Karachi');
+      expect(review.opts.jobId).toBe(
+        `1:weekly_review:${Date.parse('2026-10-18T13:00:00Z')}`,
+      );
     });
 
     // BullMQ ignores an id it holds: the job queued before a flight must not
@@ -168,9 +170,28 @@ describe('NotificationsService', () => {
           jobs.find((j: { name: string }) => j.name === 'morning_setup').opts
             .jobId as string,
       );
-      expect(before).toContain('2026-12-27');
-      expect(after).toContain('2026-12-27');
       expect(after).not.toBe(before);
+    });
+
+    // Paris to Berlin is a new zone name but the same 08:00: one push, not two.
+    it('keeps one job when the new zone has the same clock', async () => {
+      for (const timezone of ['Europe/Paris', 'Europe/Berlin']) {
+        onePage([{ userId: USER_ID, timezone }]);
+        await service.materializeNext24h();
+      }
+      const [paris, berlin] = queue.addBulk.mock.calls.map(([jobs]) =>
+        jobs.map((j: { opts: { jobId: string } }) => j.opts.jobId),
+      );
+      expect(berlin).toEqual(paris);
+    });
+
+    // IsTimeZone accepts an offset. BullMQ throws on an id with any number of
+    // colons but two, and addBulk would lose the whole page of users.
+    it('builds an id BullMQ accepts from an offset zone', async () => {
+      onePage([{ userId: USER_ID, timezone: '+05:30' }]);
+      await service.materializeNext24h();
+      const [jobs] = queue.addBulk.mock.calls[0];
+      for (const j of jobs) expect(j.opts.jobId.split(':')).toHaveLength(3);
     });
 
     it('pages by userId until a short page', async () => {
@@ -306,6 +327,20 @@ describe('NotificationsService', () => {
         expected,
       );
     });
+  });
+
+  describe('tokensSentToday', () => {
+    it.each(['evening_check_in', 'task_due'] as const)(
+      'counts either evening push as the evening slot: %s',
+      async (kind) => {
+        logRepo.find.mockResolvedValue([{ token: 't' }]);
+        await service.tokensSentToday(USER_ID, kind, 'UTC');
+        expect(logRepo.find.mock.calls.at(-1)[0].where.kind.value).toEqual([
+          'evening_check_in',
+          'task_due',
+        ]);
+      },
+    );
   });
 
   describe('recordSent', () => {

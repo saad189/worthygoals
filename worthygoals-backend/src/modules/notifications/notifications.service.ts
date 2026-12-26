@@ -12,7 +12,7 @@ import { format, addHours, subDays } from 'date-fns';
 import { toZonedTime, fromZonedTime } from 'date-fns-tz';
 import { NotificationLog } from 'src/database/models/notification-log.entity';
 import { PushToken } from 'src/database/models/push-token.entity';
-import { Not, Repository } from 'typeorm';
+import { In, Not, Repository } from 'typeorm';
 import { RegisterTokenDto } from './dto/register-token.dto';
 import {
   NOTIFICATION_QUEUE,
@@ -32,6 +32,9 @@ export function isSecondLocalDay(
 }
 
 const DAILY_CAP = 3;
+
+/** The evening slot goes out as either of these. */
+const EVENING_KINDS: NotificationJobKind[] = ['evening_check_in', 'task_due'];
 
 /** The user's local hour each push belongs to. */
 const SLOT_HOUR: Record<NotificationJobKind, number> = {
@@ -73,16 +76,14 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const USER_PAGE_SIZE = 500;
 
 /**
- * One job per user, slot, local day and zone. The zone is part of it because
- * BullMQ ignores an id it already holds: after a flight east, the job still
- * queued for the old zone would block the one for the new zone's morning.
+ * One job per user, slot and instant. BullMQ ignores an id it already holds, so
+ * the hourly cron adds each job once. The instant, not the local day: after a
+ * flight the new zone's 08:00 is another job, while Paris to Berlin is the same
+ * one. Not the zone's name either: BullMQ rejects an id with extra colons, and
+ * one user on "+05:30" would fail the whole page.
  */
-const slotJobId = (
-  userId: number,
-  kind: NotificationJobKind,
-  localDate: Date,
-  tz: string,
-) => `${userId}:${kind}:${format(localDate, 'yyyy-MM-dd')}@${tz}`;
+const slotJobId = (userId: number, kind: NotificationJobKind, at: Date) =>
+  `${userId}:${kind}:${at.getTime()}`;
 
 @Injectable()
 export class NotificationsService {
@@ -351,7 +352,7 @@ export class NotificationsService {
           scheduledFor: scheduledUtc.toISOString(),
         },
         opts: {
-          jobId: slotJobId(userId, slot.kind, candidate, tz),
+          jobId: slotJobId(userId, slot.kind, scheduledUtc),
           delay: delayMs,
         },
       });
@@ -431,7 +432,7 @@ export class NotificationsService {
           payload: { daysSince },
         },
         {
-          jobId: slotJobId(row.userId, 're_engage', candidate, tz),
+          jobId: slotJobId(row.userId, 're_engage', scheduledUtc),
           delay: delayMs,
         },
       );
@@ -491,7 +492,11 @@ export class NotificationsService {
     return Number(row?.n ?? 0) < DAILY_CAP;
   }
 
-  /** Tokens this kind already reached today, so a retried job doesn't re-push them. */
+  /**
+   * Tokens this slot already reached today, so a retried job doesn't re-push
+   * them. The two evening kinds are one slot: a zone an hour east leaves the
+   * old job due at 21:00, still in the window, after the 20:00 one was sent.
+   */
   async tokensSentToday(
     userId: number,
     kind: NotificationJobKind,
@@ -500,7 +505,12 @@ export class NotificationsService {
     const sentDate = format(toZonedTime(new Date(), tz), 'yyyy-MM-dd');
     const rows = await this.logRepo.find({
       select: { token: true },
-      where: { userId, kind, sentDate, status: 'sent' },
+      where: {
+        userId,
+        kind: EVENING_KINDS.includes(kind) ? In(EVENING_KINDS) : kind,
+        sentDate,
+        status: 'sent',
+      },
     });
     return new Set(rows.map((r) => r.token));
   }
