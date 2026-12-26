@@ -23,6 +23,10 @@ jest.mock('expo-router', () => ({
   useNavigation: () => ({ navigate: jest.fn() }),
   useLocalSearchParams: () => mockParams,
 }));
+jest.mock('@react-navigation/native', () => ({
+  ...jest.requireActual('@react-navigation/native'),
+  usePreventRemove: () => undefined, // needs a real screen; goal-wizard-back-test has one
+}));
 jest.mock('@react-native-community/datetimepicker', () => () => null);
 jest.mock('@/services/api.service', () => ({
   __esModule: true,
