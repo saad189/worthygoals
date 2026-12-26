@@ -33,7 +33,7 @@ export default function Skeleton({ width = '100%', height = 16, radius = 8, styl
     backgroundColor: interpolateColor(
       progress.value,
       [0, 1],
-      [colors.cardSurface, colors.surfaceGlass],
+      [colors.overlay, colors.border],
     ),
   }));
 
