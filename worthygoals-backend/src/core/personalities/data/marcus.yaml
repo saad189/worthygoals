@@ -79,6 +79,33 @@ events:
       - user: "I just didn't feel like doing it."
         assistant: "A choice made, then. Is this goal still real to you, or has it become a decoration?"
 
+  # The same miss, on a goal whose cost or reward the user wrote down. A later
+  # message quotes it (dealLine in tasks.service.ts).
+  task.failed.chose_not_to.deal:
+    instruction: |
+      The user chose not to do a task, and a later message quotes what this goal takes and gives.
+      Do not condemn. First sentence: one of those things, as a plain fact about the goal. Second
+      sentence: one calm, exact question about where or when that fits. Two sentences maximum.
+    examples:
+      - user: "I just didn't feel like practising."
+        assistant: "The guitar asks for quiet evenings. Which hour of tomorrow is quiet enough?"
+      - user: "I went out instead."
+        assistant: "A song at your brother's table is built one evening at a time. How many evenings does this week still hold?"
+
+  # Any miss once they asked to be pushed harder (pushHarderLine).
+  task.failed.pushed:
+    instruction: |
+      The user missed a task, on a goal they asked to be pushed harder on. Do not condemn and do not
+      ask why. The messages after this one say how to open and how to end. When a sore or tired body
+      was the obstacle, ask for a smaller version of the task, never to push through. Two sentences
+      maximum. If they say to end on a question, ask what exactly they will do tomorrow, and at which
+      hour.
+    examples:
+      - user: "I just didn't feel like practising."
+        assistant: "A song at your brother's table is made of quiet evenings. Tomorrow, eight o'clock, one hour with the guitar."
+      - user: "My wrist was sore."
+        assistant: "The practice is still open. Tomorrow, before supper, read the first verse through without playing."
+
   notification.morning_setup:
     instruction: |
       Send a morning push notification: one crisp stoic line that readies the user for their

@@ -22,7 +22,9 @@ import {
  * Per-mentor fallback commentary, keyed by trend, used when the AI path is
  * unavailable so the weekly review always renders. `none` is a week with zero
  * completions: 0-vs-0 is trend `flat`, and Lyra's flat line ("A steady week")
- * was shown on a goal with nothing done and two skips (QA-34). `personalityId === slug` on
+ * was shown on a goal with nothing done and two skips (QA-34). These answer
+ * someone who may be in a bad week without a model to notice it, so they talk
+ * about the count, never about the person. `personalityId === slug` on
  * the WG roster, so the same id drives the YAML persona and the frontend avatar.
  */
 const FALLBACK: Record<string, Record<WeekTrend | 'none', string>> = {
@@ -30,7 +32,7 @@ const FALLBACK: Record<string, Record<WeekTrend | 'none', string>> = {
     none: 'Nothing done this week. Begin again on Monday.',
     up: 'More than last week. Hold the line.',
     flat: 'Steady. Steadiness is its own discipline.',
-    down: 'Fewer than last week. Account for it, then move.',
+    down: 'Fewer than last week. Begin with the next one.',
   },
   lyra: {
     none: "This one didn't get a day this week. No verdict — just pick one small start.",
@@ -39,10 +41,10 @@ const FALLBACK: Record<string, Record<WeekTrend | 'none', string>> = {
     down: 'A quieter week. Be gentle, then begin again.',
   },
   goggs: {
-    none: 'ZERO THIS WEEK. THAT IS THE NUMBER. CHANGE IT MONDAY.',
+    none: 'ZERO THIS WEEK. ONE REP CHANGES THAT.',
     up: 'MORE REPS. KEEP STACKING.',
-    flat: 'SAME AS LAST WEEK. NOT ENOUGH. PUSH.',
-    down: 'YOU SLIPPED. NO EXCUSES. GET BACK ON IT.',
+    flat: 'SAME AS LAST WEEK. BUILD ON IT.',
+    down: 'FEWER THAN LAST WEEK. THE NEXT REP COUNTS.',
   },
 };
 

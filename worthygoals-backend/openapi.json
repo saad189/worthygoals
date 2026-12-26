@@ -2743,7 +2743,9 @@
         "type": "object",
         "properties": {
           "mentorId": {
-            "type": "number"
+            "type": "number",
+            "minimum": 1,
+            "maximum": 2147483647
           },
           "title": {
             "type": "string",
@@ -2928,6 +2930,8 @@
           },
           "mentorId": {
             "type": "number",
+            "minimum": 1,
+            "maximum": 2147483647,
             "example": 1
           },
           "costText": {
@@ -3071,6 +3075,8 @@
           },
           "mentorId": {
             "type": "number",
+            "minimum": 1,
+            "maximum": 2147483647,
             "example": 1
           },
           "costText": {
