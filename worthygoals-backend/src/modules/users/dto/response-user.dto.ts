@@ -15,4 +15,6 @@ export class ResponseUserDto {
   personalityId?: string | null;
   /** IANA zone every "today" is computed in; the app re-sends it on change. */
   timezone?: string;
+  /** The hour of the evening push in that zone, 17 to 22. */
+  checkInHour?: number;
 }

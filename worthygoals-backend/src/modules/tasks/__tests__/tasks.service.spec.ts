@@ -22,6 +22,7 @@ import { AiGatewayService } from 'src/core/ai/gateway/ai-gateway.service';
 import { ChatMessage } from 'src/core/ai/gateway/types';
 import { SafetyService } from 'src/core/safety/safety.service';
 import { MAX_PUSH_LEVEL, pushHarderLine, TasksService } from '../tasks.service';
+import { nextDueOn } from '../task-chain';
 import { addDays, localDay } from 'src/common/timezone';
 
 const USER_ID = 1;
@@ -47,6 +48,7 @@ const makeTask = (o: Partial<Task> = {}) =>
     status: TaskStatus.PENDING,
     repeatFrequency: TaskRepeatFrequency.NONE,
     occurrenceIndex: 0,
+    createdAt: new Date('2026-10-01T00:00:00Z'),
     ...o,
   }) as Task;
 
@@ -63,7 +65,7 @@ const makeExplanation = (o: Partial<TaskExplanation> = {}) =>
 
 describe('TasksService', () => {
   let service: TasksService;
-  let taskRepo: Record<string, jest.Mock>;
+  let taskRepo: Record<string, jest.Mock> & { manager?: unknown };
   let completionRepo: Record<string, jest.Mock>;
   let explanationRepo: Record<string, jest.Mock>;
   let goalRepo: Record<string, jest.Mock>;
@@ -90,7 +92,18 @@ describe('TasksService', () => {
       createQueryBuilder: jest.fn().mockReturnValue(qbMock),
       query: jest.fn(),
       insert: jest.fn(),
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
+      existsBy: jest.fn().mockResolvedValue(false),
+    };
+    // Transactions run straight through to the same repository mocks.
+    const em = {
+      withRepository: (repo: unknown) => repo,
+      query: jest.fn(), // lockChains
       update: jest.fn(),
+      remove: jest.fn((tasks: Task[]) => taskRepo.remove(tasks)),
+    };
+    taskRepo.manager = {
+      transaction: jest.fn((cb: (e: typeof em) => unknown) => cb(em)),
     };
     completionRepo = {
       create: jest.fn(),
@@ -213,7 +226,10 @@ describe('TasksService', () => {
     it('creates completion and marks non-repeating task completed', async () => {
       const result = await service.complete(SUB, TASK_ID, { moodScore: 3 });
       expect(result.data.moodScore).toBe(3);
-      expect(taskRepo.save).toHaveBeenCalled();
+      expect(taskRepo.update).toHaveBeenCalledWith(
+        expect.objectContaining({ id: TASK_ID }),
+        { status: TaskStatus.COMPLETED },
+      );
     });
 
     it('marks a repeating occurrence completed so the scheduler rolls it forward', async () => {
@@ -221,8 +237,9 @@ describe('TasksService', () => {
         makeTask({ repeatFrequency: TaskRepeatFrequency.DAILY }),
       );
       await service.complete(SUB, TASK_ID, { moodScore: 3 });
-      expect(taskRepo.save).toHaveBeenCalledWith(
-        expect.objectContaining({ status: TaskStatus.COMPLETED }),
+      expect(taskRepo.update).toHaveBeenCalledWith(
+        expect.objectContaining({ id: TASK_ID }),
+        { status: TaskStatus.COMPLETED },
       );
     });
 
@@ -257,8 +274,50 @@ describe('TasksService', () => {
       expect(aiGateway.chat).not.toHaveBeenCalled();
     });
 
-    // Idempotency now comes from uq_task_completions_task_day, not a preceding
-    // SELECT — the old read-then-write could be raced by a double tap.
+    // A replay on another day gets past the per-day index; the status doesn't.
+    it('answers 409 for a task that is already completed', async () => {
+      taskRepo.update.mockResolvedValue({ affected: 0 });
+      await expect(
+        service.complete(SUB, TASK_ID, { moodScore: 4 }),
+      ).rejects.toThrow(ConflictException);
+      expect(taskRepo.update.mock.calls[0][0].status.value).not.toContain(
+        TaskStatus.COMPLETED,
+      );
+      expect(completionRepo.save).not.toHaveBeenCalled();
+    });
+
+    describe('answeredAt', () => {
+      const NOW = new Date('2026-10-20T09:00:00Z');
+      beforeEach(() => jest.useFakeTimers().setSystemTime(NOW));
+      afterEach(() => jest.useRealTimers());
+
+      it.each([
+        ['days ago', '2026-10-17T21:00:00.000Z', '2026-10-17T21:00:00.000Z'],
+        ['with an offset', '2026-10-18T02:00:00+05:00', '2026-10-17T21:00:00Z'],
+        ['no time given', undefined, NOW],
+        ['a clock slightly fast', '2026-10-20T09:02:00Z', NOW],
+        ['the future', '2026-10-21T09:00:00Z', NOW],
+        ['over 7 days ago', '2026-10-13T08:59:00Z', NOW],
+        ['not a date', '2026-W42', NOW],
+      ])('%s', async (_label, answeredAt, expected) => {
+        await service.complete(SUB, TASK_ID, { moodScore: 3, answeredAt });
+        const saved = completionRepo.create.mock.calls[0][0];
+        expect(saved.createdAt).toEqual(new Date(expected));
+        expect(saved).not.toHaveProperty('answeredAt');
+      });
+
+      it('is ignored if the task did not exist yet', async () => {
+        taskRepo.findOne.mockResolvedValue(
+          makeTask({ createdAt: new Date('2026-10-19T00:00:00Z') }),
+        );
+        await service.complete(SUB, TASK_ID, {
+          moodScore: 3,
+          answeredAt: '2026-10-18T21:00:00Z',
+        });
+        expect(completionRepo.create.mock.calls[0][0].createdAt).toEqual(NOW);
+      });
+    });
+
     it('maps a unique violation to ConflictException', async () => {
       completionRepo.save.mockRejectedValue(
         Object.assign(new Error('duplicate key value'), { code: '23505' }),
@@ -295,7 +354,10 @@ describe('TasksService', () => {
         reason: ExplanationReason.FORGOT,
       });
       expect(result.data.reason).toBe(ExplanationReason.FORGOT);
-      expect(taskRepo.save).toHaveBeenCalled();
+      expect(taskRepo.update).toHaveBeenCalledWith(
+        expect.objectContaining({ id: TASK_ID }),
+        { status: TaskStatus.SKIPPED },
+      );
     });
 
     it('returns no reaction when personalityId is absent', async () => {
@@ -388,6 +450,42 @@ describe('TasksService', () => {
       const retry = taskRepo.create.mock.calls.at(-1)[0];
       expect(retry.dueOn).toBe('2026-10-19');
       expect(retry.dueDate).toEqual(new Date('2026-10-18T19:00:00Z'));
+    });
+
+    // Answered offline on Oct 17 (Karachi). Its tomorrow is the 18th, unless
+    // the phone only got back online after that had passed.
+    it.each([
+      ['2026-10-17T20:00:00Z', '2026-10-18'],
+      ['2026-10-20T09:00:00Z', '2026-10-20'],
+    ])('synced at %s, the retry is due %s', async (now, dueOn) => {
+      jest.useFakeTimers().setSystemTime(new Date(now));
+      usersService.findByAccountSub.mockResolvedValue({
+        id: USER_ID,
+        timezone: 'Asia/Karachi',
+      });
+      const answeredAt = '2026-10-17T16:00:00.000Z';
+      await service.explain(SUB, TASK_ID, {
+        reason: ExplanationReason.COULDNT,
+        answeredAt,
+      });
+      jest.useRealTimers();
+
+      expect(taskRepo.create.mock.calls.at(-1)[0].dueOn).toBe(dueOn);
+      const saved = explanationRepo.create.mock.calls[0][0];
+      expect(saved.createdAt).toEqual(new Date(answeredAt));
+      expect(saved).not.toHaveProperty('answeredAt');
+    });
+
+    it('answers 409, with no second retry, for a task already answered', async () => {
+      taskRepo.update.mockResolvedValue({ affected: 0 });
+      await expect(
+        service.explain(SUB, TASK_ID, { reason: ExplanationReason.FORGOT }),
+      ).rejects.toThrow(ConflictException);
+      expect(taskRepo.update.mock.calls[0][0].status.value).toEqual([
+        TaskStatus.PENDING,
+      ]);
+      expect(explanationRepo.save).not.toHaveBeenCalled();
+      expect(taskRepo.save).not.toHaveBeenCalled();
     });
 
     it('leaves recurring tasks to the roll-forward job', async () => {
@@ -517,6 +615,21 @@ describe('TasksService', () => {
         expect(pushHarderLine(1)).toContain('1 time to');
       },
     );
+
+    // One vague sentence for every level lost to the event's own instructions.
+    it('asks for something different at each level, over the softer event copy', () => {
+      const lines = [1, 2, MAX_PUSH_LEVEL].map((n) =>
+        pushHarderLine(n)
+          .replace(/\d+ times?/, '')
+          .replace(/level \d/, ''),
+      );
+      expect(new Set(lines).size).toBe(MAX_PUSH_LEVEL);
+      for (const line of lines) {
+        expect(line).toContain('overrides any instruction or example above');
+        expect(line).toContain('Never set anything for today or tonight');
+        expect(line).toContain('no shaming');
+      }
+    });
   });
 
   describe('remove', () => {
@@ -686,39 +799,23 @@ describe('TasksService', () => {
   describe('nextDueOn', () => {
     it('clamps monthly to the last day of a short month', () => {
       expect(
-        service.nextDueOn(
-          '2026-01-31',
-          TaskRepeatFrequency.MONTHLY,
-          '2026-02-01',
-        ),
+        nextDueOn('2026-01-31', TaskRepeatFrequency.MONTHLY, '2026-02-01'),
       ).toBe('2026-02-28');
     });
     it('keeps the original day-of-month after a short month', () => {
       expect(
-        service.nextDueOn(
-          '2026-01-31',
-          TaskRepeatFrequency.MONTHLY,
-          '2026-03-01',
-        ),
+        nextDueOn('2026-01-31', TaskRepeatFrequency.MONTHLY, '2026-03-01'),
       ).toBe('2026-03-31');
     });
     it('catches up to today after missed runs', () => {
       expect(
-        service.nextDueOn(
-          '2026-02-20',
-          TaskRepeatFrequency.DAILY,
-          '2026-03-01',
-        ),
+        nextDueOn('2026-02-20', TaskRepeatFrequency.DAILY, '2026-03-01'),
       ).toBe('2026-03-01');
     });
     it('steps one day across a DST change', () => {
       // US clocks went forward on 2026-03-08.
       expect(
-        service.nextDueOn(
-          '2026-03-08',
-          TaskRepeatFrequency.DAILY,
-          '2026-03-08',
-        ),
+        nextDueOn('2026-03-08', TaskRepeatFrequency.DAILY, '2026-03-08'),
       ).toBe('2026-03-09');
     });
   });

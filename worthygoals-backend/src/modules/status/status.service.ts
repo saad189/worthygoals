@@ -14,16 +14,21 @@ import { StatusPostDto } from './dto/status-post.dto';
 /**
  * The polyphonic roster (Hi-Fi flow ⑤). `personalityId === slug` on the WG
  * runtime, so these ids drive both the YAML persona and the frontend avatar.
- * A status always fans out to one reaction per member, in order.
+ * A status always fans out to one reaction per member, in order. A fallback
+ * may answer someone in distress, so none of them pushes.
  */
 const ROSTER: { personalityId: string; name: string; fallback: string }[] = [
-  { personalityId: 'marcus', name: 'Marcus', fallback: 'Noted. What is next?' },
+  {
+    personalityId: 'marcus',
+    name: 'Marcus',
+    fallback: 'Noted. I am with you.',
+  },
   {
     personalityId: 'lyra',
     name: 'Lyra',
-    fallback: 'I hear you. Be gentle with yourself, then keep going.',
+    fallback: 'I hear you. Be gentle with yourself.',
   },
-  { personalityId: 'goggs', name: 'Goggs', fallback: 'STAY HARD. NO EXCUSES.' },
+  { personalityId: 'goggs', name: 'Goggs', fallback: 'HEARD. STILL HERE.' },
 ];
 
 const STATUS_FEED_LIMIT = 50;

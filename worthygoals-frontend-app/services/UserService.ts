@@ -24,6 +24,16 @@ class UserService {
             await setUserInStorage(data);
             return data;
         } catch (error: any) {
+            // The profile is already there (a first attempt that timed out here
+            // but finished on the server): use it, or the form is a dead end.
+            // A 409 for someone else's profile finds none and still throws.
+            if (error?.response?.status === HttpStatusCode.Conflict) {
+                const existing = await this.getProfile().catch(() => null);
+                if (existing) {
+                    identifyUser(existing.id);
+                    return existing;
+                }
+            }
             throw new Error(formatErrorMessage(error));
         }
     }
@@ -107,6 +117,13 @@ class UserService {
      *  No caller shows the message. */
     async updateOnboarding(choice: { tone?: string; personalityId?: string }): Promise<void> {
         await this.apiService.put(`${this.userEndPoint}/profile`, choice);
+    }
+
+    /** Move the evening push. Nothing is stored here: the answer can arrive
+     *  after a sign-out, and only the caller knows whose profile is open. */
+    async updateCheckInHour(checkInHour: number): Promise<UserModel> {
+        const { data } = await this.apiService.put<UserModel>(`${this.userEndPoint}/profile`, { checkInHour });
+        return data;
     }
 }
 

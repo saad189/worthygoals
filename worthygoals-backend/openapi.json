@@ -1651,6 +1651,10 @@
           "timezone": {
             "type": "string",
             "description": "IANA zone every \"today\" is computed in; the app re-sends it on change."
+          },
+          "checkInHour": {
+            "type": "number",
+            "description": "The hour of the evening push in that zone, 17 to 22."
           }
         },
         "required": [
@@ -1665,7 +1669,15 @@
       },
       "UpdateUserDto": {
         "type": "object",
-        "properties": {}
+        "properties": {
+          "checkInHour": {
+            "type": "integer",
+            "minimum": 17,
+            "maximum": 22,
+            "example": 20,
+            "description": "The hour of the evening push, in the user’s own zone. Evenings only."
+          }
+        }
       },
       "CreateUserDto": {
         "type": "object",
@@ -2452,6 +2464,10 @@
             "type": "string",
             "description": "The user's IANA zone, sent by the app whenever the device's zone changes.\nEvery \"today\" — the today screen, roll-forward, streaks, the week window,\npush hours — is computed in it, never in the server's zone."
           },
+          "checkInHour": {
+            "type": "number",
+            "description": "The hour, in `timezone`, the evening push goes out. Limited to\nCHECK_IN_HOURS by UpdateUserDto."
+          },
           "role": {
             "$ref": "#/components/schemas/Role"
           },
@@ -2497,6 +2513,7 @@
           "tone",
           "personalityId",
           "timezone",
+          "checkInHour",
           "role",
           "conversations",
           "messages",
@@ -3499,6 +3516,11 @@
             "type": "string",
             "maxLength": 64,
             "description": "Personality ID for mentor reaction generation"
+          },
+          "answeredAt": {
+            "type": "string",
+            "description": "When the user answered, for an answer sent late (offline). Ignored, in favour of now, if it is in the future, before the task existed, or over 7 days old",
+            "example": "2026-06-01T21:30:00.000Z"
           }
         },
         "required": [
@@ -3547,6 +3569,11 @@
           "pushHarder": {
             "type": "boolean",
             "description": "Seriousness check \"Push harder\": raise this goal's push level (capped) before the mentor reacts"
+          },
+          "answeredAt": {
+            "type": "string",
+            "description": "When the user answered, for an answer sent late (offline). Ignored, in favour of now, if it is in the future, before the task existed, or over 7 days old",
+            "example": "2026-06-01T21:30:00.000Z"
           }
         },
         "required": [

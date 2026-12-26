@@ -113,8 +113,12 @@ describe('NotificationsService', () => {
   });
 
   describe('materializeNext24h', () => {
-    const onePage = (rows: Array<{ userId: number; timezone: string }>) =>
-      (tokenRepo.manager as any).query.mockResolvedValueOnce(rows);
+    const onePage = (
+      rows: Array<{ userId: number; timezone: string; checkInHour?: number }>,
+    ) =>
+      (tokenRepo.manager as any).query.mockResolvedValueOnce(
+        rows.map((r) => ({ checkInHour: 20, ...r })),
+      );
 
     it('does nothing when no tokens exist', async () => {
       await service.materializeNext24h();
@@ -140,6 +144,55 @@ describe('NotificationsService', () => {
       }
     });
 
+    it("queues the evening push at each user's own hour", async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-10-14T13:00:00Z'));
+      onePage([
+        { userId: 1, timezone: 'UTC' },
+        { userId: 2, timezone: 'Asia/Karachi', checkInHour: 22 },
+      ]);
+      await service.materializeNext24h();
+      const evenings = queue.addBulk.mock.calls[0][0]
+        .filter((j: { name: string }) => j.name === 'evening_check_in')
+        .map((j: { data: { scheduledFor: string } }) => j.data.scheduledFor);
+      expect(evenings).toEqual([
+        '2026-10-14T20:00:00.000Z',
+        '2026-10-14T17:00:00.000Z',
+      ]);
+    });
+
+    // The hourly run at 19:00 is too late for 19:00.
+    it('queues one user at once when a change asks for it', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-10-14T18:40:00Z'));
+      onePage([{ userId: USER_ID, timezone: 'UTC', checkInHour: 19 }]);
+      service.scheduleSoon(USER_ID);
+      await jest.advanceTimersByTimeAsync(0);
+      const [, params] = (tokenRepo.manager as any).query.mock.calls[0];
+      expect(params[2]).toBe(USER_ID);
+      expect(queue.addBulk.mock.calls[0][0]).toContainEqual(
+        expect.objectContaining({
+          name: 'evening_check_in',
+          opts: {
+            jobId: `1:evening_check_in:${Date.parse('2026-10-14T19:00:00Z')}`,
+            delay: 20 * 60 * 1000,
+          },
+        }),
+      );
+    });
+
+    it('queues for a phone that registers just before the hour', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-10-14T19:10:00Z'));
+      onePage([{ userId: USER_ID, timezone: 'UTC' }]);
+      await service.registerToken(USER_ID, { token: 'ExponentPushToken[abc]' });
+      await jest.advanceTimersByTimeAsync(0);
+      expect(queue.addBulk.mock.calls[0][0]).toContainEqual(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            scheduledFor: '2026-10-14T20:00:00.000Z',
+          }),
+        }),
+      );
+    });
+
     // The weekly review push had copy and a route, but nothing scheduled it.
     it("adds the weekly review at 18:00 on the user's own Sunday", async () => {
       // Sat 20:00 UTC = Sun 01:00 in Karachi: their Sunday 18:00 is 13:00 UTC.
@@ -151,7 +204,47 @@ describe('NotificationsService', () => {
         (j: { name: string }) => j.name === 'weekly_review',
       );
       expect(review.data.scheduledFor).toBe('2026-10-18T13:00:00.000Z');
-      expect(review.opts.jobId).toBe('1:weekly_review:2026-10-18');
+      expect(review.opts.jobId).toBe(
+        `1:weekly_review:${Date.parse('2026-10-18T13:00:00Z')}`,
+      );
+    });
+
+    // BullMQ ignores an id it holds: the job queued before a flight must not
+    // block the one for the same calendar day in the new zone.
+    it('gives a new zone its own job for the same local day', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-12-26T21:00:00Z'));
+      onePage([{ userId: USER_ID, timezone: 'America/Los_Angeles' }]);
+      await service.materializeNext24h();
+      onePage([{ userId: USER_ID, timezone: 'Asia/Karachi' }]);
+      await service.materializeNext24h();
+
+      const [before, after] = queue.addBulk.mock.calls.map(
+        ([jobs]) =>
+          jobs.find((j: { name: string }) => j.name === 'morning_setup').opts
+            .jobId as string,
+      );
+      expect(after).not.toBe(before);
+    });
+
+    // Paris to Berlin is a new zone name but the same 08:00: one push, not two.
+    it('keeps one job when the new zone has the same clock', async () => {
+      for (const timezone of ['Europe/Paris', 'Europe/Berlin']) {
+        onePage([{ userId: USER_ID, timezone }]);
+        await service.materializeNext24h();
+      }
+      const [paris, berlin] = queue.addBulk.mock.calls.map(([jobs]) =>
+        jobs.map((j: { opts: { jobId: string } }) => j.opts.jobId),
+      );
+      expect(berlin).toEqual(paris);
+    });
+
+    // IsTimeZone accepts an offset. BullMQ throws on an id with any number of
+    // colons but two, and addBulk would lose the whole page of users.
+    it('builds an id BullMQ accepts from an offset zone', async () => {
+      onePage([{ userId: USER_ID, timezone: '+05:30' }]);
+      await service.materializeNext24h();
+      const [jobs] = queue.addBulk.mock.calls[0];
+      for (const j of jobs) expect(j.opts.jobId.split(':')).toHaveLength(3);
     });
 
     it('pages by userId until a short page', async () => {
@@ -220,6 +313,118 @@ describe('NotificationsService', () => {
       await service.scheduleLapseReEngagement();
       expect(queue.add).not.toHaveBeenCalled();
     });
+  });
+
+  describe('isSlotTime', () => {
+    it.each([
+      ['on the hour', 'morning_setup', '2026-12-27T08:00:00Z', 'UTC', true],
+      ['an hour late', 'morning_setup', '2026-12-27T09:00:00Z', 'UTC', true],
+      [
+        'a clock tick early',
+        'morning_setup',
+        '2026-12-27T07:59:59Z',
+        'UTC',
+        true,
+      ],
+      ['two hours late', 'morning_setup', '2026-12-27T10:00:00Z', 'UTC', false],
+      // Queued in Karachi for 08:00, delivered after a flight to London.
+      [
+        '03:00 after a flight',
+        'morning_setup',
+        '2026-12-27T03:00:00Z',
+        'Europe/London',
+        false,
+      ],
+      [
+        'an hour west',
+        'evening_check_in',
+        '2026-12-27T19:00:00Z',
+        'Europe/London',
+        false,
+      ],
+      [
+        'half-hour zone',
+        'weekly_review',
+        '2026-12-27T12:30:00Z',
+        'Asia/Kolkata',
+        true,
+      ],
+      ['re_engage at 11', 're_engage', '2026-12-27T11:10:00Z', 'UTC', true],
+    ] as const)('%s', (_, kind, now, tz, expected) => {
+      // An evening job is for 20:00 UTC here; the rest go by the clock alone.
+      const job = {
+        userId: USER_ID,
+        kind,
+        scheduledFor: '2026-12-27T20:00:00Z',
+      };
+      const clock = { timezone: tz, checkInHour: 20 };
+      expect(service.isSlotTime(job, clock, new Date(now))).toBe(expected);
+    });
+
+    // [the job's own hour, the hour now chosen, when it fires, expected], UTC.
+    // 2026-12-27 is a Sunday, the 28th a Monday.
+    it.each([
+      ['their hour', '28T19', 19, '28T19:00', true],
+      ['their hour, delivered late', '28T19', 19, '28T20:30', true],
+      ['moved an hour earlier', '28T20', 19, '28T20:00', false],
+      ['moved an hour later', '28T20', 21, '28T20:00', false],
+      ['moved later while the queue lagged', '28T20', 21, '28T21:00', false],
+      ['the last hour, delivered late', '28T22', 22, '28T23:30', true],
+      ['Sunday, the weekly review has 18:00', '27T18', 18, '27T18:00', false],
+      ['Sunday at another hour', '27T19', 19, '27T19:00', true],
+      ['18:00 on a weekday', '28T18', 18, '28T18:00', true],
+    ] as const)('evening: %s', (_, slot, checkInHour, now, expected) => {
+      const at = (s: string) => new Date(`2026-12-${s}Z`);
+      const job = {
+        userId: USER_ID,
+        kind: 'evening_check_in' as const,
+        scheduledFor: at(`${slot}:00`).toISOString(),
+      };
+      expect(
+        service.isSlotTime(job, { timezone: 'UTC', checkInHour }, at(now)),
+      ).toBe(expected);
+    });
+  });
+
+  describe('shouldReEngage', () => {
+    const daysAgo = (n: number) =>
+      new Date(Date.now() - n * 24 * 60 * 60 * 1000).toISOString();
+    const ask = (
+      lastTs: string | null,
+      goals: { total: number; active: number; lastTs: string | null },
+    ) => {
+      (logRepo.manager as any).query.mockResolvedValueOnce(
+        lastTs ? [{ userId: USER_ID, lastTs }] : [],
+      );
+      (tokenRepo.manager as any).query.mockResolvedValueOnce([goals]);
+      return service.shouldReEngage(USER_ID);
+    };
+
+    it.each([
+      ['quiet, one goal active', daysAgo(4), 2, 1, daysAgo(20), true],
+      ['quiet, never made a goal', daysAgo(4), 0, 0, null, true],
+      ['every goal paused or let go', daysAgo(4), 2, 0, daysAgo(20), false],
+      ['came back this morning', daysAgo(0.1), 1, 1, daysAgo(20), false],
+      ['made or resumed a goal since', daysAgo(4), 1, 1, daysAgo(0.1), false],
+    ] as const)('%s', async (_, last, total, active, goalTs, expected) => {
+      await expect(ask(last, { total, active, lastTs: goalTs })).resolves.toBe(
+        expected,
+      );
+    });
+  });
+
+  describe('tokensSentToday', () => {
+    it.each(['evening_check_in', 'task_due'] as const)(
+      'counts either evening push as the evening slot: %s',
+      async (kind) => {
+        logRepo.find.mockResolvedValue([{ token: 't' }]);
+        await service.tokensSentToday(USER_ID, kind, 'UTC');
+        expect(logRepo.find.mock.calls.at(-1)[0].where.kind.value).toEqual([
+          'evening_check_in',
+          'task_due',
+        ]);
+      },
+    );
   });
 
   describe('recordSent', () => {
@@ -296,6 +501,7 @@ describe('NotificationsService', () => {
       (tokenRepo.manager as unknown as { query: jest.Mock }).query;
     const NOW = new Date('2026-12-17T16:00:00Z'); // 08:00 Dec 17 in LA
     const goal = (createdAt: string) => ({
+      id: 'goal-1',
       title: 'Run a half marathon',
       benefitText: 'To keep up with my kids',
       failureText: null,
@@ -321,7 +527,11 @@ describe('NotificationsService', () => {
       });
       // Reflections from before today's local midnight only: session one.
       const [, params] = query().mock.calls[1];
-      expect(params).toEqual([USER_ID, new Date('2026-12-17T08:00:00Z')]);
+      expect(params).toEqual(['goal-1', new Date('2026-12-17T08:00:00Z')]);
+      // Only a goal still pursued, and only one from when they signed up.
+      const [goalSql] = query().mock.calls[0];
+      expect(goalSql).toContain("g.status = 'active'");
+      expect(goalSql).toContain('u."dateAdded" + make_interval');
     });
 
     it('returns the goal alone when there is no reflection', async () => {

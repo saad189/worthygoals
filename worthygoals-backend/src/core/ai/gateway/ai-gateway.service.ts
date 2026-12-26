@@ -16,7 +16,10 @@ import {
   GatewayChatResponse,
   IChatProvider,
 } from './types';
-import { PersonalityService } from 'src/core/personalities/personality.service';
+import {
+  DISTRESS_RULE,
+  PersonalityService,
+} from 'src/core/personalities/personality.service';
 import { MemoryService } from 'src/core/memory/memory.service';
 
 const DEFAULT_COST_PER_MILLION: Record<string, { in: number; out: number }> = {
@@ -320,6 +323,8 @@ export class AiGatewayService {
         ...req.messages
           .filter((m) => m.role === 'system')
           .map((m) => m.content),
+        // Last, so it outranks a caller line that asks for more pressure.
+        DISTRESS_RULE,
       ].filter((s): s is string => !!s);
       return [
         ...system.map((content) => ({ role: 'system' as const, content })),

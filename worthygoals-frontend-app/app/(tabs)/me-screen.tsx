@@ -23,6 +23,9 @@ import { APP_NAME } from "@/constants/Brand";
 import { ROUTE_NAMES } from "@/constants/Routes";
 import { useAuth } from "@/hooks/useAuth";
 import { useProfile } from "@/hooks/useProfile";
+import { useCheckInHour } from "@/hooks/useCheckInHour";
+import { formatHour } from "@/helpers";
+import CheckInHours from "@/components/CheckInHours";
 import { ToneKey } from "@/constants/Personalities";
 
 const TONE_LABEL: Record<ToneKey, string> = {
@@ -36,11 +39,14 @@ function SettingRow({
   label,
   value,
   onPress,
+  expanded,
   last = false,
 }: {
   label: string;
   value: string;
   onPress?: () => void;
+  /** Set when the tap opens something under the row. */
+  expanded?: boolean;
   last?: boolean;
 }) {
   const { colors, space } = useAppTheme();
@@ -74,6 +80,7 @@ function SettingRow({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${label}: ${value}`}
+      accessibilityState={{ expanded }}
       onPress={onPress}
     >
       {content}
@@ -103,6 +110,8 @@ export default function MeScreen() {
   // GET /users/profile) — so they survive a reinstall and stay consistent with
   // the today screen and the goal's mentor.
   const { user, mentor: persona, tone } = useProfile();
+  const { hour, save } = useCheckInHour();
+  const [pickingHour, setPickingHour] = useState(false);
 
   const fullName = [user?.firstName, user?.lastName]
     .filter(Boolean)
@@ -155,7 +164,14 @@ export default function MeScreen() {
       <Text variant="eyebrow" color="textMuted" style={styles.groupLabel}>
         your team
       </Text>
-      <Card onPress={goToTeam}>
+      <Card
+        onPress={goToTeam}
+        accessibilityLabel={
+          persona
+            ? `${persona.name}, ${persona.role}`
+            : "No mentor yet. Finish onboarding to get matched"
+        }
+      >
         <View style={styles.mentorRow}>
           {persona ? (
             <MentorAvatar mentor={persona.slug} size={44} />
@@ -183,7 +199,25 @@ export default function MeScreen() {
       </Card>
 
       <Card style={{ marginTop: space["3"] }}>
-        <SettingRow label="tone" value={toneLabel} last />
+        <SettingRow label="tone" value={toneLabel} last={hour === null} />
+        {hour !== null ? (
+          <SettingRow
+            label="check-in"
+            value={formatHour(hour)}
+            onPress={() => setPickingHour((open) => !open)}
+            expanded={pickingHour}
+            last
+          />
+        ) : null}
+        {hour !== null && pickingHour ? (
+          <CheckInHours
+            hour={hour}
+            onPick={(h) => {
+              setPickingHour(false);
+              if (h !== hour) save(h);
+            }}
+          />
+        ) : null}
       </Card>
 
       {/* ── MEMORIES ──────────────────────────────────────────── */}

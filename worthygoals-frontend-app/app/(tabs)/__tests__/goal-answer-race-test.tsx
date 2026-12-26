@@ -2,6 +2,9 @@
  * Guards ECC-7 M1: "Yes" then "Not today" inside the 200 ms modal fade used to
  * schedule both timers, open both sheets and race complete() against explain()
  * on the same task. First answer wins now.
+ *
+ * Also guards the miss count handed to the explanation sheet: it went by
+ * updatedAt, so editing an old miss counted as a miss this week.
  */
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
@@ -10,6 +13,7 @@ import GoalListScreen from '../goal-list-screen';
 
 const mockOpenComplete = jest.fn();
 const mockOpenExplain = jest.fn();
+const mockExplanationProps: { missCountThisWeek?: number } = {};
 
 jest.mock('@/components/CompletionSheet', () => {
   const R = require('react');
@@ -25,7 +29,8 @@ jest.mock('@/components/ExplanationSheet', () => {
   const R = require('react');
   return {
     __esModule: true,
-    default: R.forwardRef((_p: unknown, ref: any) => {
+    default: R.forwardRef((p: { missCountThisWeek?: number }, ref: any) => {
+      mockExplanationProps.missCountThisWeek = p.missCountThisWeek;
       R.useImperativeHandle(ref, () => ({ open: mockOpenExplain, close: jest.fn() }));
       return null;
     }),
@@ -49,6 +54,7 @@ jest.mock('expo-router', () => ({
 
 const mockGoal = { id: 'g1', title: 'Run', status: 'active', mentorId: null };
 const mockTask = { id: 't1', title: '5k run', status: 'pending', updatedAt: new Date().toISOString() };
+let mockTasks: unknown[] = [mockTask];
 
 jest.mock('@/hooks/useGoals', () => ({
   useGoals: () => ({ goals: [mockGoal], loading: false, error: null, refetch: jest.fn() }),
@@ -57,7 +63,7 @@ jest.mock('@/hooks/useGoals', () => ({
 jest.mock('@/hooks/useMentors', () => ({ useMentors: () => ({ mentors: [] }) }));
 jest.mock('@/hooks/useTasks', () => ({
   useTasks: () => ({
-    tasks: [mockTask],
+    tasks: mockTasks,
     loading: false,
     error: null,
     refetch: jest.fn(),
@@ -94,5 +100,26 @@ describe('Did you do it? — answer race', () => {
 
     expect(mockOpenComplete).toHaveBeenCalledTimes(1);
     expect(mockOpenExplain).not.toHaveBeenCalled();
+  });
+});
+
+describe('misses this week', () => {
+  // Wednesday Oct 21, 2026; the week starts on Monday the 19th.
+  beforeEach(() => jest.useFakeTimers({ now: new Date(2026, 9, 21, 12) }));
+  afterEach(() => jest.useRealTimers());
+
+  it("counts by the task's own day, not by when it was last edited", () => {
+    const miss = (id: string, dueOn: string) => ({
+      ...mockTask,
+      id,
+      dueOn,
+      status: 'skipped',
+      updatedAt: '2026-10-21T08:00:00.000Z',
+    });
+    mockTasks = [miss('a', '2026-10-15'), miss('b', '2026-10-18'), miss('c', '2026-10-19')];
+    render(<GoalListScreen />);
+    fireEvent.press(screen.getByLabelText(`Open goal ${mockGoal.title}`));
+
+    expect(mockExplanationProps.missCountThisWeek).toBe(1);
   });
 });

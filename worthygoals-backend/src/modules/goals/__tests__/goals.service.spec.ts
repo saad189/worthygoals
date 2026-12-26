@@ -53,6 +53,7 @@ describe('GoalsService', () => {
     save: jest.Mock;
     find: jest.Mock;
     remove: jest.Mock;
+    update: jest.Mock;
   };
   let usersService: { findByAccountSub: jest.Mock };
   let gateway: { chat: jest.Mock };
@@ -76,6 +77,9 @@ describe('GoalsService', () => {
               'goalId' in x ? taskRepo.save(x) : repo.save(x),
             find: (_: unknown, opts: unknown) => taskRepo.find(opts),
             remove: (x: unknown) => taskRepo.remove(x),
+            update: (_: unknown, where: unknown, set: unknown) =>
+              taskRepo.update(where, set),
+            query: jest.fn(), // lockChains
           }),
         ),
       },
@@ -85,6 +89,7 @@ describe('GoalsService', () => {
       save: jest.fn(),
       find: jest.fn().mockResolvedValue([]),
       remove: jest.fn(),
+      update: jest.fn(),
     };
     usersService = {
       findByAccountSub: jest.fn().mockResolvedValue({ id: USER_ID }),
@@ -334,6 +339,40 @@ describe('GoalsService', () => {
     });
   });
 
+  // "Today" is the user's, not the server's: UTC is still on Oct 17 at 02:00 in
+  // Karachi, and already on Oct 18 at 17:00 in Los Angeles.
+  describe("propose on the user's day", () => {
+    afterEach(() => jest.useRealTimers());
+
+    it.each([
+      ['Asia/Karachi', '2026-10-17T21:00:00Z', '2026-10-18', '2026-10-17'],
+      [
+        'America/Los_Angeles',
+        '2026-10-18T00:00:00Z',
+        '2026-10-17',
+        '2026-10-16',
+      ],
+    ])('%s', async (timezone, now, today, yesterday) => {
+      jest.useFakeTimers().setSystemTime(new Date(now));
+      usersService.findByAccountSub.mockResolvedValue({
+        id: USER_ID,
+        timezone,
+      });
+      const deadlineFor = async (deadline: string) => {
+        gateway.chat.mockResolvedValue({
+          text: JSON.stringify({ title: 'Run', deadline }),
+        });
+        return (await service.propose(USER_SUB, { raw: 'run' })).deadline;
+      };
+
+      expect(await deadlineFor(today)).toBe(today);
+      expect(await deadlineFor(yesterday)).toBeUndefined();
+      expect(gateway.chat.mock.calls[0][0].messages[0].content).toContain(
+        `Today's date is ${today}.`,
+      );
+    });
+  });
+
   describe('update', () => {
     it('merges and saves updated goal', async () => {
       const goal = makeGoal();
@@ -396,6 +435,7 @@ describe('GoalsService', () => {
       it('brings the newest stranded task to today and drops the older ones', async () => {
         const newest = task({
           id: 'b',
+          parentTaskId: 'a',
           occurrenceIndex: 5,
           dueOn: '2026-10-10',
         });
@@ -415,13 +455,26 @@ describe('GoalsService', () => {
         expect(taskRepo.remove).toHaveBeenCalledWith([older]);
       });
 
+      it('locks the tasks it reads, so an answer landing meanwhile survives', async () => {
+        taskRepo.find.mockResolvedValue([]);
+        await resume(GoalStatus.PAUSED);
+        expect(taskRepo.find).toHaveBeenCalledWith(
+          expect.objectContaining({ lock: { mode: 'pessimistic_write' } }),
+        );
+      });
+
       it('leaves a goal that already has work today alone, minus stale rows', async () => {
         const stale = task({
           id: 'a',
           occurrenceIndex: 4,
           dueOn: '2026-10-18',
         });
-        const todays = task({ id: 'b', occurrenceIndex: 5, dueOn: TODAY });
+        const todays = task({
+          id: 'b',
+          parentTaskId: 'a',
+          occurrenceIndex: 5,
+          dueOn: TODAY,
+        });
         taskRepo.find.mockResolvedValue([todays, stale]);
 
         await resume(GoalStatus.PAUSED);
