@@ -63,9 +63,13 @@ export class BoardService {
       .orderBy('c.createdAt', 'DESC')
       .limit(WIN_CARD_LIMIT)
       .getRawMany<RawWinRow>();
-    // A good mood can sit beside words of distress; those are not a win to show.
+    // A good mood can sit beside words of distress; those are not a win to
+    // show, whether in the note or in a title (answering it shows the help lines).
     const rows = found.filter(
-      (r) => !this.safetyService.isCrisisSignal(r.c_reflection ?? ''),
+      (r) =>
+        ![r.c_reflection, r.taskTitle, r.goalTitle].some(
+          (text) => text && this.safetyService.isCrisisSignal(text),
+        ),
     );
 
     const mediaUrls = await this.mediaService.getPresignedGetUrls(
@@ -121,6 +125,8 @@ export class BoardService {
     const milestones: BoardItemDto[] = [];
 
     for (const goal of goals) {
+      // As for a win: the card is little more than the title.
+      if (this.safetyService.isCrisisSignal(goal.title)) continue;
       const { longest, longestEndDate } = this.computeStreakDetails(
         daysByGoal.get(goal.id) ?? [],
       );

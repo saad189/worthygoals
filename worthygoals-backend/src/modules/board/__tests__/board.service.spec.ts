@@ -122,4 +122,40 @@ describe('BoardService milestones', () => {
 
     expect(items.map((i) => i.id).sort()).toEqual(['good', 'silent']);
   });
+
+  it('never shows a title that reads as a crisis, as a win or a milestone', async () => {
+    const goal = (id: string, title: string) => ({
+      id,
+      title,
+      status: 'completed',
+      updatedAt: new Date(),
+    });
+    goalRepo.find.mockResolvedValue([
+      goal('fine', 'Run'),
+      goal('crisis', 'Stop thinking I want to die'),
+    ]);
+    goalRepo.manager.query.mockResolvedValue(
+      Array.from({ length: 7 }, (_, i) => ({ goalId: 'crisis', day: ymd(i) })),
+    );
+    const win = (c_id: string, taskTitle: string, goalTitle: string) => ({
+      c_id,
+      taskTitle,
+      goalTitle,
+      c_reflection: null,
+      c_moodScore: 5,
+      c_createdAt: new Date(),
+    });
+    winQb.getRawMany.mockResolvedValueOnce([
+      win('good', 'Run', 'Run'),
+      win('task', 'Stop thinking I want to die', 'Feel better'),
+      win('goal', 'Ten minutes outside', 'Stop thinking I want to die'),
+    ]);
+
+    const items = await service.getBoard('sub');
+
+    expect(items.map((i) => i.id).sort()).toEqual([
+      'fine-goal-completed',
+      'good',
+    ]);
+  });
 });
