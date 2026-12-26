@@ -789,6 +789,11 @@ describe('TasksService', () => {
       expect(JSON.stringify(messages)).not.toContain('want to die');
       expect(messages[0].content).toContain('say "the task"');
       expect(messages[1].content).toBe("I couldn't do the task today.");
+
+      // The usual push line bans "the task" and names a run: a guess.
+      goalRepo.findOne.mockResolvedValue(makeGoal({ pushLevel: 3 }));
+      const [, push] = await sent('Stop thinking I want to die');
+      expect(push.content).toBe(pushHarderLine(3, 'untold'));
     });
   });
 

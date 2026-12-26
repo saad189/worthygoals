@@ -123,6 +123,8 @@ export const MAX_PUSH_LEVEL = 3;
 const PUSH_OPENING = {
   done: 'Open with one blunt sentence: what was done, and how far that still is from the goal. Tomorrow is one small step up from today.',
   open: 'Open with one blunt sentence about the thing itself (the run, the pages, the call), never the words "the task" and never the title in quotes: it is still ahead of them, said in your own way, with nothing about what missing it costs.',
+  // No title to go on: the examples above came back as a guess ("The run").
+  untold: 'Open with one blunt sentence: the task is still open.',
   deal: 'Open with one blunt sentence naming one thing they wrote above, in close to their own words: what the goal takes, or what it gives.',
 };
 
@@ -184,21 +186,18 @@ export const reactionLines = (o: {
   late?: string | null;
   /** dealLine, for a miss they chose. */
   deal?: string | null;
-}): string[] =>
-  [
-    taskLine(
-      quoted(o.task, TITLE_MAX, o.unsafe),
-      quoted(o.goal.title, TITLE_MAX, o.unsafe),
-    ),
+}): string[] => {
+  const task = quoted(o.task, TITLE_MAX, o.unsafe);
+  const miss = o.deal ? 'deal' : task ? 'open' : 'untold';
+  return [
+    taskLine(task, quoted(o.goal.title, TITLE_MAX, o.unsafe)),
     o.late,
     o.deal,
     o.goal.pushLevel > 0
-      ? pushHarderLine(
-          o.goal.pushLevel,
-          o.deal ? 'deal' : o.done ? 'done' : 'open',
-        )
+      ? pushHarderLine(o.goal.pushLevel, o.done ? 'done' : miss)
       : null,
   ].filter((line): line is string => !!line);
+};
 
 @Injectable()
 export class TasksService {
