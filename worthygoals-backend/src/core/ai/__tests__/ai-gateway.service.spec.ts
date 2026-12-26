@@ -10,7 +10,10 @@ import { AiGatewayService } from '../gateway/ai-gateway.service';
 import { OpenAiProvider } from '../gateway/openai.provider';
 import { AnthropicProvider } from '../gateway/anthropic.provider';
 import { QuotaExceededException, QuotaService } from '../quota/quota.service';
-import { PersonalityService } from 'src/core/personalities/personality.service';
+import {
+  DISTRESS_RULE,
+  PersonalityService,
+} from 'src/core/personalities/personality.service';
 import { MemoryService } from 'src/core/memory/memory.service';
 
 const MESSAGES = [{ role: 'user' as const, content: 'hello' }];
@@ -368,6 +371,9 @@ describe('AiGatewayService', () => {
         { role: 'system', content: PERSONA_BLOCK },
         { role: 'system', content: MEMORY_BLOCK },
         { role: 'system', content: 'Conversation summary: ran 3x.' },
+        // Last of the system lines: a caller's "push harder" sits before it,
+        // so shame and despair still win.
+        { role: 'system', content: DISTRESS_RULE },
         { role: 'user', content: 'I need help with my goal.' },
       ]);
     });
@@ -386,6 +392,7 @@ describe('AiGatewayService', () => {
 
       const calledWith = (mockOpenai.chat as jest.Mock).mock.calls[0][0];
       expect(calledWith.messages.map((m: { role: string }) => m.role)).toEqual([
+        'system',
         'system',
         'user',
       ]);
@@ -452,6 +459,7 @@ describe('AiGatewayService', () => {
       const calledWith = (mockOpenai.chat as jest.Mock).mock.calls[0][0];
       const roles = calledWith.messages.map((m: { role: string }) => m.role);
       expect(roles).toEqual([
+        'system',
         'system',
         'system',
         'system',
