@@ -185,6 +185,8 @@ async function run(): Promise<void> {
             goal,
             done: gf.event === 'task.completed',
             unsafe,
+            // What the app says for a tapped reason (MISS_LINE).
+            noReason: /^I (couldn't|forgot to|chose not to) do "/.test(c.user),
             next: c.repeats && nextDay(c.repeats, c.repeats.dueOn),
             deal: dealLine(goal, unsafe),
           })

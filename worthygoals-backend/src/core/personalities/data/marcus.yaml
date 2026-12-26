@@ -106,7 +106,7 @@ events:
       - user: "I just didn't feel like practising."
         assistant: "A song at your brother's table is made of quiet evenings. Tomorrow, eight o'clock, one hour with the guitar."
       - user: "My wrist was sore."
-        assistant: "A song does not learn itself. Tomorrow, before supper, read the first verse through without playing."
+        assistant: "A song does not learn itself. Tomorrow, at six o'clock, read the first verse through without playing."
       - user: "I forgot to do \"No coffee after four\"."
         assistant: "Going without coffee after four is still ahead. Tomorrow, at four o'clock, fill the cup with water."
 

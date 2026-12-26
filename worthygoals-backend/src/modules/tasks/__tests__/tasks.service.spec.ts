@@ -76,6 +76,10 @@ const TASK_LINE = {
   role: 'system',
   content: expect.stringContaining('is called "Run". It belongs to their goal'),
 };
+const NO_REASON_LINE = {
+  role: 'system',
+  content: 'They gave no reason: do not guess one or say you know it.',
+};
 
 describe('TasksService', () => {
   let service: TasksService;
@@ -120,6 +124,7 @@ describe('TasksService', () => {
       transaction: jest.fn((cb: (e: typeof em) => unknown) => cb(em)),
     };
     completionRepo = {
+      update: jest.fn().mockResolvedValue({ affected: 1 }),
       create: jest.fn(),
       save: jest.fn(),
       createQueryBuilder: jest.fn().mockReturnValue({
@@ -505,6 +510,7 @@ describe('TasksService', () => {
         await service.explain(SUB, TASK_ID, { reason, personalityId: 'lyra' });
         expect(aiGateway.chat.mock.calls[0][0].messages).toEqual([
           TASK_LINE,
+          NO_REASON_LINE,
           { role: 'user', content: line },
         ]);
       },
@@ -525,6 +531,7 @@ describe('TasksService', () => {
         });
         expect(aiGateway.chat.mock.calls[0][0].messages).toEqual([
           TASK_LINE,
+          NO_REASON_LINE,
           {
             role: 'system',
             content: expect.stringContaining(`for ${when}, not for today`),
@@ -660,6 +667,7 @@ describe('TasksService', () => {
       return service.explain(SUB, TASK_ID, {
         reason: ExplanationReason.CHOSE_NOT_TO,
         personalityId: 'marcus',
+        freeText: 'Not tonight.',
         pushHarder: true,
       });
     };
@@ -741,6 +749,7 @@ describe('TasksService', () => {
         : service.explain(SUB, TASK_ID, {
             reason: event as ExplanationReason,
             personalityId: 'lyra',
+            freeText: 'Not tonight.',
           });
 
     it.each(['completed', ...Object.values(ExplanationReason)])(
@@ -833,20 +842,47 @@ describe('TasksService', () => {
       expect(line.content).not.toContain('x'.repeat(120));
     });
 
-    it('is left out everywhere when it reads as a crisis', async () => {
-      safetyService.isCrisisSignal.mockImplementation((t: string) =>
-        t.includes('want to die'),
-      );
-      const messages = await sent('Stop thinking I want to die');
-      expect(JSON.stringify(messages)).not.toContain('want to die');
-      expect(messages[0].content).toContain('say "the task"');
-      expect(messages[1].content).toBe("I couldn't do the task today.");
+    it('is not guessed when the title is blank', async () => {
+      const [line, , user] = await sent('  ');
+      expect(line.content).toContain('say "the task"');
+      expect(user.content).toBe("I couldn't do the task today.");
 
       // The usual push line bans "the task" and names a run: a guess.
       goalRepo.findOne.mockResolvedValue(makeGoal({ pushLevel: 3 }));
-      const [, push] = await sent('Stop thinking I want to die');
+      const [, push] = await sent('  ', 'I was tired.');
       expect(push.content).toBe(pushHarderLine(3, 'untold'));
     });
+
+    // A pushed reply to a task called that is no answer.
+    it.each([
+      ['task', 'Stop thinking I want to die', 'Run a 5k'],
+      ['goal', 'Run 2k', 'Stop thinking I want to die'],
+    ])(
+      'brings up the resources when the %s title reads as a crisis',
+      async (_which, title, goalTitle) => {
+        safetyService.isCrisisSignal.mockImplementation((t: string) =>
+          t.includes('want to die'),
+        );
+        taskRepo.findOne.mockResolvedValue(makeTask({ title }));
+        goalRepo.findOne.mockResolvedValue(
+          makeGoal({ title: goalTitle, pushLevel: 3 }),
+        );
+        for (const result of [
+          await service.explain(SUB, TASK_ID, {
+            reason: ExplanationReason.FORGOT,
+            personalityId: 'lyra',
+          }),
+          await service.complete(SUB, TASK_ID, {
+            moodScore: 3,
+            personalityId: 'lyra',
+          }),
+        ]) {
+          expect(result.safetyFlag).toBe(true);
+          expect(result.mentorReaction).toBe('Crisis resources here.');
+        }
+        expect(aiGateway.chat).not.toHaveBeenCalled();
+      },
+    );
   });
 
   // The event instructions, their examples and the push line all say tomorrow.
@@ -912,6 +948,7 @@ describe('TasksService', () => {
           : service.explain(SUB, TASK_ID, {
               reason: ExplanationReason.FORGOT,
               personalityId: 'lyra',
+              freeText: 'It slipped my mind.',
               answeredAt,
             }));
         return (aiGateway.chat.mock.calls[0][0].messages as ChatMessage[])
@@ -948,6 +985,45 @@ describe('TasksService', () => {
         expect(rest).toEqual([]);
       });
 
+      // The model still said "Tomorrow, 19:00" about 1 time in 9.
+      it('and is put right in the reply when the mentor says tomorrow', async () => {
+        const reply = async (
+          text: string,
+          rhythm: Partial<Task>,
+          reflection?: string,
+        ) => {
+          aiGateway.chat.mockResolvedValue({ text });
+          completionRepo.save.mockResolvedValue(
+            Object.assign(new TaskCompletion(), makeCompletion()),
+          );
+          taskRepo.findOne.mockResolvedValue(
+            makeTask({ ...rhythm, dueOn: THU }),
+          );
+          goalRepo.findOne.mockResolvedValue(makeGoal());
+          const result = await service.complete(SUB, TASK_ID, {
+            moodScore: 3,
+            personalityId: 'goggs',
+            reflection,
+          });
+          expect(completionRepo.update).toHaveBeenLastCalledWith(
+            expect.anything(),
+            { mentorReaction: result.mentorReaction },
+          );
+          return result.mentorReaction;
+        };
+        const said = "Tomorrow, 19:00. What's tomorrow's run?";
+        expect(await reply(said, TUE_THU)).toBe(
+          "Tuesday, 19:00. What's Tuesday's run?",
+        );
+        expect(await reply(said, WEEKLY)).toBe(
+          "Next Thursday, 19:00. What's next Thursday's run?",
+        );
+        expect(await reply(said, DAILY)).toBe(said);
+        // Their own tomorrow is not the task's.
+        const exam = 'Good luck tomorrow.';
+        expect(await reply(exam, TUE_THU, 'My exam is tomorrow.')).toBe(exam);
+      });
+
       it('and changes nothing for a daily task or a one-off', async () => {
         for (const rhythm of [DAILY, ONCE]) {
           expect(await lines(rhythm, 0)).toEqual([]);
@@ -974,7 +1050,7 @@ describe('TasksService', () => {
         .map((m) => m.content);
     const miss = (
       o: Partial<Goal>,
-      freeText?: string,
+      freeText = 'Not tonight.',
       reason = ExplanationReason.CHOSE_NOT_TO,
     ) => {
       goalRepo.findOne.mockResolvedValue(makeGoal(o));
@@ -995,7 +1071,7 @@ describe('TasksService', () => {
     it('reaches the mentor on a miss, trimmed and capped', async () => {
       await miss(DEAL);
       const [deal, ...rest] = systemLines();
-      expect(deal).toContain('What the goal takes from them: "sore legs"');
+      expect(deal).toContain('The price of the goal: "sore legs"');
       expect(deal).toContain(`"${'b'.repeat(200)}"`);
       expect(deal).toContain('not how they feel today');
       expect(rest).toEqual([]);
@@ -1005,11 +1081,19 @@ describe('TasksService', () => {
     it('sends one text, before the push line, once they asked to be pushed', async () => {
       await miss({ ...DEAL, pushLevel: 2 });
       const [deal, push, ...rest] = systemLines();
-      expect(deal).toContain('What the goal takes from them: "sore legs"');
+      expect(deal).toContain('The price of the goal: "sore legs"');
       expect(deal).not.toContain('What the goal gives them');
       // Opening on "still open" would leave no room for what they wrote.
       expect(push).toBe(pushHarderLine(2, 'deal'));
       expect(rest).toEqual([]);
+    });
+
+    // "Playing football with your son again comes at a price."
+    it('says nothing of a price when they only wrote a reward', async () => {
+      await miss({ benefitText: 'Energy back', pushLevel: 3 });
+      const sent = systemLines().join('\n');
+      expect(sent).toContain('What the goal gives them: "Energy back"');
+      expect(sent).not.toContain('price');
     });
 
     // "Couldn't" and "forgot" are the body, an emergency or a slip: what the
