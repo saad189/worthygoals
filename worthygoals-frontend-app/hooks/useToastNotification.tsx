@@ -1,7 +1,9 @@
 import React, { createContext, useContext, useState, ReactNode } from 'react';
+import { StyleSheet, View } from 'react-native';
 import { Snackbar } from 'react-native-paper';
-import { Colors, Palette } from '@/constants';
-import { useColorScheme } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Text from '@/components/ui/Text';
+import { useAppTheme } from './useAppTheme';
 
 // 🟢 Create Context
 interface ToastContextType {
@@ -14,23 +16,16 @@ const ToastContext = createContext<ToastContextType | undefined>(undefined);
 
 // 🟠 Toast Provider Component
 export const ToastProvider = ({ children }: { children: ReactNode }) => {
-    const colorScheme = useColorScheme();
-    const colors = Colors[colorScheme ?? 'light'];
+    const { colors, radius } = useAppTheme();
+    const { top } = useSafeAreaInsets();
 
     const [visible, setVisible] = useState(false);
     const [message, setMessage] = useState('');
-    // Opaque status colours with white text (all ≥ 5:1). The app mounts no
-    // PaperProvider, so Snackbar's text was MD3's near-white inverseOnSurface —
-    // drawn on the 12%-alpha "subtle" tints, every toast was near-invisible.
-    const [backgroundColor, setBackgroundColor] = useState<string>(Palette.infoBase);
+    const [isError, setIsError] = useState(false);
 
     const showToast = (msg: string, type: 'info' | 'success' | 'error' = 'info') => {
         setMessage(msg);
-        setBackgroundColor(
-            type === 'success' ? Palette.successBase :
-                type === 'error' ? Palette.errorBase :
-                    Palette.infoBase
-        );
+        setIsError(type === 'error');
         setVisible(true);
     };
 
@@ -42,17 +37,27 @@ export const ToastProvider = ({ children }: { children: ReactNode }) => {
         }}>
             {children}
 
-            {/* 🟢 Global Snackbar (Automatically renders) */}
-            <Snackbar
-                visible={visible}
-                onDismiss={() => setVisible(false)}
-                duration={3000}
-                style={{ backgroundColor, borderRadius: 12, alignSelf: 'center', width: '60%', alignItems: 'center' }}
-                theme={{ colors: { inverseOnSurface: colors.textWhite } }}
-                accessibilityLiveRegion="polite"
-            >
-                {message}
-            </Snackbar>
+            {/* 🟢 Global Snackbar (Automatically renders). At the top, because
+                screens keep their buttons at the bottom, and never touchable:
+                at the bottom it took the first tap of the button under it. */}
+            <View style={StyleSheet.absoluteFill} pointerEvents="none">
+                <Snackbar
+                    visible={visible}
+                    onDismiss={() => setVisible(false)}
+                    duration={3000}
+                    wrapperStyle={{ top, bottom: 'auto' }}
+                    style={{
+                        backgroundColor: isError ? colors.dangerColor : colors.text,
+                        borderRadius: radius.md,
+                        alignSelf: 'center',
+                        width: '60%',
+                        alignItems: 'center',
+                    }}
+                    accessibilityLiveRegion="polite"
+                >
+                    <Text color={isError ? 'textWhite' : 'textOnInk'}>{message}</Text>
+                </Snackbar>
+            </View>
         </ToastContext.Provider>
     );
 };
