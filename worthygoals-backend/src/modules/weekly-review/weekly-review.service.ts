@@ -61,9 +61,10 @@ const REASON_WORDS: Record<ExplanationReason, string> = {
 /**
  * Caller system line: what the counts count. "Read Ten Pages of History Daily"
  * with 2 completions was told "Two pages read. Aim for ten next week."
+ * "Read 12 books this year" with 3 was told "Three books this week".
  */
 const COUNTS_LINE =
-  'Each time counted is one day on which the user did the whole task the goal names. A number in the goal is the size of that task, not a count for the week. "Drink 8 glasses of water", done 3 times, is three days of eight glasses: never three glasses, and never short of eight. Speak of days or times, and never turn the goal\'s number into a target for next week.';
+  'Each time counted is one day on which the user did the whole task the goal names. A number in the goal is the size of that task, not a count for the week. "Drink 8 glasses of water", done 3 times, is three days of eight glasses: never three glasses, and never short of eight. Speak of days or times, and never turn the goal\'s number into a target for next week. If the number is instead a total to reach over a longer time ("Read 12 books this year"), each time is only one day of working towards it, and you do not know how far along they are: 3 times is three days of reading, never three books.';
 
 /** Caller system line, sent only when there are reasons to answer. */
 const REASONS_LINE =
