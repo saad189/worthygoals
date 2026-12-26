@@ -13,9 +13,10 @@ jest.mock('expo-router', () => ({
 }));
 
 let mockWeek = { weekStart: '', weekEnd: '' };
+let mockGoals: unknown[] = [];
 jest.mock('@/hooks/useWeeklyReview', () => ({
   useWeeklyReview: () => ({
-    review: { ...mockWeek, weekNumber: 52, onTrackCount: 0, totalGoals: 0, goals: [] },
+    review: { ...mockWeek, weekNumber: 52, onTrackCount: 0, totalGoals: 0, goals: mockGoals },
     loading: false,
     refreshing: false,
     error: null,
@@ -45,4 +46,39 @@ it('has a way back', () => {
   render(<ReviewScreen />);
   fireEvent.press(screen.getByRole('button', { name: 'Go back' }));
   expect(router.back).toHaveBeenCalled();
+});
+
+describe('why the week had skips', () => {
+  const row = (skipReasons?: { couldnt: number; forgot: number; chose_not_to: number }) => ({
+    goalId: 'g1',
+    title: 'Run',
+    mentorPersonalityId: 'marcus',
+    mentorName: 'Marcus',
+    thisWeekCount: 1,
+    lastWeekCount: 1,
+    delta: 0,
+    trend: 'flat',
+    danger: false,
+    commentary: 'Steady.',
+    skipReasons,
+  });
+  afterEach(() => (mockGoals = []));
+
+  it.each([
+    [{ couldnt: 0, forgot: 2, chose_not_to: 1 }, '3 skips: forgot twice, chose not to once.'],
+    [{ couldnt: 1, forgot: 0, chose_not_to: 3 }, "4 skips: chose not to 3 times, couldn't once."],
+    [{ couldnt: 0, forgot: 2, chose_not_to: 0 }, '2 skips: forgot twice.'],
+    [{ couldnt: 0, forgot: 1, chose_not_to: 0 }, '1 skip: forgot.'],
+  ])('%j', (counts, line) => {
+    mockGoals = [row(counts)];
+    render(<ReviewScreen />);
+    expect(screen.getByText(line)).toBeTruthy();
+  });
+
+  it.each([[{ couldnt: 0, forgot: 0, chose_not_to: 0 }], [undefined]])('says nothing for %j', (counts) => {
+    mockGoals = [row(counts)];
+    render(<ReviewScreen />);
+    expect(screen.getByText('Steady.')).toBeTruthy();
+    expect(screen.queryByText(/skip/)).toBeNull();
+  });
 });

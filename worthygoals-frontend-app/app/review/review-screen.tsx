@@ -40,6 +40,27 @@ function formatRange(startIso: string): string {
   }${sunday.getUTCDate()}`;
 }
 
+const REASON_WORDS = {
+  couldnt: "couldn't",
+  forgot: "forgot",
+  chose_not_to: "chose not to",
+} as const;
+
+const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`);
+
+/** "3 skips: forgot twice, chose not to once." The commonest first; null for none. */
+function skipLine(counts: GoalWeekRow["skipReasons"]): string | null {
+  const given = (Object.keys(REASON_WORDS) as (keyof typeof REASON_WORDS)[])
+    .map((reason) => ({ words: REASON_WORDS[reason], n: counts?.[reason] ?? 0 }))
+    .filter(({ n }) => n > 0)
+    .sort((a, b) => b.n - a.n);
+  const total = given.reduce((sum, { n }) => sum + n, 0);
+  if (total === 0) return null;
+  // A single skip needs no count: "1 skip: forgot."
+  if (total === 1) return `1 skip: ${given[0].words}.`;
+  return `${total} skips: ${given.map(({ words, n }) => `${words} ${times(n)}`).join(", ")}.`;
+}
+
 function TrendIcon({ trend, color }: { trend: WeekTrend; color: string }) {
   const path =
     trend === "up"
@@ -79,6 +100,8 @@ function GoalReviewRow({ row }: { row: GoalWeekRow }) {
       ? { color: accent, fontFamily: fonts.serifItalic, fontStyle: "italic" as const }
       : { color: colors.text };
 
+  const skips = skipLine(row.skipReasons);
+
   const deltaLabel =
     row.delta > 0 ? `+${row.delta}` : row.delta < 0 ? `${row.delta}` : "—";
 
@@ -101,6 +124,11 @@ function GoalReviewRow({ row }: { row: GoalWeekRow }) {
         </Text>
         <TrendIcon trend={row.trend} color={trendColor} />
       </View>
+      {skips ? (
+        <Text variant="muted" color="text" style={{ marginTop: space["2"] }}>
+          {skips}
+        </Text>
+      ) : null}
       <Text
         variant={isGoggs ? "mono" : "body"}
         style={[{ marginTop: space["2"] }, commentaryStyle, { borderRadius: radius.xs }]}
