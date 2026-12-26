@@ -17,7 +17,12 @@ import {
   TaskStatus,
 } from 'src/common/constants';
 import { UsersService } from '../users/users.service';
-import { dueOnDay, isoWeekday, localDay } from 'src/common/timezone';
+import {
+  addMonthsClamped,
+  dueOnDay,
+  isoWeekday,
+  localDay,
+} from 'src/common/timezone';
 import {
   firstDueOn,
   lockChains,
@@ -61,6 +66,15 @@ const spreadDays = (today: string, n: number): string => {
   return `[${days.sort().join(',')}]`;
 };
 
+/**
+ * The last day of this month and of the eleven after it. On Dec 26 "by October"
+ * came back as the October just gone, and was dropped as past.
+ */
+const monthEnds = (today: string): string =>
+  Array.from({ length: 12 }, (_, i) =>
+    addMonthsClamped(`${today.slice(0, 8)}31`, i),
+  ).join(', ');
+
 const buildProposalPrompt = (today: string) =>
   `You are a goal-structuring assistant. Today is ${WEEKDAYS[isoWeekday(today) - 1]}, ${today}. The user gives you a free-form ambition. Return a JSON object with exactly these fields — omit a field only if you genuinely cannot infer it:
 - title: string (concise, action-oriented, ≤60 chars)
@@ -68,11 +82,13 @@ const buildProposalPrompt = (today: string) =>
 - costText: string (what the user will have to give up or endure)
 - benefitText: string (the concrete reward when achieved)
 - failureText: string (what is lost if they quit)
-- deadline: ISO 8601 date string (YYYY-MM-DD), always in the future relative to today's date, if a timeframe is implied
+- deadline: ISO 8601 date string (YYYY-MM-DD), always in the future relative to today's date, if a timeframe is implied. A month or a day of the year means the next one still to come, next year's if this year's has passed. The coming months end on ${monthEnds(today)}. When they started, or how long they have been trying, is not a deadline: omit it
 - repeatRule: how often they will do it, if regularity is implied: {"frequency":"daily"}, {"frequency":"weekly","days":[...]} or, only if they say it is monthly, {"frequency":"monthly"}. days are ISO weekdays: ${WEEKDAYS.map((d, i) => `${i + 1} = ${d}`).join(', ')}. If the user names the days, use exactly those. If the user gives only a number of times a week, or no number and you pick one, use exactly these days: ${TIMES_A_WEEK.map((t, i) => `${t} a week ${spreadDays(today, i + 1)}`).join('; ')}
 - category: one of ${Object.values(GoalCategory).join(' | ')} (knowledge: reading, studying, learning a skill; spiritual: faith, prayer, meditation, gratitude; power: body, health, and anything that is neither of those, such as habits, money, work or people)
 
 The app shows costText, benefitText and failureText as the user's own words. Write each the way they would jot it down themselves: one short phrase naming something they would see or feel day to day, such as "Quiet evenings", "A song at my brother's table" or "The guitar back under the bed". Never "you", a full sentence, or an abstraction like "missed opportunity" or "improved health".
+
+Never add a currency or a unit the user did not write: "save five thousand" is "Save 5,000", not "Save $5,000", and "run six" is "Run six", not "Run 6 km".
 
 Return ONLY valid JSON — no prose, no markdown fences.`;
 

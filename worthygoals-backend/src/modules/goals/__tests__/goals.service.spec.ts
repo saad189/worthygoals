@@ -217,6 +217,22 @@ describe('GoalsService', () => {
       );
     });
 
+    // Dec 27 where the user is: "by October" is next year's, "by December" is not.
+    it('tells the model when each coming month ends', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2027-12-26T20:30:00Z'));
+      usersService.findByAccountSub.mockResolvedValue({
+        id: USER_ID,
+        timezone: 'Asia/Karachi',
+      });
+      gateway.chat.mockResolvedValue({ text: '{}' });
+      await service.propose(USER_SUB, { raw: 'Test' });
+      jest.useRealTimers();
+      const system = gateway.chat.mock.calls[0][0].messages[0].content;
+      expect(system).toMatch(
+        /end on 2027-12-31, 2028-01-31, 2028-02-29, .*, 2028-10-31, 2028-11-30\. /,
+      );
+    });
+
     it('strips a past or malformed deadline', async () => {
       gateway.chat
         .mockResolvedValueOnce({
