@@ -1,36 +1,54 @@
-import React, { forwardRef, useCallback, useMemo, useRef, useState } from 'react';
+import React, { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ScrollView,
+  Keyboard,
   StyleSheet,
   TouchableOpacity,
   View,
 } from 'react-native';
 import BottomSheet, {
   BottomSheetBackdrop,
-  BottomSheetView,
+  BottomSheetScrollView,
+  BottomSheetScrollViewMethods,
+  BottomSheetTextInput,
   BottomSheetBackdropProps,
 } from '@gorhom/bottom-sheet';
 import { MotiView } from 'moti';
+import { initialWindowMetrics } from 'react-native-safe-area-context';
+import { parseISO, startOfWeek } from 'date-fns';
 import { Button, MentorAvatar, Text } from '@/components/ui';
+import { MAX_SCALE } from '@/components/ui/Text';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { ExplainTaskPayload, ExplanationReason } from '@/models';
 import { personaBySlug, PersonalitySlug } from '@/constants/Personalities';
 import { triggerPersonalityHaptic, triggerSelectionHaptic } from '@/helpers/haptics';
 import { ordinal } from '@/helpers/Ordinal';
+import { pastDayLabel } from '@/helpers/DateUtil';
 
 // Hi-Fi flow ④ · screen 10 (FAILURE → WHICH ONE?). Each note says only what the
 // app actually does: a missed one-off returns tomorrow (tasks.service explain),
 // a recurring one rolls forward, and the task can be edited from goal detail.
 // Three verbs, three tones; "chose not to" is the honest one — it's accent-only (the same rust
 // as the stake in goal creation) and it triggers the seriousness check (screen 11).
+// `lateNote` is for a day already over, whose next task isn't tomorrow's.
 const REASONS: {
   value: ExplanationReason;
   label: string;
   note: string;
+  lateNote?: string;
   accent?: boolean;
 }[] = [
-  { value: 'couldnt', label: "Couldn't", note: "Body said no. It's back tomorrow — edit it smaller if you need to." },
-  { value: 'forgot', label: 'Forgot', note: "It's on tomorrow's list. Light ribbing." },
+  {
+    value: 'couldnt',
+    label: "Couldn't",
+    note: "Body said no. It's back tomorrow — edit it smaller if you need to.",
+    lateNote: 'Body said no. Edit the next one smaller if you need to.',
+  },
+  {
+    value: 'forgot',
+    label: 'Forgot',
+    note: "It's on tomorrow's list. Light ribbing.",
+    lateNote: 'It happens. Light ribbing.',
+  },
   { value: 'chose_not_to', label: 'Chose not to', note: 'The honest one.', accent: true },
 ];
 
@@ -42,8 +60,16 @@ const SERIOUSNESS_LINE: Record<PersonalitySlug, string> = {
   goggs: "I'M NOT WASTING MY BREATH ON A GOAL YOU DON'T WANT. SO — DO YOU?",
 };
 
+/** ExplainTaskDto.freeText's limit. */
+const NOTE_MAX = 2000;
+
 interface Props {
   taskTitle?: string;
+  /** The day the task belongs to ("YYYY-MM-DD"), when it can be an earlier one. */
+  taskDay?: string | null;
+  /** The goal's cost and reward, as the user wrote them. */
+  costText?: string | null;
+  benefitText?: string | null;
   personalityId?: string | null;
   submitting: boolean;
   mentorReaction?: string | null;
@@ -71,6 +97,9 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
   (
     {
       taskTitle,
+      taskDay,
+      costText,
+      benefitText,
       personalityId,
       submitting,
       mentorReaction,
@@ -83,12 +112,14 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
     },
     ref,
   ) => {
-    const { colors, space, radius, voice } = useAppTheme(personalityId ?? undefined);
+    const { colors, space, radius, voice, fonts, fontSizes } = useAppTheme(personalityId ?? undefined);
     const sheetRef = useRef<BottomSheet>(null);
+    const scrollRef = useRef<BottomSheetScrollViewMethods>(null);
     const [reason, setReason] = useState<ExplanationReason | null>(null);
+    const [note, setNote] = useState('');
     const [phase, setPhase] = useState<Phase>('pick');
 
-    const snapPoints = useMemo(() => ['68%'], []);
+    const snapPoints = useMemo(() => ['72%'], []);
 
     const persona = personaBySlug(personalityId ?? undefined);
     const mentorName = persona?.name ?? 'Your mentor';
@@ -101,11 +132,29 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
     React.useImperativeHandle(ref, () => ({
       open: () => {
         setReason(null);
+        setNote('');
         setPhase('pick');
+        scrollRef.current?.scrollTo({ y: 0, animated: false });
         sheetRef.current?.expand();
       },
       close: () => sheetRef.current?.close(),
     }));
+
+    // Pause and Let it go close the sheet before the answer is back, and it
+    // can be swiped away meanwhile. When the user's words read as a crisis the
+    // resources still have to be seen, so the sheet comes back up with them.
+    useEffect(() => {
+      if (safetyFlag) sheetRef.current?.expand();
+    }, [safetyFlag]);
+
+    // The note is under the reasons, below the fold on a small phone and under
+    // the keyboard once it's up: keep it and the button in view. Only there: the
+    // reaction and the resources are read from their top.
+    const revealNote = () => {
+      if (reason && phase === 'pick' && !showingReaction && !showingCrisis) {
+        scrollRef.current?.scrollToEnd();
+      }
+    };
 
     const renderBackdrop = useCallback(
       (props: BottomSheetBackdropProps) => (
@@ -122,8 +171,17 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
     // This miss's number within the week (prior recorded misses + this one).
     // From the 3rd on, every miss earns the check regardless of the reason —
     // the design's "3RD MISS THIS WEEK" trigger (screen 11).
-    const missNumber = missCountThisWeek + 1;
+    // A task from before this Monday is not a miss of this week.
+    const beforeThisWeek =
+      !!taskDay && parseISO(taskDay) < startOfWeek(new Date(), { weekStartsOn: 1 });
+    const missNumber = beforeThisWeek ? 1 : missCountThisWeek + 1;
     const missTriggered = missNumber >= 3;
+
+    const answer = (picked: ExplanationReason): ExplainTaskPayload => ({
+      reason: picked,
+      freeText: note.trim() || undefined,
+      personalityId: personalityId ?? undefined,
+    });
 
     const handleSubmit = () => {
       if (!reason) return;
@@ -135,7 +193,7 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
         return;
       }
       triggerPersonalityHaptic(personalityId);
-      onSubmit({ reason, personalityId: personalityId ?? undefined });
+      onSubmit(answer(reason));
     };
 
     // The three real outs on the seriousness check. All record the reason the
@@ -146,8 +204,7 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
     const handleSeriousCommit = (action: 'push' | 'pause' | 'let_go') => {
       triggerPersonalityHaptic(personalityId);
       onSubmit({
-        reason: reason ?? 'chose_not_to',
-        personalityId: personalityId ?? undefined,
+        ...answer(reason ?? 'chose_not_to'),
         ...(action === 'push' && { pushHarder: true }),
       });
       if (action === 'push') return;
@@ -155,10 +212,33 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
       onClose();
     };
 
+    const pastDay = pastDayLabel(taskDay);
+    const ownWords = [
+      ['What it takes', costText],
+      ['Why it matters', benefitText],
+    ].filter(([, words]) => !!words?.trim());
+
     const s = StyleSheet.create({
       content: { flex: 1, backgroundColor: colors.surface },
-      scroll: { padding: space['5'], paddingBottom: space['6'] },
+      pick: { padding: space['5'], paddingBottom: space['6'] },
       taskEyebrow: { marginTop: space['1'], marginBottom: space['5'] },
+      ownWords: { marginBottom: space['5'], gap: space['1'] },
+      note: {
+        borderWidth: 1,
+        borderColor: colors.border,
+        borderRadius: radius.md,
+        backgroundColor: colors.canvas,
+        color: colors.text,
+        fontFamily: fonts.sans,
+        fontSize: fontSizes.base,
+        padding: space['3'],
+        marginTop: space['2'],
+        marginBottom: space['3'],
+        minHeight: 72,
+        // Longer text scrolls inside, so the button stays in view above the keyboard.
+        maxHeight: 120,
+        textAlignVertical: 'top',
+      },
       option: {
         padding: space['4'],
         borderRadius: radius.md,
@@ -191,7 +271,7 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
         style={s.card}
       >
         <View style={s.mentorRow}>
-          <MentorAvatar mentor={personalityId ?? 'marcus'} size={32} />
+          <MentorAvatar mentor={personalityId ?? undefined} size={32} decorative={!showingCrisis} />
           <Text variant="eyebrow">{showingCrisis ? 'Resources' : mentorName}</Text>
         </View>
         <Text variant="body" style={showingCrisis ? s.crisisText : [voice, s.reactionText]}>
@@ -222,7 +302,7 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
           Do you actually want this?
         </Text>
         <View style={s.mentorRow}>
-          <MentorAvatar mentor={personalityId ?? 'marcus'} size={32} />
+          <MentorAvatar mentor={personalityId ?? undefined} size={32} decorative />
           <Text variant="eyebrow">{mentorName}</Text>
         </View>
         <Text variant="body" style={[voice, s.reactionText]}>
@@ -257,35 +337,62 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
         index={-1}
         snapPoints={snapPoints}
         // v5 defaults enableDynamicSizing to true, which adds a content-height
-        // detent and measures BottomSheetView's children. This sheet sizes from
-        // its snap point and its content is flex: 1 — keep the v4 behaviour.
+        // detent and measures the content. This sheet sizes from its snap point
+        // and its content is flex: 1 — keep the v4 behaviour.
         enableDynamicSizing={false}
         enablePanDownToClose
+        // The keyboard can push the sheet to full height: stop below the clock.
+        topInset={initialWindowMetrics?.insets.top ?? 0}
         // gorhom defaults the sheet to one accessible element ("Bottom Sheet"),
         // which hid every option from VoiceOver (and from the E2E flows).
         accessible={false}
         backdropComponent={renderBackdrop}
         onClose={onClose}
+        // However it closes, the keyboard goes with it.
+        onAnimate={(_from, to) => {
+          if (to === -1) Keyboard.dismiss();
+        }}
+        keyboardBlurBehavior="restore"
         handleIndicatorStyle={{ backgroundColor: colors.border }}
         backgroundStyle={{ backgroundColor: colors.surface }}
       >
         {/* The sheet's container is the whole window, so on a tab screen its
-            bottom strip sits under the tab bar: pad the content clear of it,
-            and let every view scroll, so the last option ("Pause this goal",
-            the hint) is never hidden — on a small phone it was. */}
-        <BottomSheetView style={[s.content, { paddingBottom: bottomInset }]}>
+            bottom strip sits under the tab bar: pad the content clear of it.
+            gorhom's scroll view, because its plain BottomSheetView takes the
+            content's full height and a ScrollView inside that never scrolls.
+            Keyed, so each view starts at its top. */}
+        <BottomSheetScrollView
+          key={showingReaction || showingCrisis ? 'result' : showingSerious ? 'serious' : 'pick'}
+          ref={scrollRef}
+          style={s.content}
+          contentContainerStyle={{ paddingBottom: bottomInset }}
+          keyboardShouldPersistTaps="handled"
+          onContentSizeChange={revealNote}
+          onLayout={revealNote}
+        >
           {showingReaction || showingCrisis ? (
-            <ScrollView>{renderReactionView()}</ScrollView>
+            renderReactionView()
           ) : showingSerious ? (
-            <ScrollView>{renderSeriousView()}</ScrollView>
+            renderSeriousView()
           ) : (
-            <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
+            <View style={s.pick}>
               <Text variant="display">Which one is it?</Text>
               <Text variant="eyebrow" style={s.taskEyebrow} numberOfLines={1}>
-                {(taskTitle ?? 'Task').toUpperCase()} · NOT TODAY
+                {(taskTitle ?? 'Task').toUpperCase()} ·{' '}
+                {pastDay ? `NOT ON ${pastDay.toUpperCase()}` : 'NOT TODAY'}
               </Text>
 
-              {REASONS.map(({ value, label, note, accent }) => {
+              {ownWords.length > 0 ? (
+                <View style={s.ownWords}>
+                  {ownWords.map(([label, words]) => (
+                    <Text key={label} variant="muted" numberOfLines={2}>
+                      {label}: {words?.trim()}
+                    </Text>
+                  ))}
+                </View>
+              ) : null}
+
+              {REASONS.map(({ value, label, note: line, lateNote, accent }) => {
                 const selected = reason === value;
                 const ring = accent ? colors.primary : colors.text;
                 return (
@@ -307,11 +414,29 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
                       {label}
                     </Text>
                     <Text variant="muted" style={{ marginTop: 2 }}>
-                      {note}
+                      {pastDay ? (lateNote ?? line) : line}
                     </Text>
                   </TouchableOpacity>
                 );
               })}
+
+              {reason ? (
+                <View>
+                  <Text variant="eyebrow">Tell me why · optional</Text>
+                  {/* gorhom's own input: the sheet rises above the keyboard only
+                      for this one. Same growth limit as ui/TextInput. */}
+                  <BottomSheetTextInput
+                    style={s.note}
+                    accessibilityLabel="Tell me why, optional"
+                    maxFontSizeMultiplier={MAX_SCALE.body}
+                    value={note}
+                    onChangeText={setNote}
+                    editable={!submitting}
+                    multiline
+                    maxLength={NOTE_MAX}
+                  />
+                </View>
+              ) : null}
 
               <Button
                 label="That's the truth"
@@ -320,12 +445,14 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
                 disabled={!reason || submitting}
                 style={{ marginTop: space['2'] }}
               />
-              <Text variant="muted" style={s.hint}>
-                no shortcuts here · pick one
-              </Text>
-            </ScrollView>
+              {reason ? null : (
+                <Text variant="muted" style={s.hint}>
+                  no shortcuts here · pick one
+                </Text>
+              )}
+            </View>
           )}
-        </BottomSheetView>
+        </BottomSheetScrollView>
       </BottomSheet>
     );
   },

@@ -148,6 +148,51 @@ describe('WeeklyReviewService', () => {
     expect(review.goals[0].commentary).not.toContain('commentary from');
   });
 
+  describe('why the week had skips', () => {
+    const skip = (reason: string, daysAgo = 0) => ({
+      ...completionAt(daysAgo),
+      reason,
+      freeText: 'my private reason',
+    });
+    const withSkips = (...explanations: object[]) =>
+      ({
+        id: 'g7',
+        title: 'run',
+        tasks: [{ completions: [completionAt(0)], explanations }],
+      }) as any;
+
+    it("counts this week's reasons, for the app and the mentor, never the words", async () => {
+      goalRepo.find.mockResolvedValue([
+        withSkips(
+          skip('forgot'),
+          skip('forgot'),
+          skip('chose_not_to'),
+          skip('couldnt', 7), // last week's
+        ),
+      ]);
+      const review = await service.getReview(USER_SUB);
+
+      expect(review.goals[0].skipReasons).toEqual({
+        couldnt: 0,
+        forgot: 2,
+        chose_not_to: 1,
+      });
+      const [request] = gateway.chat.mock.calls[0];
+      expect(request.messages.at(-1).content).toContain(
+        'Reasons given for the skips: forgot: 2, chose not to: 1.',
+      );
+      expect(JSON.stringify([review, request])).not.toContain('private');
+    });
+
+    it('says nothing about reasons in a week without skips', async () => {
+      goalRepo.find.mockResolvedValue([withSkips()]);
+      await service.getReview(USER_SUB);
+      expect(gateway.chat.mock.calls[0][0].messages).toEqual([
+        { role: 'user', content: expect.stringMatching(/Trend: up\.$/) },
+      ]);
+    });
+  });
+
   // QA-34: 0 done + 2 skips is trend `flat` (0 vs 0), and Lyra said
   // "A steady week. That counts too."
   describe('a week with nothing done', () => {

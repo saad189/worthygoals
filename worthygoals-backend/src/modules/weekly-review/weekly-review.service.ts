@@ -2,7 +2,7 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Goal } from 'src/database/models';
-import { GoalStatus } from 'src/common/constants';
+import { ExplanationReason, GoalStatus } from 'src/common/constants';
 import { AiGatewayService } from 'src/core/ai/gateway/ai-gateway.service';
 import { UsersService } from '../users/users.service';
 import {
@@ -13,6 +13,7 @@ import {
 } from 'src/common/timezone';
 import {
   GoalWeekRowDto,
+  SkipReasonsDto,
   WeeklyReviewDto,
   WeekTrend,
 } from './dto/weekly-review.dto';
@@ -44,6 +45,16 @@ const FALLBACK: Record<string, Record<WeekTrend | 'none', string>> = {
     down: 'YOU SLIPPED. NO EXCUSES. GET BACK ON IT.',
   },
 };
+
+const REASON_WORDS: Record<ExplanationReason, string> = {
+  [ExplanationReason.COULDNT]: "couldn't",
+  [ExplanationReason.FORGOT]: 'forgot',
+  [ExplanationReason.CHOSE_NOT_TO]: 'chose not to',
+};
+
+/** Caller system line, sent only when there are reasons to answer. */
+const REASONS_LINE =
+  'The summary ends with the reasons the user gave for the skips. Let your reply answer that pattern, in plain words and without blame: "couldn\'t" means something got in their way, not a lack of will; "forgot" means it slipped their mind; "chose not to" means they decided it.';
 
 const DEFAULT_PERSONALITY = 'marcus';
 const DEFAULT_MENTOR_NAME = 'Marcus';
@@ -114,9 +125,15 @@ export class WeeklyReviewService {
     ).length;
 
     // Explanations are the "Not today" answers — the misses the user owned up to.
-    const skipsThisWeek = (goal.tasks ?? [])
+    const skips = (goal.tasks ?? [])
       .flatMap((t) => t.explanations ?? [])
-      .filter((e) => inRange(new Date(e.createdAt), weekStart, weekEnd)).length;
+      .filter((e) => inRange(new Date(e.createdAt), weekStart, weekEnd));
+    const skipReasons: SkipReasonsDto = {
+      couldnt: 0,
+      forgot: 0,
+      chose_not_to: 0,
+    };
+    for (const { reason } of skips) skipReasons[reason]++;
 
     const delta = thisWeekCount - lastWeekCount;
     const trend: WeekTrend = delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat';
@@ -131,7 +148,8 @@ export class WeeklyReviewService {
       goal.title,
       thisWeekCount,
       lastWeekCount,
-      skipsThisWeek,
+      skips.length,
+      skipReasons,
       trend,
     );
 
@@ -143,6 +161,7 @@ export class WeeklyReviewService {
       thisWeekCount,
       lastWeekCount,
       delta,
+      skipReasons,
       trend,
       danger,
       commentary,
@@ -156,15 +175,23 @@ export class WeeklyReviewService {
     thisWeekCount: number,
     lastWeekCount: number,
     skipsThisWeek: number,
+    skipReasons: SkipReasonsDto,
     trend: WeekTrend,
   ): Promise<string> {
     const key = thisWeekCount === 0 ? 'none' : trend;
     const fallback =
       FALLBACK[personalityId]?.[key] ?? FALLBACK[DEFAULT_PERSONALITY][key];
 
+    // Counts only. What the user wrote about a skip stays out of this prompt.
+    const reasons = Object.values(ExplanationReason)
+      .filter((r) => skipReasons[r] > 0)
+      .map((r) => `${REASON_WORDS[r]}: ${skipReasons[r]}`)
+      .join(', ');
+
     const summary =
       `Goal: ${goalTitle}. This week: ${thisWeekCount} completion(s), ` +
-      `${skipsThisWeek} skip(s); last week: ${lastWeekCount}. Trend: ${trend}.`;
+      `${skipsThisWeek} skip(s); last week: ${lastWeekCount}. Trend: ${trend}.` +
+      (reasons ? ` Reasons given for the skips: ${reasons}.` : '');
 
     try {
       const result = await this.gateway.chat({
@@ -172,7 +199,12 @@ export class WeeklyReviewService {
         feature: 'weekly-review',
         personalityId,
         event: 'weekly.review',
-        messages: [{ role: 'user', content: summary }],
+        messages: [
+          ...(reasons
+            ? [{ role: 'system' as const, content: REASONS_LINE }]
+            : []),
+          { role: 'user', content: summary },
+        ],
       });
       const text = result.text?.trim();
       return text && text.length > 0 ? text : fallback;

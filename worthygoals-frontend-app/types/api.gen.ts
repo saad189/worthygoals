@@ -1249,6 +1249,11 @@ export interface components {
             memoryPictureId?: string;
             /** @description Personality ID for mentor reaction generation */
             personalityId?: string;
+            /**
+             * @description When the user answered, for an answer sent late (offline). Ignored, in favour of now, if it is in the future, before the task existed, or over 7 days old
+             * @example 2026-06-01T21:30:00.000Z
+             */
+            answeredAt?: string;
         };
         TaskCompletionResponseDto: {
             data: components["schemas"]["TaskCompletion"];
@@ -1265,6 +1270,11 @@ export interface components {
             personalityId?: string;
             /** @description Seriousness check "Push harder": raise this goal's push level (capped) before the mentor reacts */
             pushHarder?: boolean;
+            /**
+             * @description When the user answered, for an answer sent late (offline). Ignored, in favour of now, if it is in the future, before the task existed, or over 7 days old
+             * @example 2026-06-01T21:30:00.000Z
+             */
+            answeredAt?: string;
         };
         TaskExplanationResponseDto: {
             data: components["schemas"]["TaskExplanation"];
@@ -1300,6 +1310,11 @@ export interface components {
             weekCompletions: number[];
             goals: components["schemas"]["GoalSummaryDto"][];
             todayProgress: components["schemas"]["TodayProgressDto"];
+            /**
+             * @description Repeating tasks left unanswered on the user's previous day, in active
+             *     goals. Not part of todayProgress or the goals' today counts.
+             */
+            yesterdaysTasks?: components["schemas"]["TaskSummaryDto"][];
         };
         RegisterTokenDto: {
             /** @example ExponentPushToken[xxxxxxxxxxxxxxxxxxxxxx] */
@@ -1382,6 +1397,11 @@ export interface components {
              */
             mediaId?: string;
         };
+        SkipReasonsDto: {
+            couldnt: number;
+            forgot: number;
+            chose_not_to: number;
+        };
         GoalWeekRowDto: {
             goalId: string;
             title: string;
@@ -1394,6 +1414,8 @@ export interface components {
             lastWeekCount: number;
             /** @description thisWeekCount − lastWeekCount. */
             delta: number;
+            /** @description This week's skips by the reason given. Counts only: never what the user wrote. */
+            skipReasons?: components["schemas"]["SkipReasonsDto"];
             /** @enum {string} */
             trend: "up" | "flat" | "down";
             /** @description No completions this week — the row to talk about. */

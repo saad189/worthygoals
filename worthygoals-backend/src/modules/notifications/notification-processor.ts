@@ -65,6 +65,12 @@ export class NotificationProcessor extends WorkerHost {
 
     const tz = await this.notifService.userTimezone(userId);
 
+    // Before anything is logged as sent, so the right hour still has its slot.
+    if (!this.notifService.isSlotTime(kind, tz)) {
+      this.logger.debug(`User ${userId}: not the hour for ${kind} — skipped`);
+      return;
+    }
+
     // Decided now, not when the job was queued a day ago: what the user has
     // left today is only known at send time.
     const resolved = await this.resolveKind(userId, kind, tz);
@@ -241,14 +247,16 @@ export class NotificationProcessor extends WorkerHost {
    *   tasks have a day, not a time, so the 20:00 slot is when it fires);
    *   `evening_check_in` once they're all answered; nothing on an empty day.
    * - weekly review: only with an active goal to review.
-   * - re_engage: lapse detection already decided.
+   * - re_engage: only if they are still quiet and did not pause everything.
    */
   private async resolveKind(
     userId: number,
     kind: NotificationJobKind,
     tz: string,
   ): Promise<NotificationJobKind | null> {
-    if (kind === 're_engage') return kind;
+    if (kind === 're_engage') {
+      return (await this.notifService.shouldReEngage(userId)) ? kind : null;
+    }
     const today = await this.notifService.todayWork(userId, tz);
     switch (kind) {
       case 'weekly_review':

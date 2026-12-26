@@ -9,6 +9,8 @@ export interface TaskItem {
   description?: string;
   status: TaskStatus;
   dueDate?: string;
+  /** The user's calendar day this task belongs to ("YYYY-MM-DD"). */
+  dueOn?: string | null;
   repeatFrequency: TaskRepeatFrequency;
   occurrenceIndex: number;
   parentTaskId?: string;
@@ -29,6 +31,8 @@ export interface CompleteTaskPayload {
   reflection?: string;
   memoryPictureId?: string;
   personalityId?: string;
+  /** The day it counts for, when that isn't today (ISO). */
+  answeredAt?: string;
 }
 
 export interface ExplainTaskPayload {
@@ -37,6 +41,8 @@ export interface ExplainTaskPayload {
   personalityId?: string;
   /** Seriousness check "Push harder": raises this goal's push level. */
   pushHarder?: boolean;
+  /** The day it counts for, when that isn't today (ISO). */
+  answeredAt?: string;
 }
 
 export interface TaskActionResponse<T> {

@@ -5,6 +5,7 @@ import { enqueueComplete, isAlreadyDone, isRetryable } from '@/helpers/taskOutbo
 import { syncPushToken } from '@/services/push.service';
 import { CompleteTaskPayload } from '@/models';
 import { markTaskStatus } from '@/hooks/useTasks';
+import { endOfPastDay } from '@/helpers/DateUtil';
 import { track, trackTaskAnswered } from '@/services/observability';
 
 export function useCompleteTask(
@@ -16,7 +17,7 @@ export function useCompleteTask(
   const submittedAt = useRef(0);
 
   const mutation = useMutation({
-    mutationFn: ({ taskId, payload }: { taskId: string; payload: CompleteTaskPayload }) =>
+    mutationFn: ({ taskId, payload }: { taskId: string; payload: CompleteTaskPayload; answeredAt: number }) =>
       tasksService.complete(taskId, payload),
     onMutate: ({ taskId }) => markTaskStatus(queryClient, taskId, 'completed'),
     onSuccess: (response, { taskId }) => {
@@ -36,13 +37,13 @@ export function useCompleteTask(
       if (wasSafetyFlag) setSafetyFlag(true);
       onSuccess?.(taskId, !!reactionText || wasSafetyFlag);
     },
-    onError: async (err, { taskId, payload }) => {
-      // Only an unanswered request or a server failure is queued for retry.
+    onError: async (err, { taskId, payload, answeredAt }) => {
+      // Only what isRetryable() says can still succeed is queued for retry.
       // A 409 means the server already has it; any other 4xx is final, so the
       // optimistic status is rolled back to the server's truth instead of
       // being queued (and re-sent) forever.
       if (isRetryable(err)) {
-        await enqueueComplete(taskId, payload);
+        await enqueueComplete(taskId, payload, answeredAt);
       } else if (!isAlreadyDone(err)) {
         queryClient.invalidateQueries({ queryKey: ['tasks'] });
         queryClient.invalidateQueries({ queryKey: ['dashboard'] });
@@ -51,11 +52,14 @@ export function useCompleteTask(
     },
   });
 
+  // `day` is the task's own ("YYYY-MM-DD"): an answer for an earlier one counts there.
   const complete = useCallback(
-    (taskId: string, payload: CompleteTaskPayload) => {
+    (taskId: string, answer: CompleteTaskPayload, day?: string | null) => {
       submittedAt.current = Date.now();
+      const answeredAt = endOfPastDay(day);
+      const payload = answeredAt ? { ...answer, answeredAt } : answer;
       void trackTaskAnswered({ outcome: 'done' });
-      mutation.mutate({ taskId, payload });
+      mutation.mutate({ taskId, payload, answeredAt: submittedAt.current });
     },
     [mutation],
   );

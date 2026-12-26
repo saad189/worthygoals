@@ -11,22 +11,54 @@ import React from "react";
 import { View, StyleSheet, RefreshControl, ViewStyle } from "react-native";
 import { router } from "expo-router";
 import Svg, { Path } from "react-native-svg";
-import { Screen, Text, Card, Button, MentorAvatar } from "@/components/ui";
+import { Screen, Text, Card, Button, Header, MentorAvatar } from "@/components/ui";
 import { useAppTheme } from "@/hooks/useAppTheme";
 import { useWeeklyReview } from "@/hooks/useWeeklyReview";
 import { ROUTE_NAMES } from "@/constants/Routes";
 import type { GoalWeekRow, WeekTrend } from "@/models";
 
-function formatRange(startIso: string, endIso: string): string {
-  const start = new Date(startIso);
-  const end = new Date(endIso);
-  if (isNaN(start.getTime()) || isNaN(end.getTime())) return "";
+/**
+ * "DEC 21 — 27", Monday to Sunday. weekStart is Monday's midnight in the zone
+ * the server holds for the user. Read in the phone's zone, before the two agree
+ * (useTimezoneSync), a week ending 23:59 spilled into an eighth day. So this
+ * takes only which Monday it is, and counts the days from there.
+ */
+function formatRange(startIso: string): string {
+  const monday = new Date(startIso);
+  if (isNaN(monday.getTime())) return "";
+  // Any zone's Monday midnight is within 14 hours of UTC's: step to midweek,
+  // then back to that week's Monday. UTC from here on, as a plain calendar.
+  monday.setUTCDate(monday.getUTCDate() + 3);
+  monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
+  const sunday = new Date(monday);
+  sunday.setUTCDate(monday.getUTCDate() + 6);
   const month = (d: Date) =>
-    d.toLocaleDateString(undefined, { month: "short" }).toUpperCase();
-  const sameMonth = start.getMonth() === end.getMonth();
-  return sameMonth
-    ? `${month(start)} ${start.getDate()} — ${end.getDate()}`
-    : `${month(start)} ${start.getDate()} — ${month(end)} ${end.getDate()}`;
+    d.toLocaleDateString(undefined, { month: "short", timeZone: "UTC" }).toUpperCase();
+  const sameMonth = monday.getUTCMonth() === sunday.getUTCMonth();
+  return `${month(monday)} ${monday.getUTCDate()} — ${
+    sameMonth ? "" : `${month(sunday)} `
+  }${sunday.getUTCDate()}`;
+}
+
+const REASON_WORDS = {
+  couldnt: "couldn't",
+  forgot: "forgot",
+  chose_not_to: "chose not to",
+} as const;
+
+const times = (n: number) => (n === 1 ? "once" : n === 2 ? "twice" : `${n} times`);
+
+/** "3 skips: forgot twice, chose not to once." The commonest first; null for none. */
+function skipLine(counts: GoalWeekRow["skipReasons"]): string | null {
+  const given = (Object.keys(REASON_WORDS) as (keyof typeof REASON_WORDS)[])
+    .map((reason) => ({ words: REASON_WORDS[reason], n: counts?.[reason] ?? 0 }))
+    .filter(({ n }) => n > 0)
+    .sort((a, b) => b.n - a.n);
+  const total = given.reduce((sum, { n }) => sum + n, 0);
+  if (total === 0) return null;
+  // A single skip needs no count: "1 skip: forgot."
+  if (total === 1) return `1 skip: ${given[0].words}.`;
+  return `${total} skips: ${given.map(({ words, n }) => `${words} ${times(n)}`).join(", ")}.`;
 }
 
 function TrendIcon({ trend, color }: { trend: WeekTrend; color: string }) {
@@ -68,6 +100,8 @@ function GoalReviewRow({ row }: { row: GoalWeekRow }) {
       ? { color: accent, fontFamily: fonts.serifItalic, fontStyle: "italic" as const }
       : { color: colors.text };
 
+  const skips = skipLine(row.skipReasons);
+
   const deltaLabel =
     row.delta > 0 ? `+${row.delta}` : row.delta < 0 ? `${row.delta}` : "—";
 
@@ -90,6 +124,11 @@ function GoalReviewRow({ row }: { row: GoalWeekRow }) {
         </Text>
         <TrendIcon trend={row.trend} color={trendColor} />
       </View>
+      {skips ? (
+        <Text variant="muted" color="text" style={{ marginTop: space["2"] }}>
+          {skips}
+        </Text>
+      ) : null}
       <Text
         variant={isGoggs ? "mono" : "body"}
         style={[{ marginTop: space["2"] }, commentaryStyle, { borderRadius: radius.xs }]}
@@ -106,7 +145,7 @@ const ReviewScreen = () => {
 
   const goals = review?.goals ?? [];
   const eyebrow = review
-    ? `WEEK ${review.weekNumber} · ${formatRange(review.weekStart, review.weekEnd)}`
+    ? `WEEK ${review.weekNumber} · ${formatRange(review.weekStart)}`
     : "WEEKLY REVIEW";
   const sub = review
     ? `${review.onTrackCount} of ${review.totalGoals} on track`
@@ -123,10 +162,12 @@ const ReviewScreen = () => {
       <View style={{ paddingHorizontal: space["5"] }}>
         {/* Header — eyebrow over the editorial "review." line, then the tally. */}
         <View style={styles.header}>
-          <Text variant="eyebrow">{eyebrow}</Text>
-          <Text variant="display" style={{ marginTop: space["1"] }}>
-            review.
-          </Text>
+          <Header
+            eyebrow={eyebrow}
+            title="review."
+            onBack={() => router.back()}
+            style={{ marginBottom: 0 }}
+          />
           {sub ? (
             <Text variant="muted" style={{ marginTop: space["1"] }}>
               {sub}

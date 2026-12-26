@@ -1,8 +1,17 @@
-import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from 'react';
 import { BottomTabBarHeightContext } from '@react-navigation/bottom-tabs';
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   FlatList,
   StyleSheet,
   TouchableOpacity,
@@ -12,6 +21,7 @@ import {
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { ParamListBase } from '@react-navigation/native';
+import { addDays, format, parseISO, startOfWeek } from 'date-fns';
 
 import { Button, Header, Screen, Text } from '@/components/ui';
 import CompletionSheet, { CompletionSheetHandle } from '@/components/CompletionSheet';
@@ -55,6 +65,21 @@ const AWAY_COPY: Partial<Record<GoalStatus, { title: string; body: string; cta: 
   },
 };
 
+// Calendar days as "YYYY-MM-DD", like the server's dueOn, so they compare as
+// strings. The device's zone is the user's zone (useTimezoneSync).
+const ymd = (d: Date) => format(d, 'yyyy-MM-dd');
+
+/** The day of a task that isn't due yet, in words; null once it can be answered. */
+const laterDay = (task: TaskItem, today: string): string | null => {
+  if (!task.dueOn || task.dueOn <= today) return null;
+  if (task.dueOn === ymd(addDays(parseISO(today), 1))) return 'tomorrow';
+  return parseISO(task.dueOn).toLocaleDateString(undefined, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  });
+};
+
 export default function GoalListScreen() {
   const { colors, space, radius } = useAppTheme();
   const navigation = useNavigation<StackNavigationProp<ParamListBase>>();
@@ -86,26 +111,41 @@ export default function GoalListScreen() {
   );
 
   // On the WG roster `slug === personalityId`, so the goal's mentor slug is the
-  // personality the completion sheets should react in. Falls back to null →
-  // sheets default to Marcus.
+  // personality the completion sheets should react in. Null when it
+  // isn't known; the sheets then say "your mentor".
   const personalityId = useMemo(() => {
     if (!selectedGoal?.mentorId) return null;
     return mentors.find((m: Mentor) => m.id === selectedGoal.mentorId)?.slug ?? null;
   }, [mentors, selectedGoal]);
 
+  // Read on every render, and again on foreground: the tab stays mounted
+  // overnight, and "tomorrow" has to become answerable in the morning.
+  const today = ymd(new Date());
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') rerender();
+    });
+    return () => sub.remove();
+  }, []);
+
+  // A paused or let-go goal's tasks are history until it's back in play, and
+  // the next occurrence of a repeating task exists before its day comes.
+  const goalInPlay = selectedGoal?.status === 'active';
+  const canAnswer = (task: TaskItem) =>
+    task.status === 'pending' && goalInPlay && !laterDay(task, today);
+
   // Misses already recorded this week for the selected goal (Monday-start, the
   // weekly-review convention). From the 3rd miss on, the explanation sheet
   // escalates to the seriousness check whatever the reason — "3RD MISS THIS
   // WEEK" (screen 11).
+  // By the task's own day: updatedAt moves whenever an old miss is edited.
   const missCountThisWeek = useMemo(() => {
-    const weekStart = new Date();
-    const day = weekStart.getDay(); // 0=Sun
-    weekStart.setDate(weekStart.getDate() - (day === 0 ? 6 : day - 1));
-    weekStart.setHours(0, 0, 0, 0);
+    const weekStart = ymd(startOfWeek(parseISO(today), { weekStartsOn: 1 }));
     return tasks.filter(
-      (t: TaskItem) => t.status === 'skipped' && new Date(t.updatedAt) >= weekStart,
+      (t: TaskItem) => t.status === 'skipped' && !!t.dueOn && t.dueOn >= weekStart,
     ).length;
-  }, [tasks]);
+  }, [tasks, today]);
 
   const openEdit = (kind: 'goal' | 'task', id: string, goalId?: string) =>
     navigation.navigate(ROUTE_NAMES.GOAL.self as any, {
@@ -158,6 +198,15 @@ export default function GoalListScreen() {
       setActiveTask(null);
     }
   });
+
+  // Pause and Let it go close the sheet before the server has read the note. If
+  // it reads as a crisis the sheet comes back up, but not once the user has left
+  // the goal or the tab: then say it over whatever they are looking at.
+  useEffect(() => {
+    if (explanationSafety && (!explanationRef.current || !navigation.isFocused())) {
+      Alert.alert('Resources', explanationReaction ?? undefined);
+    }
+  }, [explanationSafety]);
 
   // Reset state on OPEN, never on gorhom's onClose — that callback fires
   // spuriously (incl. several times on mount), so tying cleanup to it wiped the
@@ -213,7 +262,7 @@ export default function GoalListScreen() {
   useEffect(() => {
     const task = linkTaskId && tasks.find((t: TaskItem) => t.id === linkTaskId);
     if (!task) return;
-    if (task.status === 'pending') setAskTask(task);
+    if (canAnswer(task)) setAskTask(task);
     router.setParams({ goalId: undefined, taskId: undefined });
   }, [linkTaskId, tasks]);
 
@@ -342,10 +391,9 @@ export default function GoalListScreen() {
   }, [s, space]);
 
   // ── Task card (drilled-in level) ──
-  const goalInPlay = selectedGoal?.status === 'active';
   const renderTask = useCallback(({ item }: { item: TaskItem }) => {
-    // A paused or let-go goal's tasks are history until it's back in play.
-    const isPending = item.status === 'pending' && goalInPlay;
+    const answerable = canAnswer(item);
+    const later = item.status === 'pending' && goalInPlay ? laterDay(item, today) : null;
     const badgeColor =
       item.status === 'completed'
         ? colors.notificationSuccess
@@ -353,15 +401,17 @@ export default function GoalListScreen() {
         ? colors.notificationInfo
         : colors.canvas;
 
-    // A pending task opens the screen-08 "Did you do it?" moment — the binary
+    // An answerable task opens the screen-08 "Did you do it?" moment — the binary
     // lives there, not on inline row buttons (flow ④ interception).
     return (
       <TouchableOpacity
         style={s.card}
-        disabled={!isPending}
+        disabled={!answerable}
         onPress={() => setAskTask(item)}
         accessibilityRole="button"
-        accessibilityLabel={isPending ? `Answer for ${item.title}` : item.title}
+        accessibilityLabel={
+          answerable ? `Answer for ${item.title}` : [item.title, later].filter(Boolean).join(', ')
+        }
       >
         <Text variant="title">{item.title}</Text>
         {item.description ? (
@@ -377,13 +427,9 @@ export default function GoalListScreen() {
         </View>
 
         <View style={s.cardFooter}>
-          {isPending ? (
-            <Text variant="eyebrow" color="textMuted">
-              tap to answer ›
-            </Text>
-          ) : (
-            <View />
-          )}
+          <Text variant="eyebrow" color="textMuted">
+            {answerable ? 'tap to answer ›' : later}
+          </Text>
           <TouchableOpacity
             onPress={() => openEdit('task', item.id, item.goalId)}
             accessibilityRole="button"
@@ -397,7 +443,7 @@ export default function GoalListScreen() {
         </View>
       </TouchableOpacity>
     );
-  }, [s, space, colors, goalInPlay]);
+  }, [s, space, colors, goalInPlay, today]);
 
   // ── Drilled-in view: one goal's tasks ──
   if (selectedGoal) {
@@ -511,6 +557,7 @@ export default function GoalListScreen() {
         <DidYouDoIt
           visible={!!askTask}
           taskTitle={askTask?.title}
+          taskDay={askTask?.dueOn}
           personalityId={personalityId}
           onYes={() => askTask && answerYes(askTask)}
           onNotToday={() => askTask && answerNotToday(askTask)}
@@ -527,7 +574,7 @@ export default function GoalListScreen() {
           safetyFlag={completionSafety}
           onSubmit={(payload) => {
             const t = actingTaskRef.current;
-            if (t) complete(t.id, payload);
+            if (t) complete(t.id, payload, t.dueOn);
           }}
           onClose={() => completionRef.current?.close()}
         />
@@ -536,6 +583,9 @@ export default function GoalListScreen() {
           ref={explanationRef}
           bottomInset={tabBarHeight}
           taskTitle={activeTask?.title}
+          taskDay={activeTask?.dueOn}
+          costText={selectedGoal.costText}
+          benefitText={selectedGoal.benefitText}
           personalityId={personalityId}
           submitting={explaining}
           mentorReaction={explanationReaction}
@@ -543,7 +593,7 @@ export default function GoalListScreen() {
           missCountThisWeek={missCountThisWeek}
           onSubmit={(payload) => {
             const t = actingTaskRef.current;
-            if (t) explain(t.id, payload);
+            if (t) explain(t.id, payload, t.dueOn);
           }}
           onGoalAction={(action) =>
             setStatus(selectedGoal.id, action === 'pause' ? 'paused' : 'archived')

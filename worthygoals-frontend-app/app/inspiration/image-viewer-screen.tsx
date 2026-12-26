@@ -6,10 +6,10 @@ import { BlurView } from 'expo-blur';
 import { useRoute, useNavigation } from '@react-navigation/native';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { BoardItem } from '@/models';
+import { Icon } from '@/components/ui';
+import { moodFor } from '@/constants/Moods';
 
 const { width, height } = Dimensions.get('window');
-
-const MOOD_EMOJI: Record<number, string> = { 1: '😣', 2: '😐', 3: '🙂', 4: '🔥' };
 
 const CardDetailModal = () => {
   const { colors, space, radius } = useAppTheme();
@@ -53,13 +53,19 @@ const CardDetailModal = () => {
         >
           {item.type === 'milestone' ? (
             <>
-              <Text style={styles.milestoneEmoji}>
-                {item.milestoneKind === 'goal_completed'
-                  ? '🏆'
-                  : item.milestoneKind === 'streak_30'
-                  ? '⚡'
-                  : '🔥'}
-              </Text>
+              <View style={styles.milestoneIcon}>
+                <Icon
+                  name={
+                    item.milestoneKind === 'goal_completed'
+                      ? 'trophy'
+                      : item.milestoneKind === 'streak_30'
+                      ? 'bolt'
+                      : 'fire'
+                  }
+                  size={48}
+                  color="primary"
+                />
+              </View>
               <Text style={[styles.title, { color: colors.text }]}>
                 {item.goalTitle}
               </Text>
@@ -72,9 +78,9 @@ const CardDetailModal = () => {
           ) : (
             <>
               <View style={styles.row}>
-                <Text style={styles.moodEmoji}>
-                  {MOOD_EMOJI[item.moodScore ?? 3]}
-                </Text>
+                <View accessible accessibilityLabel={`Mood: ${moodFor(item.moodScore).label}`}>
+                  <Icon name={moodFor(item.moodScore).icon} size={24} />
+                </View>
                 {item.goalTitle ? (
                   <Text
                     style={[styles.goalLabel, { color: colors.primary }]}
@@ -118,6 +124,7 @@ const CardDetailModal = () => {
 
         <Pressable
           onPress={close}
+          accessibilityRole="button"
           style={[styles.closeBtn, { backgroundColor: colors.canvas }]}
         >
           <Text style={[styles.closeLabel, { color: colors.textMuted }]}>Close</Text>
@@ -153,9 +160,6 @@ const styles = StyleSheet.create({
     gap: 8,
     marginBottom: 8,
   },
-  moodEmoji: {
-    fontSize: 24,
-  },
   goalLabel: {
     fontSize: 12,
     fontWeight: '700',
@@ -189,9 +193,8 @@ const styles = StyleSheet.create({
     lineHeight: 20,
     fontStyle: 'italic',
   },
-  milestoneEmoji: {
-    fontSize: 48,
-    textAlign: 'center',
+  milestoneIcon: {
+    alignItems: 'center',
     marginBottom: 12,
   },
   title: {

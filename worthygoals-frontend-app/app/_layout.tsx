@@ -67,10 +67,9 @@ export {
   ErrorBoundary,
 } from "expo-router";
 
-export const unstable_settings = {
-  // Ensure that reloading on `/modal` keeps a back button present.
-  initialRouteName: "(tabs)",
-};
+// No unstable_settings.initialRouteName: "(tabs)" there mounted the tabs under
+// the entry screen on every launch, before sign-in, and left that copy one
+// swipe back from today.
 
 SplashScreen.preventAutoHideAsync();
 

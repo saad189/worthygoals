@@ -19,9 +19,10 @@ export function useOutboxDrain() {
       try {
         const synced = await drainOutbox();
         if (synced > 0) {
-          queryClient.invalidateQueries({ queryKey: ['tasks'] });
-          queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-          queryClient.invalidateQueries({ queryKey: ['board'] });
+          // 'profile' for a queued onboarding choice (tone + mentor).
+          ['tasks', 'dashboard', 'board', 'weekly-review', 'profile'].forEach((key) => {
+            queryClient.invalidateQueries({ queryKey: [key] });
+          });
         }
       } finally {
         drainingRef.current = false;

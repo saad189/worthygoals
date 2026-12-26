@@ -1,6 +1,7 @@
+import { Alert } from 'react-native';
 import { AxiosError } from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { enqueueComplete, enqueueExplain, drainOutbox } from '@/helpers/taskOutbox';
+import { clearOutbox, enqueueComplete, enqueueExplain, drainOutbox } from '@/helpers/taskOutbox';
 import { tasksService } from '@/services/tasks.service';
 
 jest.mock('@/services/tasks.service', () => ({
@@ -64,6 +65,70 @@ describe('taskOutbox', () => {
     expect(mockedTasks.complete).not.toHaveBeenCalled();
   });
 
+  // A 401 here means the token refresh failed on the network or a 5xx.
+  it.each([401, 429])(
+    'keeps the whole queue on a %s and stops asking until the next drain',
+    async (status) => {
+      mockedTasks.complete.mockRejectedValue(httpError(status));
+      await enqueueComplete('task-1', { moodScore: 3 } as any);
+      await enqueueExplain('task-2', { reason: 'forgot' } as any);
+
+      expect(await drainOutbox()).toBe(0);
+      expect(mockedTasks.complete).toHaveBeenCalledTimes(1);
+      expect(mockedTasks.explain).not.toHaveBeenCalled();
+
+      mockedTasks.complete.mockResolvedValue({} as any);
+      mockedTasks.explain.mockResolvedValue({} as any);
+      expect(await drainOutbox()).toBe(2);
+    },
+  );
+
+  it('keeps an entry that got a 408', async () => {
+    mockedTasks.complete.mockRejectedValue(httpError(408));
+    await enqueueComplete('task-1', { moodScore: 3 } as any);
+    await drainOutbox();
+    mockedTasks.complete.mockResolvedValue({} as any);
+    expect(await drainOutbox()).toBe(1);
+  });
+
+  it('sends when the user answered, not when it synced', async () => {
+    const answered = Date.parse('2026-10-17T21:00:00Z');
+    mockedTasks.complete.mockResolvedValue({} as any);
+    mockedTasks.explain.mockResolvedValue({} as any);
+    await enqueueComplete('task-1', { moodScore: 3 } as any, answered);
+    await enqueueExplain('task-2', { reason: 'forgot' } as any, answered);
+    await drainOutbox();
+    const answeredAt = '2026-10-17T21:00:00.000Z';
+    expect(mockedTasks.complete).toHaveBeenCalledWith('task-1', { moodScore: 3, answeredAt });
+    expect(mockedTasks.explain).toHaveBeenCalledWith('task-2', { reason: 'forgot', answeredAt });
+  });
+
+  // An answer for yesterday's task, given today while offline.
+  it('keeps the note, and the day an entry names itself', async () => {
+    mockedTasks.explain.mockResolvedValue({} as any);
+    const payload = {
+      reason: 'forgot' as const,
+      freeText: 'Phone died.',
+      answeredAt: '2026-10-17T18:59:59.999Z',
+    };
+    await enqueueExplain('task-1', payload);
+    await drainOutbox();
+    expect(mockedTasks.explain).toHaveBeenCalledWith('task-1', payload);
+  });
+
+  // Offline, the sheet closed before the server could read the words.
+  it('shows the resources when a queued note reads as a crisis', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    mockedTasks.explain
+      .mockResolvedValueOnce({ mentorReaction: 'Tomorrow, then.' } as any)
+      .mockResolvedValueOnce({ mentorReaction: 'Call or text 988', safetyFlag: true } as any);
+    await enqueueExplain('task-1', { reason: 'forgot' });
+    await enqueueExplain('task-2', { reason: 'couldnt', freeText: "can't go on" });
+    await drainOutbox();
+    expect(alert.mock.calls).toEqual([['Resources', 'Call or text 988']]);
+    alert.mockRestore();
+  });
+
   it('keeps an entry enqueued while a drain is in flight', async () => {
     let release: (() => void) | undefined;
     mockedTasks.complete.mockImplementationOnce(
@@ -77,6 +142,19 @@ describe('taskOutbox', () => {
     await Promise.all([draining, enqueued]);
     mockedTasks.explain.mockResolvedValue({} as any);
     expect(await drainOutbox()).toBe(1); // task-2 survived the first drain
+  });
+
+  it('does not queue an answer given before sign-out that fails after it', async () => {
+    const tapped = Date.now() - 1000;
+    await clearOutbox();
+    await enqueueComplete('task-1', { moodScore: 3 } as any, tapped);
+    await enqueueExplain('task-2', { reason: 'forgot' } as any, tapped);
+    expect(await drainOutbox()).toBe(0);
+    expect(mockedTasks.complete).not.toHaveBeenCalled();
+
+    mockedTasks.complete.mockResolvedValue({} as any);
+    await enqueueComplete('task-3', { moodScore: 3 } as any); // the next user's
+    expect(await drainOutbox()).toBe(1);
   });
 
   it('returns 0 without touching the network when the queue is empty', async () => {

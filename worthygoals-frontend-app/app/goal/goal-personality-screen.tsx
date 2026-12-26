@@ -154,7 +154,12 @@ export default function GoalPersonalityScreen() {
 
       <View style={{ gap: space['4'] }}>
         {PERSONALITIES.map((p) => (
-          <Card key={p.slug} selected={p.slug === selected} onPress={() => setPicked(p.slug)}>
+          <Card
+            key={p.slug}
+            selected={p.slug === selected}
+            onPress={() => setPicked(p.slug)}
+            accessibilityLabel={`${p.name}, ${p.role}`}
+          >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: space['4'] }}>
               <MentorAvatar mentor={p.slug} size={48} />
               <View style={{ flex: 1 }}>
@@ -175,7 +180,7 @@ export default function GoalPersonalityScreen() {
             marginBottom: space['3'],
           }}
         >
-          <MentorAvatar mentor={selected} size={26} />
+          <MentorAvatar mentor={selected} size={26} decorative />
           <Text variant="eyebrow" style={{ color: accent }}>
             {selectedPersona.name}
           </Text>

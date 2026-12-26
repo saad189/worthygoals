@@ -36,6 +36,10 @@ export default function YourTeamScreen() {
     [hard, answered],
   );
 
+  // Skipped without answering: `recommended` is only the default pick then, so
+  // the screen must not claim answers or a match.
+  const hasAnswers = Number(answered) > 0;
+
   const [selected, setSelected] = useState<PersonalitySlug>(recommended.slug);
   const onStart = () => {
     track('mentor_matched', { mentor_slug: selected, is_recommended: selected === recommended.slug });
@@ -51,7 +55,10 @@ export default function YourTeamScreen() {
 
   return (
     <Screen scroll>
-      <Header eyebrow="BASED ON YOUR ANSWERS" title="Your team." />
+      <Header
+        eyebrow={hasAnswers ? 'BASED ON YOUR ANSWERS' : 'YOU SKIPPED THE QUESTIONS'}
+        title="Your team."
+      />
       <Text variant="muted" style={{ marginBottom: space['6'] }}>
         Pick one to start. The other two are listening — they'll join when you're
         ready.
@@ -60,15 +67,20 @@ export default function YourTeamScreen() {
       <View style={{ gap: space['4'] }}>
         {PERSONALITIES.map((p) => {
           const isSelected = p.slug === selected;
-          const isRecommended = p.slug === recommended.slug;
+          const isMatch = hasAnswers && p.slug === recommended.slug;
           return (
-            <Card key={p.slug} selected={isSelected} onPress={() => setSelected(p.slug)}>
+            <Card
+              key={p.slug}
+              selected={isSelected}
+              onPress={() => setSelected(p.slug)}
+              accessibilityLabel={`${p.name}${isMatch ? ', match' : ''}, ${p.role}. ${p.sampleLine}`}
+            >
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: space['4'] }}>
                 <MentorAvatar mentor={p.slug} size={48} />
                 <View style={{ flex: 1 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: space['2'] }}>
                     <Text variant="title">{p.name}</Text>
-                    {isRecommended ? (
+                    {isMatch ? (
                       <Text variant="eyebrow" color="primary">
                         · MATCH
                       </Text>

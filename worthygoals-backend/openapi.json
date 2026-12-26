@@ -3499,6 +3499,11 @@
             "type": "string",
             "maxLength": 64,
             "description": "Personality ID for mentor reaction generation"
+          },
+          "answeredAt": {
+            "type": "string",
+            "description": "When the user answered, for an answer sent late (offline). Ignored, in favour of now, if it is in the future, before the task existed, or over 7 days old",
+            "example": "2026-06-01T21:30:00.000Z"
           }
         },
         "required": [
@@ -3547,6 +3552,11 @@
           "pushHarder": {
             "type": "boolean",
             "description": "Seriousness check \"Push harder\": raise this goal's push level (capped) before the mentor reacts"
+          },
+          "answeredAt": {
+            "type": "string",
+            "description": "When the user answered, for an answer sent late (offline). Ignored, in favour of now, if it is in the future, before the task existed, or over 7 days old",
+            "example": "2026-06-01T21:30:00.000Z"
           }
         },
         "required": [
@@ -3673,6 +3683,13 @@
           },
           "todayProgress": {
             "$ref": "#/components/schemas/TodayProgressDto"
+          },
+          "yesterdaysTasks": {
+            "description": "Repeating tasks left unanswered on the user's previous day, in active\ngoals. Not part of todayProgress or the goals' today counts.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskSummaryDto"
+            }
           }
         },
         "required": [
@@ -3910,6 +3927,25 @@
           "text"
         ]
       },
+      "SkipReasonsDto": {
+        "type": "object",
+        "properties": {
+          "couldnt": {
+            "type": "number"
+          },
+          "forgot": {
+            "type": "number"
+          },
+          "chose_not_to": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "couldnt",
+          "forgot",
+          "chose_not_to"
+        ]
+      },
       "GoalWeekRowDto": {
         "type": "object",
         "properties": {
@@ -3937,6 +3973,14 @@
           "delta": {
             "type": "number",
             "description": "thisWeekCount − lastWeekCount."
+          },
+          "skipReasons": {
+            "description": "This week's skips by the reason given. Counts only: never what the user wrote.",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SkipReasonsDto"
+              }
+            ]
           },
           "trend": {
             "enum": [

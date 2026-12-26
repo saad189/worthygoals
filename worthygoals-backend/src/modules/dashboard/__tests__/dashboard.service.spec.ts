@@ -104,6 +104,42 @@ describe('DashboardService', () => {
     expect(result.todayProgress).toEqual({ completed: 1, total: 2 });
   });
 
+  it("lists the repeating tasks left open on the user's yesterday, outside today's counts", async () => {
+    // 19:30 UTC on Dec 19 = 00:30 on Dec 20 in Karachi.
+    jest.useFakeTimers({ now: new Date('2026-12-19T19:30:00Z') });
+    usersService.findByAccountSub.mockResolvedValue({
+      id: USER_ID,
+      timezone: 'Asia/Karachi',
+    });
+    goalRepo.find.mockResolvedValue([{ id: 'g1', title: 'Run' }]);
+    const yesterday = makeQb([
+      { id: 't0', title: 'Run', goalId: 'g1', status: 'pending' },
+    ]);
+    taskRepo.createQueryBuilder
+      .mockReturnValueOnce(makeQb([]))
+      .mockReturnValueOnce(makeQb([]))
+      .mockReturnValueOnce(yesterday);
+
+    const result = await service.getDashboard(USER_SUB);
+    jest.useRealTimers();
+
+    expect(result.yesterdaysTasks).toEqual([
+      expect.objectContaining({ id: 't0', goalId: 'g1' }),
+    ]);
+    const params = Object.assign(
+      {},
+      ...yesterday.andWhere.mock.calls.map(([, p]) => p),
+    );
+    expect(params).toEqual({
+      active: 'active',
+      day: '2026-12-19',
+      status: 'pending',
+      once: 'none', // one-offs are carried over to today instead
+    });
+    expect(result.todaysTasks).toEqual([]);
+    expect(result.todayProgress).toEqual({ completed: 0, total: 0 });
+  });
+
   // The streak is judged on the user's calendar day, whatever the server's
   // zone and whatever the UTC date is at that moment.
   describe('streak at the user’s midnight', () => {
