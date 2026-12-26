@@ -63,7 +63,7 @@ const MotivationalBoardScreen: React.FC = () => {
             <View style={styles.milestoneIcon}>
               <Icon name={MILESTONE_ICON[kind]} size={32} color="primary" />
             </View>
-            <Text variant="eyebrow" style={[styles.milestoneLabel, { color: accent }]}>
+            <Text variant="eyebrow" color="primary" style={styles.milestoneLabel}>
               {MILESTONE_LABEL[kind]}
             </Text>
             <Text style={[styles.milestoneGoal, { color: colors.text }]} numberOfLines={2}>
@@ -128,7 +128,9 @@ const MotivationalBoardScreen: React.FC = () => {
               {item.goalTitle ? (
                 <Text
                   variant="eyebrow"
-                  style={[styles.goalName, { color: accent }]}
+                  // Not the accent: rust on this band is 1.1:1.
+                  color="textWhite"
+                  style={styles.goalName}
                   numberOfLines={1}
                 >
                   {item.goalTitle}

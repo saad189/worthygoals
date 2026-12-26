@@ -109,11 +109,12 @@ export const MAX_SCALE: Record<TextVariant, number> = {
  * is 5.22:1. As *text* it only reaches 4.30:1 on canvas and 3.42:1 in dark
  * mode. Callers write `color="primary"` meaning "the accent one", so the
  * substitution happens here rather than at ~17 call sites, and the fills that
- * genuinely use colors.primary are untouched.
+ * genuinely use colors.primary are untouched. `dangerColor` is the same rust.
  */
 const TEXT_SAFE: Partial<Record<ColorKey, ColorKey>> = {
   primary: 'textAccent',
   tint: 'textAccent',
+  dangerColor: 'textAccent',
 };
 
 export default function Text({ variant = 'body', color, style, ...rest }: AppTextProps) {
