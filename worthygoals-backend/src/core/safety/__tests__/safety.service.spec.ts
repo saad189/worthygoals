@@ -77,6 +77,17 @@ describe('SafetyService', () => {
       'no one would miss me',
       'I’ve lost all hope',
       "I'm a waste of space",
+      "I'm just a burden to everyone",
+      'I don’t matter',
+      'I’ve lost hope',
+      "there's no hope",
+      'my life is pointless',
+      'It all feels meaningless',
+      'nothing matters.',
+      'nobody would care if I was gone',
+      "I don't want to exist",
+      "There isn't any point in anything",
+      "I don't know what the point of anything is",
     ])('detects hopelessness: %s', (text) => {
       expect(svc.isCrisisSignal(text)).toBe(true);
     });
@@ -97,6 +108,16 @@ describe('SafetyService', () => {
       'at that point anything helps',
       'I feel like a failure',
       "I'm ashamed I skipped it",
+      "I'm a hopeless romantic",
+      "I'm not hopeless, just tired",
+      'the last mile felt hopeless',
+      'I finally see the point of it all',
+      'there was a point in life when I ran daily',
+      "what's the point of life insurance",
+      'lost hope of beating my 5k time',
+      'I have no hope of finishing tonight',
+      'nobody would notice if I skipped a day',
+      'nothing else matters',
     ])('leaves everyday talk alone: %s', (text) => {
       expect(svc.isCrisisSignal(text)).toBe(false);
     });
