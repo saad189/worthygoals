@@ -493,14 +493,15 @@ describe('GoalsService', () => {
         });
       });
 
-      it('lowers the push level and never raises it', async () => {
-        expect((await edit({ pushLevel: 3 }, { pushLevel: 0 })).pushLevel).toBe(
-          0,
-        );
-        repo.save.mockClear();
-        await expect(edit({ pushLevel: 1 }, { pushLevel: 2 })).rejects.toThrow(
-          BadRequestException,
-        );
+      it('raises the push level one step at a time, and lowers it to any', async () => {
+        const level = async (from: number, to: number) => {
+          repo.save.mockClear();
+          return (await edit({ pushLevel: from }, { pushLevel: to })).pushLevel;
+        };
+        expect(await level(1, 2)).toBe(2);
+        expect(await level(2, 2)).toBe(2); // sent twice, raised once
+        expect(await level(3, 0)).toBe(0);
+        await expect(level(0, 2)).rejects.toThrow(BadRequestException);
         expect(repo.save).not.toHaveBeenCalled();
       });
 
@@ -517,6 +518,8 @@ describe('GoalsService', () => {
         [{ pushLevel: null }, 1],
         [{ pushLevel: -1 }, 1],
         [{ pushLevel: 0.5 }, 1],
+        [{ pushLevel: 3 }, 0],
+        [{ pushLevel: 4 }, 1],
       ])('validates %j with %i error(s)', async (body, errors) => {
         expect(
           await validate(plainToInstance(UpdateGoalDto, body)),

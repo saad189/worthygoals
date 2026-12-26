@@ -162,8 +162,9 @@ const MISS_LINE: Record<
     `I chose not to do ${t} ${day}.`,
 };
 
-// PRD §9.4 earned escalation: the tone hardens only after the user asks, and
-// goal edit ("Ease off", PATCH /goals/:id pushLevel) puts it back.
+// PRD §9.4 earned escalation: the tone hardens only after the user asks ("Push
+// harder", PATCH /goals/:id pushLevel, one step at a time), and goal edit ("Ease
+// off") puts it back.
 export const MAX_PUSH_LEVEL = 3;
 
 // How a pushed reply opens: a task that is done, one still open, or a miss on a
@@ -507,7 +508,7 @@ export class TasksService {
     if (!goal) throw new NotFoundException(`Goal ${task.goalId} not found`);
     if (goal.userId !== user.id) throw new ForbiddenException();
 
-    const { pushHarder, answeredAt, ...fields } = dto;
+    const { answeredAt, ...fields } = dto;
     const at = answerTime(answeredAt, task);
     const today = localDay(user.timezone);
     const day = localDay(user.timezone, at);
@@ -542,16 +543,6 @@ export class TasksService {
       'Task already answered',
       retry,
     );
-
-    // After the insert, so a replayed explanation can't count twice; before
-    // the reaction, so the mentor answers this "Push harder" already sharper.
-    if (pushHarder && goal.pushLevel < MAX_PUSH_LEVEL) {
-      goal.pushLevel += 1;
-      await this.goalRepo.update(
-        { id: goal.id, userId: user.id },
-        { pushLevel: goal.pushLevel },
-      );
-    }
 
     // Only for a choice. "Couldn't" and "forgot" are the body, an emergency or
     // a slip, and what the goal takes is no answer to those.

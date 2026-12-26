@@ -287,10 +287,12 @@ export class GoalsService {
     // Coming back does — see resumeTasks.
     const resuming =
       dto.status === GoalStatus.ACTIVE && goal.status !== GoalStatus.ACTIVE;
-    // Easing off is the user's to do any time; more pressure is only ever
-    // earned through "Push harder", which also caps it.
-    if ((dto.pushLevel ?? 0) > goal.pushLevel) {
-      throw new BadRequestException('pushLevel can only be lowered');
+    // Easing off is the user's to do any time, all the way; more pressure comes
+    // one "Push harder" at a time. The DTO caps it.
+    if ((dto.pushLevel ?? 0) > goal.pushLevel + 1) {
+      throw new BadRequestException(
+        'pushLevel can only be raised one step at a time',
+      );
     }
     const oldTitle = goal.title;
     // An emptied text is stored as if it had never been written.

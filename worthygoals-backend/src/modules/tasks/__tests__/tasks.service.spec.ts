@@ -660,75 +660,6 @@ describe('TasksService', () => {
     });
   });
 
-  // PRD §9.4 earned escalation: "I want it. Push harder."
-  describe('push harder', () => {
-    const push = (o: Partial<Goal> = {}) => {
-      goalRepo.findOne.mockResolvedValue(makeGoal(o));
-      return service.explain(SUB, TASK_ID, {
-        reason: ExplanationReason.CHOSE_NOT_TO,
-        personalityId: 'marcus',
-        freeText: 'Not tonight.',
-        pushHarder: true,
-      });
-    };
-
-    beforeEach(() => {
-      taskRepo.findOne.mockResolvedValue(makeTask());
-      const expl = makeExplanation();
-      explanationRepo.create.mockReturnValue(expl);
-      explanationRepo.save.mockResolvedValue(expl);
-    });
-
-    it("raises the goal's level, scoped to its owner, and the reaction already has it", async () => {
-      await push();
-      expect(goalRepo.update).toHaveBeenCalledWith(
-        { id: GOAL_ID, userId: USER_ID },
-        { pushLevel: 1 },
-      );
-      expect(aiGateway.chat.mock.calls[0][0].messages[1]).toEqual({
-        role: 'system',
-        content: pushHarderLine(1, 'open'),
-      });
-      expect(explanationRepo.create.mock.calls[0][0]).not.toHaveProperty(
-        'pushHarder',
-      );
-    });
-
-    it('stops at the cap', async () => {
-      await push({ pushLevel: MAX_PUSH_LEVEL });
-      expect(goalRepo.update).not.toHaveBeenCalled();
-      expect(aiGateway.chat.mock.calls[0][0].messages[1].content).toBe(
-        pushHarderLine(MAX_PUSH_LEVEL, 'open'),
-      );
-    });
-
-    it("can't touch another user's goal", async () => {
-      await expect(push({ userId: 99 })).rejects.toThrow(ForbiddenException);
-      expect(goalRepo.update).not.toHaveBeenCalled();
-    });
-
-    it('does not count twice for a replayed explanation', async () => {
-      explanationRepo.save.mockRejectedValue(
-        Object.assign(new Error('duplicate key value'), { code: '23505' }),
-      );
-      await expect(push()).rejects.toThrow(ConflictException);
-      expect(goalRepo.update).not.toHaveBeenCalled();
-    });
-
-    it('a plain explanation leaves the level alone', async () => {
-      goalRepo.findOne.mockResolvedValue(makeGoal());
-      await service.explain(SUB, TASK_ID, { reason: ExplanationReason.FORGOT });
-      expect(goalRepo.update).not.toHaveBeenCalled();
-    });
-
-    it('crisis handling still wins at the top level', async () => {
-      safetyService.isCrisisSignal.mockReturnValue(true);
-      const result = await push({ pushLevel: MAX_PUSH_LEVEL });
-      expect(result.safetyFlag).toBe(true);
-      expect(aiGateway.chat).not.toHaveBeenCalled();
-    });
-  });
-
   describe('mentor prompt by push level', () => {
     beforeEach(() => {
       taskRepo.findOne.mockResolvedValue(makeTask());
@@ -774,6 +705,16 @@ describe('TasksService', () => {
         expect(pushHarderLine(1, opening)).toContain('1 time to');
       },
     );
+
+    it('crisis handling still wins at the top level', async () => {
+      goalRepo.findOne.mockResolvedValue(
+        makeGoal({ pushLevel: MAX_PUSH_LEVEL }),
+      );
+      safetyService.isCrisisSignal.mockReturnValue(true);
+      const result = await react(ExplanationReason.CHOSE_NOT_TO);
+      expect(result.safetyFlag).toBe(true);
+      expect(aiGateway.chat).not.toHaveBeenCalled();
+    });
 
     // One vague sentence for every level lost to the event's own instructions.
     it('asks for something different at each level, over the softer event copy', () => {
