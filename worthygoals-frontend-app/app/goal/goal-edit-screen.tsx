@@ -22,12 +22,16 @@ import { tasksService } from '@/services/tasks.service';
 
 type Params = { kind?: string; id?: string; goalId?: string };
 
-const refreshEverywhere = () =>
-  Promise.all(
-    ['goals', 'tasks', 'dashboard'].map((key) =>
+const refreshEverywhere = () => {
+  // Not awaited: the review can be mounted under this screen, and its refetch
+  // waits on an AI reply per goal, which would hold up Save.
+  void queryClient.invalidateQueries({ queryKey: ['weekly-review'] });
+  return Promise.all(
+    ['goals', 'tasks', 'dashboard', 'board'].map((key) =>
       queryClient.invalidateQueries({ queryKey: [key] }),
     ),
   );
+};
 
 export default function GoalEditScreen() {
   const { space } = useAppTheme();
