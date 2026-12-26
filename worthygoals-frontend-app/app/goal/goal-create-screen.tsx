@@ -59,6 +59,7 @@ export default function GoalCreateScreen() {
         onChangeText={setRaw}
         maxLength={1000} // ProposeGoalDto.raw
         multiline
+        scrollEnabled={false} // a long text grows the page, which scrolls
         autoFocus
         placeholder="run a 5k three times a week before the wedding in june"
         placeholderTextColor={colors.textMuted}

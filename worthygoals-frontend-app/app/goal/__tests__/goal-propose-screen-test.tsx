@@ -14,8 +14,13 @@ let mockProposal: Record<string, unknown> | null = null;
 let mockParams: { raw: string; skip?: string } = { raw: 'Read more' };
 
 jest.mock('expo-router', () => ({
+  router: { back: jest.fn() },
   useNavigation: () => ({ navigate: mockNavigate }),
   useLocalSearchParams: () => mockParams,
+}));
+// goal-wizard-back-test has the way back, on real navigation.
+jest.mock('@react-navigation/native', () => ({
+  usePreventRemove: () => undefined,
 }));
 jest.mock('@/hooks/useGoalProposal', () => ({
   useGoalProposal: () => ({
@@ -127,8 +132,36 @@ describe('GoalProposeScreen length limits', () => {
     render(<GoalProposeScreen />);
 
     const goal = sentGoal();
-    expect(goal.title.length).toBeLessThanOrEqual(255);
+    expect(goal.title).toBe('run '.repeat(20).trim());
     expect(goal.description).toBe(raw);
+  });
+
+  it.each([
+    [
+      'at a sentence end',
+      'I want to learn to swim. Not for races. I grew up by a lake and I was always the one on the shore.',
+      'I want to learn to swim. Not for races',
+    ],
+    [
+      'at a word, not at an early full stop',
+      'Dr. Shah says I have to walk for thirty minutes on every working day until the spring comes',
+      'Dr. Shah says I have to walk for thirty minutes on every working day until the',
+    ],
+    ['nowhere when it fits', 'Read every night', 'Read every night'],
+  ])('cuts the title %s', (_where, raw, title) => {
+    mockProposal = null;
+    mockParams = { raw, skip: 'true' };
+    render(<GoalProposeScreen />);
+    const goal = sentGoal();
+    expect(goal.title).toBe(title);
+    expect(goal.description).toBe(raw === title ? undefined : raw);
+  });
+
+  // The boxes scrolled inside and kept the swipe, so the button was out of reach.
+  it('lets the page scroll, not the long texts', () => {
+    mockProposal = { title: 'Read 12 books' };
+    render(<GoalProposeScreen />);
+    expect(screen.getByLabelText('DETAIL').props.scrollEnabled).toBe(false);
   });
 });
 
