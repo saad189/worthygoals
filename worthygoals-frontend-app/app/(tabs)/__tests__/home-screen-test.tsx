@@ -4,6 +4,7 @@ import { AppState, RefreshControl } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
+import { useTimezoneSync } from '@/hooks/useTimezoneSync';
 import DashboardService, { DashboardData } from '@/services/dashboard.service';
 import { personaBySlug } from '@/constants/Personalities';
 import HomeScreen from '../home-screen';
@@ -13,6 +14,10 @@ jest.mock('expo-router', () => ({ router: { navigate: (to: unknown) => mockNavig
 jest.mock('@/services/dashboard.service', () => ({
   __esModule: true,
   default: { getDashboard: jest.fn() },
+}));
+jest.mock('@/services/api.service', () => ({
+  __esModule: true,
+  default: { put: () => Promise.reject(new Error('offline')) },
 }));
 let mockMentor: ReturnType<typeof personaBySlug> | null = null;
 jest.mock('@/hooks/useProfile', () => ({
@@ -46,10 +51,15 @@ const dayWith = (dueDate: Date): DashboardData => ({
 
 const getDashboard = jest.mocked(DashboardService.getDashboard);
 let client: QueryClient;
+/** The tabs refetch the day on the first foreground of a new one. */
+const Tabs = () => {
+  useTimezoneSync();
+  return <HomeScreen />;
+};
 const show = () =>
   render(
     <QueryClientProvider client={client}>
-      <HomeScreen />
+      <Tabs />
     </QueryClientProvider>,
   );
 
@@ -90,13 +100,27 @@ it('says only that the day could not load when offline with nothing saved', asyn
 });
 
 it('keeps a finished day when the refresh fails', async () => {
-  client.setQueryData(['dashboard'], { ...EMPTY_DAY, todayProgress: { completed: 1, total: 1 } }, { updatedAt: 1 });
+  client.setQueryData(['dashboard'], { ...EMPTY_DAY, todayProgress: { completed: 1, total: 1 } });
   getDashboard.mockRejectedValue(new Error('offline'));
   show();
   await waitFor(() => expect(client.getQueryState(['dashboard'])?.status).toBe('error'));
   expect(screen.getByText(/Today's list is done/)).toBeTruthy();
   expect(screen.getByText(/Nothing left for today/)).toBeTruthy();
   expect(screen.queryByText(/Couldn't load your day/)).toBeNull();
+});
+
+it("does not pass yesterday's saved day off as today's", async () => {
+  const finished = { ...EMPTY_DAY, todayProgress: { completed: 1, total: 1 } };
+  client.setQueryData(['dashboard'], finished, { updatedAt: Date.now() - 24 * 60 * 60 * 1000 });
+  let fail!: (reason: Error) => void;
+  getDashboard.mockImplementation(() => new Promise((_, reject) => (fail = reject)));
+  show();
+  expect(screen.queryByText(/Today's list is done/)).toBeNull();
+  expect(screen.getByText(/Loading your day/)).toBeTruthy();
+
+  await act(async () => fail(new Error('offline')));
+  expect(await screen.findByText(/Couldn't load your day/)).toBeTruthy();
+  expect(screen.queryByText(/Today's list is done/)).toBeNull();
 });
 
 it('names a mentor only once one was chosen', async () => {
@@ -108,7 +132,7 @@ it('names a mentor only once one was chosen', async () => {
   mockMentor = personaBySlug('lyra');
   rerender(
     <QueryClientProvider client={client}>
-      <HomeScreen />
+      <Tabs />
     </QueryClientProvider>,
   );
   expect(screen.getByText('LYRA')).toBeTruthy();
@@ -136,17 +160,19 @@ it('spins for a pull, not for a refetch behind the page', async () => {
   expect(control().refreshing).toBe(false);
 });
 
-it('shows the new date on the first foreground of a new day', async () => {
+it('shows the new date as the first foreground of a new day refetches', async () => {
   jest.useFakeTimers({ now: new Date(2026, 11, 26, 22), doNotFake: ['setTimeout', 'setInterval', 'setImmediate'] });
   try {
+    client.setQueryData(['dashboard'], EMPTY_DAY); // restored from the phone
     getDashboard.mockResolvedValue(EMPTY_DAY);
     show();
-    await screen.findByText(/Nothing on today's list/);
-    expect(screen.getByText(/DEC 26/)).toBeTruthy();
+    expect(await screen.findByText(/DEC 26/)).toBeTruthy();
+    await waitFor(() => expect(client.isFetching()).toBe(0));
 
+    getDashboard.mockImplementation(() => new Promise(() => {}));
     jest.setSystemTime(new Date(2026, 11, 27, 7));
     act(() => jest.mocked(AppState.addEventListener).mock.calls.forEach(([, onChange]) => onChange('active')));
-    expect(screen.getByText(/DEC 27/)).toBeTruthy();
+    expect(await screen.findByText(/DEC 27/)).toBeTruthy();
   } finally {
     jest.useRealTimers();
   }
