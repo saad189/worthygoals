@@ -25,8 +25,9 @@ import { useAppTheme } from '@/hooks/useAppTheme';
 import { useGoalProposal } from '@/hooks/useGoalProposal';
 import { ROUTE_NAMES } from '@/constants/Routes';
 import Skeleton from '@/components/Common/Skeleton';
+import RepeatField, { Repeat } from '@/components/RepeatField';
 import { track } from '@/services/observability';
-import { CATEGORIES, optCategory } from '@/constants/Goals';
+import { CATEGORIES, DEAL_LABELS, optCategory } from '@/constants/Goals';
 
 type Category = (typeof CATEGORIES)[number];
 
@@ -35,7 +36,7 @@ type FieldKey = 'title' | 'description' | 'costText' | 'benefitText' | 'failureT
 // CreateGoalDto's limits: longer text is a 400 the wizard can't recover from.
 const TITLE_MAX = 255;
 const DESCRIPTION_MAX = 2000;
-const TEXT_MAX = 1000;
+export const TEXT_MAX = 1000;
 
 function EditableField({
   label,
@@ -145,15 +146,20 @@ const prettyDate = (s: string) =>
     year: 'numeric',
   }) ?? '';
 
-function DeadlineField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+export function DeadlineField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const { colors, space, radius, fonts, fontSizes } = useAppTheme();
   const [open, setOpen] = useState(false);
   const today = new Date();
-  const initial = parseYmd(value) ?? today;
-  const [temp, setTemp] = useState<Date>(initial);
+  // A deadline that has passed opens on today: the picker shows nothing earlier,
+  // and OK would have kept the old day while showing another.
+  const start = () => {
+    const day = parseYmd(value);
+    return day && day > today ? day : today;
+  };
+  const [temp, setTemp] = useState<Date>(start);
 
   const openPicker = () => {
-    setTemp(parseYmd(value) ?? today);
+    setTemp(start());
     setOpen(true);
   };
 
@@ -255,6 +261,10 @@ export default function GoalProposeScreen() {
     deadline: '',
   });
   const [category, setCategory] = useState<Category>();
+  // The first task repeats as the draft says. With no draft, or one that names
+  // no rhythm the server knows, a goal got one single task: ask instead.
+  const [repeat, setRepeat] = useState<Repeat>('none');
+  const draftRepeats = /^(daily|weekly|monthly)$/i.test(String(proposal?.repeatRule?.frequency));
   const [stakeOn, setStakeOn] = useState(false);
   const [stake, setStake] = useState('');
 
@@ -295,7 +305,11 @@ export default function GoalProposeScreen() {
         deadline: fields.deadline.trim() || undefined,
         stakeAmount: stakeAmount && stakeAmount > 0 ? stakeAmount : undefined,
         category,
-        repeatRule: proposal?.repeatRule,
+        repeatRule: draftRepeats
+          ? proposal?.repeatRule
+          : repeat === 'none'
+            ? undefined
+            : { frequency: repeat },
       }),
       ...(mentor ? { mentor } : {}),
       ...(onboarding ? { onboarding } : {}),
@@ -354,21 +368,21 @@ export default function GoalProposeScreen() {
               placeholder="Anything that makes it concrete"
             />
             <EditableField
-              label="COST · WHAT IT TAKES"
+              label={DEAL_LABELS.costText}
               value={fields.costText}
               onChange={set('costText')}
               maxLength={TEXT_MAX}
               placeholder="shoes · 90 min/wk · sore legs"
             />
             <EditableField
-              label="BENEFIT · WHY IT MATTERS"
+              label={DEAL_LABELS.benefitText}
               value={fields.benefitText}
               onChange={set('benefitText')}
               maxLength={TEXT_MAX}
               placeholder="energy back · wedding photos"
             />
             <EditableField
-              label="FAILURE · WHAT'S LOST"
+              label={DEAL_LABELS.failureText}
               value={fields.failureText}
               onChange={set('failureText')}
               maxLength={TEXT_MAX}
@@ -376,6 +390,7 @@ export default function GoalProposeScreen() {
               accent
             />
             <DeadlineField value={fields.deadline} onChange={set('deadline')} />
+            {draftRepeats ? null : <RepeatField value={repeat} onChange={setRepeat} />}
             <CategoryField value={category} onChange={setCategory} />
 
             <Pressable
