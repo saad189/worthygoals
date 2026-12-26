@@ -28,7 +28,9 @@ Notifications.setNotificationHandler({
 
 // The Expo push token is stable for the install lifetime, so registering it
 // once per app session is enough — guards against a POST on every completion.
-let syncedToken: string | null = null;
+// An object, replaced on sign-out, so a registration still in flight then
+// can't mark the next user as registered.
+let synced: { token: string | null } = { token: null };
 
 async function ensureAndroidChannel(): Promise<void> {
   if (Platform.OS !== 'android') return;
@@ -55,6 +57,7 @@ export async function syncPushToken(opts: { prompt: boolean }): Promise<void> {
 }
 
 async function doSyncPushToken({ prompt }: { prompt: boolean }): Promise<void> {
+  const session = synced;
   // Simulators/emulators can't mint a real push token.
   if (!Device.isDevice) return;
 
@@ -77,25 +80,31 @@ async function doSyncPushToken({ prompt }: { prompt: boolean }): Promise<void> {
   const { data: token } = await Notifications.getExpoPushTokenAsync({
     projectId,
   });
-  if (token === syncedToken) return;
+  if (token === session.token) return;
 
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   await ApiService.post(TOKEN_ENDPOINT, { token, platform: 'expo', timezone });
-  syncedToken = token;
+  session.token = token;
 }
 
 /** Deactivate this device's token server-side — call before clearing auth on logout. */
 export async function unregisterPushToken(): Promise<void> {
-  if (!syncedToken) return;
+  if (!synced.token) return;
   try {
     // Body, not path: a token in the URL lands in every access log.
     await ApiService.post(`${TOKEN_ENDPOINT}/unregister`, {
-      token: syncedToken,
+      token: synced.token,
     });
   } catch {
     // Best-effort: a failed unregister just means the token expires naturally.
   }
-  syncedToken = null;
+  forgetPushToken();
+}
+
+/** Local half of the above, for a deleted account: its token rows are already
+ *  gone, but the next account on this device still has to register. */
+export function forgetPushToken(): void {
+  synced = { token: null };
 }
 
 // Map a notification's `kind` (backend sets data.kind) to an in-app route so a

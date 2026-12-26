@@ -21,6 +21,7 @@ export interface CreateUserModel {
     email: string;
     dateOfBirth: Date;
     gender: string;
+    timezone?: string;
     latitude?: number;
     longitude?: number;
 }

@@ -37,6 +37,7 @@ jest.mock('@/services/UserService', () => ({
 jest.mock('@/services/push.service', () => ({
   syncPushToken: jest.fn(),
   unregisterPushToken: jest.fn().mockResolvedValue(undefined),
+  forgetPushToken: jest.fn(),
 }));
 jest.mock('@/services/onboarding.service', () => ({
   __esModule: true,
