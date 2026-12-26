@@ -5,6 +5,7 @@ import { Goal, Task, TaskCompletion } from 'src/database/models';
 import { GoalStatus } from 'src/common/constants';
 import { UsersService } from '../users/users.service';
 import { MediaService } from '../media/media.service';
+import { SafetyService } from 'src/core/safety/safety.service';
 import { completionDaysByGoal } from 'src/common/streaks/completion-days';
 import { BoardItemDto } from './dto/board-item.dto';
 
@@ -32,6 +33,7 @@ export class BoardService {
     private readonly completionRepo: Repository<TaskCompletion>,
     private readonly usersService: UsersService,
     private readonly mediaService: MediaService,
+    private readonly safetyService: SafetyService,
   ) {}
 
   async getBoard(sub: string): Promise<BoardItemDto[]> {
@@ -49,7 +51,7 @@ export class BoardService {
   }
 
   private async fetchWinCards(userId: number): Promise<BoardItemDto[]> {
-    const rows = await this.completionRepo
+    const found = await this.completionRepo
       .createQueryBuilder('c')
       .innerJoin('c.task', 't')
       .innerJoin('t.goal', 'g')
@@ -61,6 +63,10 @@ export class BoardService {
       .orderBy('c.createdAt', 'DESC')
       .limit(WIN_CARD_LIMIT)
       .getRawMany<RawWinRow>();
+    // A good mood can sit beside words of distress; those are not a win to show.
+    const rows = found.filter(
+      (r) => !this.safetyService.isCrisisSignal(r.c_reflection ?? ''),
+    );
 
     const mediaUrls = await this.mediaService.getPresignedGetUrls(
       rows.flatMap((r) => (r.c_memoryPictureId ? [r.c_memoryPictureId] : [])),
