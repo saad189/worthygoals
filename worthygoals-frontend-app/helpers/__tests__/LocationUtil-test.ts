@@ -13,6 +13,7 @@ jest.mock('expo-location', () => ({
   Accuracy: { High: 4 },
   requestForegroundPermissionsAsync: jest.fn(),
   getForegroundPermissionsAsync: jest.fn(),
+  getLastKnownPositionAsync: jest.fn(),
   getCurrentPositionAsync: jest.fn(),
 }));
 
@@ -40,6 +41,32 @@ describe('getUserLocaltionLocal', () => {
     mockLocation.getCurrentPositionAsync.mockRejectedValue(new Error('GPS unavailable'));
 
     await expect(getUserLocaltionLocal()).resolves.toBeNull();
+  });
+
+  // "Continue" on the profile form span for 10-12 seconds on this.
+  it('gives up after a few seconds when no fix is available', async () => {
+    jest.useFakeTimers();
+    mockLocation.requestForegroundPermissionsAsync.mockResolvedValue({
+      status: 'granted',
+    } as never);
+    mockLocation.getCurrentPositionAsync.mockReturnValue(new Promise(() => undefined));
+    const settled = jest.fn();
+    getUserLocaltionLocal().then(settled);
+
+    await jest.advanceTimersByTimeAsync(3000);
+    expect(settled).toHaveBeenCalledWith(null);
+    jest.useRealTimers();
+  });
+
+  it('uses the last known position without waiting for a new one', async () => {
+    mockLocation.requestForegroundPermissionsAsync.mockResolvedValue({
+      status: 'granted',
+    } as never);
+    mockLocation.getLastKnownPositionAsync.mockResolvedValueOnce({
+      coords: { latitude: 1, longitude: 2 },
+    } as never);
+    await expect(getUserLocaltionLocal()).resolves.toEqual({ latitude: 1, longitude: 2 });
+    expect(mockLocation.getCurrentPositionAsync).not.toHaveBeenCalled();
   });
 
   it('returns coordinates when permission is granted', async () => {

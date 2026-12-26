@@ -12,7 +12,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { useLocalSearchParams, useNavigation } from 'expo-router';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { ParamListBase } from '@react-navigation/native';
 import Svg, { Path } from 'react-native-svg';
@@ -54,7 +54,11 @@ export default function GoalCreateScreen() {
           <Text variant="mono">1 / 3</Text>
         </View>
 
-        <Header title="What do you want to do?" />
+        {/* Onboarding offered "Later" on the screen before this one. */}
+        <Header
+          title="What do you want to do?"
+          onBack={onboarding === 'true' ? undefined : () => router.back()}
+        />
         <Text variant="muted" style={{ marginBottom: space['6'] }}>
           Say it like you'd say it to a friend. We'll shape it after.
         </Text>
@@ -63,6 +67,7 @@ export default function GoalCreateScreen() {
           ref={inputRef}
           value={raw}
           onChangeText={setRaw}
+          maxLength={1000} // ProposeGoalDto.raw
           multiline
           autoFocus
           placeholder="run a 5k three times a week before the wedding in june"

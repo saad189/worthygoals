@@ -9,6 +9,8 @@ export interface TaskItem {
   description?: string;
   status: TaskStatus;
   dueDate?: string;
+  /** The user's calendar day this task belongs to ("YYYY-MM-DD"). */
+  dueOn?: string | null;
   repeatFrequency: TaskRepeatFrequency;
   occurrenceIndex: number;
   parentTaskId?: string;

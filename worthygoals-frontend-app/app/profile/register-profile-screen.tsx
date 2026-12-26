@@ -17,9 +17,7 @@ import {
   Keyboard,
 } from "react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";
-import { useNavigation } from "expo-router";
-import { ParamListBase } from "@react-navigation/native";
-import { StackNavigationProp } from "@react-navigation/stack";
+import { router } from "expo-router";
 
 import { Button, Card, Field, Header, Screen, Text } from "@/components/ui";
 import { ROUTE_NAMES } from "@/constants/Routes";
@@ -27,6 +25,7 @@ import { calculateAge, getUserLocationAsync, nameValidator } from "@/helpers";
 import { useAuth, useLoader, useToast } from "@/hooks";
 import userService from "@/services/UserService";
 import { useAppTheme } from "@/hooks/useAppTheme";
+import { deviceTimeZone } from "@/hooks/useTimezoneSync";
 
 const GENDER_OPTIONS = [
   { label: "Male", value: "m" },
@@ -87,7 +86,6 @@ function formReducer(state: FormState, action: FormAction): FormState {
 }
 
 export default function RegisterProfileScreen() {
-  const navigation = useNavigation<StackNavigationProp<ParamListBase>>();
   const { colors, space } = useAppTheme();
   const { isLoading, setLoading } = useLoader();
   const { showErrorMessage, showInfoMessage } = useToast();
@@ -172,6 +170,8 @@ export default function RegisterProfileScreen() {
         // A calendar date, not an instant: the local-midnight Date serialised
         // to UTC, which is the previous day for anyone east of UTC.
         dateOfBirth: toLocalYmd(dateOfBirth.value as Date) as unknown as Date,
+        // Without it the account is on UTC until useTimezoneSync gets through.
+        timezone: deviceTimeZone(),
         ...(coords ?? {}),
       });
 
@@ -180,11 +180,15 @@ export default function RegisterProfileScreen() {
       setUserProfile(createdProfile);
       showInfoMessage("Profile Completed!");
 
-      // New user → run the personality-match funnel (U4). The funnel's confirm
-      // screen resets into the tabs once a mentor + tone are chosen.
-      navigation.navigate(ROUTE_NAMES.JOURNEY.self, {
-        screen: ROUTE_NAMES.JOURNEY.INTRO_SCREEN,
-      });
+      // A profile that already existed may have a mentor, and then there is
+      // nothing left to set up. dismissTo: the tabs may already be underneath.
+      if (createdProfile.personalityId) {
+        router.dismissTo(`/${ROUTE_NAMES.TABS.self}/${ROUTE_NAMES.TABS.HOME_SCREEN}` as never);
+        return;
+      }
+      // New user → run the personality-match funnel (U4). Replaced, not pushed:
+      // a submitted form must not be one swipe back.
+      router.replace(`/${ROUTE_NAMES.JOURNEY.self}/${ROUTE_NAMES.JOURNEY.INTRO_SCREEN}` as never);
     } catch (error: any) {
       showErrorMessage(error.message);
     } finally {

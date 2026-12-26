@@ -21,12 +21,14 @@ const signWith = async (opts?: { onboarding?: boolean }) => {
   const wrapper = ({ children }: { children: React.ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
+  const invalidate = jest.spyOn(client, 'invalidateQueries');
   const { result } = renderHook(() => useCreateGoal(opts), { wrapper });
 
   await act(() =>
     result.current.createGoal({ title: 'Run a 5k', deadline: '2027-06-14', mentorId: MENTOR_ID } as never),
   );
   client.clear();
+  return invalidate.mock.calls.map(([f]) => f?.queryKey?.[0]);
 };
 
 beforeEach(() => jest.clearAllMocks());
@@ -47,4 +49,8 @@ it('flags the goal signed at the end of onboarding', async () => {
   await signWith({ onboarding: true });
 
   expect(track).toHaveBeenCalledWith('goal_signed', expect.objectContaining({ onboarding: true }));
+});
+
+it('refreshes every view a new goal shows up in', async () => {
+  expect((await signWith()).sort()).toEqual(['dashboard', 'goals', 'weekly-review']);
 });

@@ -22,12 +22,18 @@ import { tasksService } from '@/services/tasks.service';
 
 type Params = { kind?: string; id?: string; goalId?: string };
 
-const refreshEverywhere = () =>
-  Promise.all(
+const refreshEverywhere = () => {
+  // Not awaited: neither is the screen Save goes back to, and the review's
+  // refetch waits on an AI reply per goal, which would hold up Save.
+  for (const key of ['weekly-review', 'board']) {
+    void queryClient.invalidateQueries({ queryKey: [key] });
+  }
+  return Promise.all(
     ['goals', 'tasks', 'dashboard'].map((key) =>
       queryClient.invalidateQueries({ queryKey: [key] }),
     ),
   );
+};
 
 export default function GoalEditScreen() {
   const { space } = useAppTheme();
@@ -90,12 +96,18 @@ export default function GoalEditScreen() {
     }
   };
 
+  // Each occurrence of a repeating task is its own row, so deleting one skips
+  // that day only.
+  const repeats = !isGoal && tasks.some((t) => t.id === id && t.repeatFrequency !== 'none');
+
   const confirmRemove = () =>
     Alert.alert(
       `Delete this ${noun}?`,
       isGoal
         ? 'Its tasks, streak and reflections go with it. This can’t be undone.'
-        : 'This can’t be undone.',
+        : repeats
+          ? 'Only this one goes, and it can’t be undone. The habit carries on until you pause or delete the goal.'
+          : 'This can’t be undone.',
       [
         { text: 'Keep it', style: 'cancel' },
         { text: 'Delete', style: 'destructive', onPress: remove },

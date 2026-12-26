@@ -6,6 +6,7 @@ import {
   Logger,
   UnauthorizedException,
 } from '@nestjs/common';
+import { UserNotConfirmedException } from '@aws-sdk/client-cognito-identity-provider';
 
 import { ConfirmPasswordDto, SignUpAuthDto } from './dto/sign-up.dto';
 import { AuthTokens, LoginAuthDto, RefreshTokenDto } from './dto/sign-in.dto';
@@ -14,8 +15,11 @@ import { AWSCognitoService } from './aws-cognito.service';
 /** The one answer both account-probe endpoints ever give. */
 const DELIVERY_MEDIUM = 'EMAIL';
 
-/** The one answer a failed sign-in ever gives. */
+/** The one answer a failed sign-in gives, except for an unconfirmed account. */
 const INVALID_CREDENTIALS = 'Incorrect email or password';
+
+/** The app looks for "not confirmed" in a 400 and opens the code screen. */
+const NOT_CONFIRMED = 'User is not confirmed.';
 
 @Injectable()
 export class AuthService {
@@ -53,6 +57,12 @@ export class AuthService {
       this.logger.error(
         `${AuthService.name}:${this.loginUser.name}: ${JSON.stringify(error.message)}`,
       );
+      // Someone who left before typing the emailed code has no other way back
+      // in. It tells a caller that the address signed up and never confirmed;
+      // sign-up already answers "User already exists" for it.
+      if (error?.cause instanceof UserNotConfirmedException) {
+        throw new BadRequestException(NOT_CONFIRMED);
+      }
       // An unknown address and a wrong password must be indistinguishable.
       // Cognito's UserNotFoundException says which one it was.
       throw new UnauthorizedException(INVALID_CREDENTIALS);

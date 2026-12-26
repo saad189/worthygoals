@@ -3,7 +3,11 @@ import { ACCESS_TOKEN, ID_TOKEN, REFRESH_TOKEN } from "@/constants";
 import { formatErrorMessage } from "@/helpers";
 import ApiService from "./api.service";
 import Storage from "@/helpers/SecureStorageUtil";
-import { HttpStatusCode } from "axios";
+import axios, { HttpStatusCode } from "axios";
+import config from "@/constants/Config";
+
+/** Sign-out waits this long for the server at most. */
+const LOGOUT_TIMEOUT_MS = 3_000;
 
 class AuthService {
     private endpoint: string;
@@ -30,6 +34,28 @@ class AuthService {
             }
             throw new Error(formatErrorMessage(error));
         }
+    }
+
+    /**
+     * Ends the session on the server: without it the refresh token outlives the
+     * sign-out by weeks. Call it while the access token is still stored.
+     *
+     * Bare axios, not apiService: its interceptors would answer a 401 here with
+     * a refresh and a retry, and a late one would do that with the tokens of
+     * the next person to sign in.
+     *
+     * ponytail: the backend uses Cognito's GlobalSignOut, so this signs out the
+     * person's other devices too, and it does nothing once the access token has
+     * expired. If either matters, send the refresh token and use RevokeToken,
+     * which ends this session only.
+     */
+    async logoutUser() {
+        const accessToken = await Storage.getItem(ACCESS_TOKEN);
+        if (!accessToken) return;
+        await axios.post(`${config.apiUrl}${this.endpoint}/logout`, undefined, {
+            headers: { Authorization: `Bearer ${accessToken}` },
+            timeout: LOGOUT_TIMEOUT_MS,
+        });
     }
 
     async signupUser(signupInfo: SignUpInfo) {
