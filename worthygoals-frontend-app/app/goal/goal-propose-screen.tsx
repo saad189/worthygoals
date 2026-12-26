@@ -342,14 +342,16 @@ export function StakeField({
 
 /**
  * What was typed, as a plain number: an Arabic or Persian keypad has its own
- * digits, and 12,50 is 12.50 but 1,000 a thousand. Two decimals, as it is kept.
+ * digits. 12,50 is 12.50, but the commas in 1,000 and 1,00,000 only group. Two
+ * decimals, as it is kept.
  */
 const plainNumber = (v: string) =>
   v
     .replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) & 15))
-    .replace(/,(?=\d{3}(?!\d))/g, '')
-    .replace(/[,\u066b]/g, '.')
-    .replace(/[^\d.]/g, '')
+    .replace(/\u066b/g, '.')
+    .replace(/[^\d.,]/g, '')
+    .replace(/,(?=\d{0,2}$)/, '.')
+    .replace(/,/g, '')
     .replace(/(\.\d\d)\d+$/, '$1');
 
 /** The amount to store; none when it is off or not one that can be kept. The app shows 0 as no stake. */
