@@ -38,4 +38,7 @@ export interface GoalProposal {
     deadline?: string;
     repeatRule?: Record<string, unknown>;
     category?: string;
+    /** What was typed reads as a crisis: nothing was drafted, and crisisResponse says where to get help. */
+    safetyFlag?: boolean;
+    crisisResponse?: string;
 }

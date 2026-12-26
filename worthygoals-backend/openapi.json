@@ -2902,6 +2902,14 @@
           "description": {
             "type": "string",
             "example": "Maintain a weekly schedule of long-run, tempo, and recovery runs."
+          },
+          "safetyFlag": {
+            "type": "boolean",
+            "description": "Set when what the user typed reads as a crisis. Nothing was drafted."
+          },
+          "crisisResponse": {
+            "type": "string",
+            "description": "The safe response with crisis resources, when safetyFlag."
           }
         },
         "required": [

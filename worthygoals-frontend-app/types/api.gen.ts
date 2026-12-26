@@ -1038,6 +1038,10 @@ export interface components {
             category?: "power" | "knowledge" | "spiritual";
             /** @example Maintain a weekly schedule of long-run, tempo, and recovery runs. */
             description?: string;
+            /** @description Set when what the user typed reads as a crisis. Nothing was drafted. */
+            safetyFlag?: boolean;
+            /** @description The safe response with crisis resources, when safetyFlag. */
+            crisisResponse?: string;
         };
         CreateGoalDto: {
             /** @example 20-minute morning run */

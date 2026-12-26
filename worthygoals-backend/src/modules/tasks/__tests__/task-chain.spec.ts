@@ -132,7 +132,7 @@ describe('a repeating habit', () => {
       users,
       new SafetyService(),
     );
-    goals = new GoalsService(goalRepo, repo, users, {} as any);
+    goals = new GoalsService(goalRepo, repo, users, {} as any, {} as any);
   });
   afterEach(() => jest.useRealTimers());
 

@@ -13,6 +13,7 @@ import {
 } from 'src/common/constants';
 import { Goal, Task } from 'src/database/models';
 import { AiGatewayService } from 'src/core/ai/gateway/ai-gateway.service';
+import { SafetyService } from 'src/core/safety/safety.service';
 import { GoalsService, toProposal } from '../goals.service';
 import { UsersService } from '../../users/users.service';
 import { plainToInstance } from 'class-transformer';
@@ -112,6 +113,7 @@ describe('GoalsService', () => {
         { provide: getRepositoryToken(Task), useValue: taskRepo },
         { provide: UsersService, useValue: usersService },
         { provide: AiGatewayService, useValue: gateway },
+        SafetyService,
       ],
     }).compile();
 
@@ -123,6 +125,32 @@ describe('GoalsService', () => {
   });
 
   describe('propose', () => {
+    it('answers a crisis with the resources and never calls the model', async () => {
+      const raw = 'I don’t want to be here anymore';
+      const result = await service.propose(USER_SUB, { raw });
+      // The gateway is what meters, logs and samples a call.
+      expect(gateway.chat).not.toHaveBeenCalled();
+      expect(result.safetyFlag).toBe(true);
+      expect(result.crisisResponse).toContain('988');
+      // An app that knows nothing of the flag still gets a title it can show.
+      expect(JSON.parse(JSON.stringify(result))).toEqual({
+        title: raw,
+        safetyFlag: true,
+        crisisResponse: result.crisisResponse,
+      });
+    });
+
+    it.each([
+      'I want to kill it at work',
+      'Stop killing time on my phone',
+      'Run a marathon or die trying',
+    ])('still drafts "%s"', async (raw) => {
+      gateway.chat.mockResolvedValue({ text: '{"title":"A goal"}' });
+      const result = await service.propose(USER_SUB, { raw });
+      expect(result.title).toBe('A goal');
+      expect(result).not.toHaveProperty('safetyFlag');
+    });
+
     it('calls gateway and returns parsed proposal', async () => {
       const proposal = {
         title: 'Run a half-marathon',
