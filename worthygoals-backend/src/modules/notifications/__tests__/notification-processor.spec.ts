@@ -61,6 +61,8 @@ describe('NotificationProcessor', () => {
   const notifService = {
     getTokens: jest.fn(),
     userTimezone: jest.fn().mockResolvedValue('UTC'),
+    isSlotTime: jest.fn(),
+    shouldReEngage: jest.fn(),
     todayWork: jest.fn(),
     checkPacingAllowed: jest.fn().mockResolvedValue(true),
     tokensSentToday: jest.fn().mockResolvedValue(new Set()),
@@ -78,6 +80,8 @@ describe('NotificationProcessor', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     notifService.userTimezone.mockResolvedValue('UTC');
+    notifService.isSlotTime.mockReturnValue(true);
+    notifService.shouldReEngage.mockResolvedValue(true);
     notifService.sessionOneRecap.mockResolvedValue(null);
     notifService.checkPacingAllowed.mockResolvedValue(true);
     notifService.tokensSentToday.mockResolvedValue(new Set());
@@ -155,11 +159,27 @@ describe('NotificationProcessor', () => {
       expect(sentKinds()).toEqual(expected ? [expected] : []);
     });
 
-    it('never gates a lapse re-engagement', async () => {
-      work(0, 0, 0);
+    // Queued up to a day ago: they may have come back, or paused everything.
+    it.each([
+      [true, ['re_engage']],
+      [false, []],
+    ])('re-checks a lapse at send time: %s', async (still, expected) => {
+      notifService.shouldReEngage.mockResolvedValue(still);
       await processor.process(job({ kind: 're_engage' }));
-      expect(sentKinds()).toEqual(['re_engage']);
-      expect(notifService.todayWork).not.toHaveBeenCalled();
+      expect(sentKinds()).toEqual(expected);
+      expect(mockSend).toHaveBeenCalledTimes(expected.length);
+    });
+
+    it("skips a push that fires at the wrong hour, leaving the day's slot", async () => {
+      notifService.userTimezone.mockResolvedValue('America/Los_Angeles');
+      notifService.isSlotTime.mockReturnValue(false);
+      await processor.process(job());
+      expect(notifService.isSlotTime).toHaveBeenCalledWith(
+        'morning_setup',
+        'America/Los_Angeles',
+      );
+      expect(mockSend).not.toHaveBeenCalled();
+      expect(sentKinds()).toEqual([]);
     });
 
     it('sends the resolved kind in the push data, which the app routes on', async () => {

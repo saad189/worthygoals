@@ -13,7 +13,6 @@ import {
   Platform,
   Pressable,
   StyleSheet,
-  TextInput,
   View,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
@@ -22,7 +21,7 @@ import { useNavigation } from 'expo-router';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { ParamListBase } from '@react-navigation/native';
 
-import { Button, Header, MentorAvatar, Screen, Text } from '@/components/ui';
+import { Button, Header, Icon, MentorAvatar, Screen, Text, TextInput } from '@/components/ui';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useCreateStatus } from '@/hooks/useCreateStatus';
 import { uploadImage } from '@/services/media.service';
@@ -181,6 +180,9 @@ export default function StatusComposeScreen() {
               accessibilityRole="button"
               accessibilityLabel="Attach a photo"
               style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: space['2'],
                 paddingVertical: space['2'],
                 paddingHorizontal: space['4'],
                 borderRadius: radius.pill,
@@ -189,9 +191,8 @@ export default function StatusComposeScreen() {
                 backgroundColor: colors.surface,
               }}
             >
-              <Text variant="muted">
-                {photoUploading ? 'uploading…' : '📷 photo'}
-              </Text>
+              {photoUploading ? null : <Icon name="camera" size={14} color="textMuted" />}
+              <Text variant="muted">{photoUploading ? 'uploading…' : 'photo'}</Text>
             </Pressable>
           )}
         </View>
@@ -239,7 +240,9 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   noMargin: { marginBottom: 0, flex: 1 },
   topRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' },
-  listeningRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  // Wraps: at large text on a small phone the label, avatars and Send don't fit
+  // one line, and Send ran out of the pill.
+  listeningRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12 },
   chipRow: { flexDirection: 'row', alignItems: 'center' },
   avatars: { flexDirection: 'row' },
 });

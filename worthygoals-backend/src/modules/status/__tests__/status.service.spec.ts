@@ -134,7 +134,7 @@ describe('StatusService', () => {
 
     expect(result.reactions).toHaveLength(3);
     const goggs = result.reactions.find((r) => r.personalityId === 'goggs');
-    expect(goggs?.text).toBe('STAY HARD. NO EXCUSES.');
+    expect(goggs?.text).toBe('HEARD. STILL HERE.');
   });
 
   it('falls back when the model returns empty text', async () => {

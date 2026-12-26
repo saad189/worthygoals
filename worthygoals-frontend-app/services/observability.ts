@@ -30,6 +30,16 @@ const IS_PROD = process.env.NODE_ENV === 'production';
 
 export { POSTHOG_KEY };
 
+// Left to itself the SDK picks expo-file-system's old functions, which throw on
+// SDK 54, so nothing was saved and every launch was a new user.
+// The SDK awaits getItem before it is ready() and before the first event, and
+// never awaits setItem, so a storage failure has to end here: a rejected read
+// would leave it waiting forever, a rejected write is an uncaught error.
+const storage = {
+  getItem: (key: string) => AsyncStorage.getItem(key).catch(() => null),
+  setItem: (key: string, value: string) => AsyncStorage.setItem(key, value).catch(() => undefined),
+};
+
 // One client for the provider (screens, lifecycle) and for track() below,
 // which runs outside React. Passing `client` makes the provider skip its own
 // option parsing, so lifecycle capture is set here: it records
@@ -39,6 +49,7 @@ export const posthog: PostHog | null = POSTHOG_KEY
   ? new PostHog(POSTHOG_KEY, {
       host: 'https://us.i.posthog.com',
       captureNativeAppLifecycleEvents: true,
+      customStorage: storage,
     })
   : null;
 
@@ -92,20 +103,25 @@ export function track<E extends FunnelEvent>(
   }
 }
 
-// ponytail: device-local "first answer" flag — a reinstall or a second
-// account on the same device reports is_first again. PostHog's "first time
+// ponytail: the "first answer" flag is kept on the phone, one per account, so a
+// reinstall or a second phone reports is_first again. PostHog's "first time
 // for user" funnel filter is the exact answer if this skews.
 const FIRST_ANSWER_KEY = 'wg.analytics.firstTaskAnswered';
 
-/** task_answered with is_first filled in from the device flag. */
+// Whose answers these are; identifyUser runs on every sign-in and launch.
+let currentUserId: number | null = null;
+
+/** task_answered with is_first filled in from this account's flag. */
 export async function trackTaskAnswered(
   props: Omit<FunnelEvents['task_answered'], 'is_first'>,
 ): Promise<void> {
   if (!posthog) return;
+  // Read before the first await: a sign-out can land during it.
+  const key = `${FIRST_ANSWER_KEY}.${currentUserId}`;
   try {
-    const seen = await AsyncStorage.getItem(FIRST_ANSWER_KEY);
+    const seen = await AsyncStorage.getItem(key);
     track('task_answered', { ...props, is_first: !seen });
-    if (!seen) await AsyncStorage.setItem(FIRST_ANSWER_KEY, '1');
+    if (!seen) await AsyncStorage.setItem(key, '1');
   } catch {
     // never throw into the completion flow
   }
@@ -113,6 +129,7 @@ export async function trackTaskAnswered(
 
 /** Internal numeric user id only — never email or name. */
 export function identifyUser(userId: number): void {
+  currentUserId = userId;
   try {
     posthog?.identify(String(userId));
   } catch {
@@ -120,9 +137,16 @@ export function identifyUser(userId: number): void {
   }
 }
 
+// It's still the same install: without these, reset() forgets it and the next
+// launch reports "Application Installed" again.
+const KEEP_ON_RESET = ['installed_app_build', 'installed_app_version'] as Parameters<
+  PostHog['reset']
+>[0];
+
 export function resetAnalyticsUser(): void {
+  currentUserId = null;
   try {
-    posthog?.reset();
+    posthog?.reset(KEEP_ON_RESET);
   } catch {
     // never throw into auth
   }

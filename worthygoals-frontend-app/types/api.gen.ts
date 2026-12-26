@@ -1072,6 +1072,8 @@ export interface components {
                 [key: string]: unknown;
             };
             stakeAmount?: number;
+            /** @description 0 is normal; each "Push harder" adds one, up to 3. */
+            pushLevel: number;
             imageUri?: string;
             /** Format: date-time */
             createdAt: string;
@@ -1092,8 +1094,6 @@ export interface components {
             costText?: string;
             benefitText?: string;
             failureText?: string;
-            /** @example 2026-12-31T00:00:00.000Z */
-            deadline?: string;
             /**
              * @example {
              *       "frequency": "daily"
@@ -1105,6 +1105,16 @@ export interface components {
             /** @example 50 */
             stakeAmount?: number;
             imageUri?: string;
+            /**
+             * @description null removes the deadline
+             * @example 2026-12-31
+             */
+            deadline?: string | null;
+            /**
+             * @description How hard the mentor pushes on this goal. Can only be lowered here; "Push harder" (POST /tasks/:id/explain) is what raises it
+             * @example 0
+             */
+            pushLevel?: number;
             /** @enum {string} */
             status?: "active" | "paused" | "completed" | "archived";
         };
@@ -1249,6 +1259,11 @@ export interface components {
             memoryPictureId?: string;
             /** @description Personality ID for mentor reaction generation */
             personalityId?: string;
+            /**
+             * @description When the user answered, for an answer sent late (offline). Ignored, in favour of now, if it is in the future, before the task existed, or over 7 days old
+             * @example 2026-06-01T21:30:00.000Z
+             */
+            answeredAt?: string;
         };
         TaskCompletionResponseDto: {
             data: components["schemas"]["TaskCompletion"];
@@ -1265,6 +1280,11 @@ export interface components {
             personalityId?: string;
             /** @description Seriousness check "Push harder": raise this goal's push level (capped) before the mentor reacts */
             pushHarder?: boolean;
+            /**
+             * @description When the user answered, for an answer sent late (offline). Ignored, in favour of now, if it is in the future, before the task existed, or over 7 days old
+             * @example 2026-06-01T21:30:00.000Z
+             */
+            answeredAt?: string;
         };
         TaskExplanationResponseDto: {
             data: components["schemas"]["TaskExplanation"];

@@ -54,7 +54,13 @@
     "plugins": [
       "expo-router",
       "expo-secure-store",
-      "expo-notifications"
+      "expo-notifications",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Optional. Your location is saved with your profile. Nothing in the app uses it yet."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

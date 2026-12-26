@@ -15,15 +15,17 @@ export function useExplainTask(
   const submittedAt = useRef(0);
 
   const mutation = useMutation({
-    mutationFn: ({ taskId, payload }: { taskId: string; payload: ExplainTaskPayload }) =>
+    mutationFn: ({ taskId, payload }: { taskId: string; payload: ExplainTaskPayload; answeredAt: number }) =>
       tasksService.explain(taskId, payload),
     onMutate: ({ taskId }) => markTaskStatus(queryClient, taskId, 'skipped'),
-    onSuccess: (response, { taskId }) => {
+    onSuccess: (response, { taskId, payload }) => {
       queryClient.invalidateQueries({ queryKey: ['tasks'] });
       // a skip changes today's counts + this week's per-goal counts, so the
       // dashboard ring/week-strip and the weekly review both go stale (F3)
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       queryClient.invalidateQueries({ queryKey: ['weekly-review'] });
+      // The goal carries the push level that goal edit shows.
+      if (payload.pushHarder) queryClient.invalidateQueries({ queryKey: ['goals'] });
       const reactionText = response.mentorReaction ?? null;
       const wasSafetyFlag = response.safetyFlag ?? false;
       if (reactionText && !wasSafetyFlag) track('mentor_reaction_shown', { outcome: 'not_done', latency_ms: Date.now() - submittedAt.current });
@@ -31,13 +33,13 @@ export function useExplainTask(
       if (wasSafetyFlag) setSafetyFlag(true);
       onSuccess?.(taskId, !!reactionText || wasSafetyFlag);
     },
-    onError: async (err, { taskId, payload }) => {
-      // Only an unanswered request or a server failure is queued for retry.
+    onError: async (err, { taskId, payload, answeredAt }) => {
+      // Only what isRetryable() says can still succeed is queued for retry.
       // A 409 means the server already has it; any other 4xx is final, so the
       // optimistic status is rolled back to the server's truth instead of
       // being queued (and re-sent) forever.
       if (isRetryable(err)) {
-        await enqueueExplain(taskId, payload);
+        await enqueueExplain(taskId, payload, answeredAt);
       } else if (!isAlreadyDone(err)) {
         queryClient.invalidateQueries({ queryKey: ['tasks'] });
         queryClient.invalidateQueries({ queryKey: ['dashboard'] });
@@ -50,7 +52,7 @@ export function useExplainTask(
     (taskId: string, payload: ExplainTaskPayload) => {
       submittedAt.current = Date.now();
       void trackTaskAnswered({ outcome: 'not_done', miss_reason: payload.reason });
-      mutation.mutate({ taskId, payload });
+      mutation.mutate({ taskId, payload, answeredAt: submittedAt.current });
     },
     [mutation],
   );

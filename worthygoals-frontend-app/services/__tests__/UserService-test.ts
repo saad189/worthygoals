@@ -50,6 +50,28 @@ describe('UserService.createProfile', () => {
     await expect(userService.createProfile({} as never)).rejects.toThrow('bad');
     expect(identifyUser).not.toHaveBeenCalled();
   });
+
+  // The profile form has no way back, so "already exists" was a dead end.
+  const conflict = {
+    response: { status: HttpStatusCode.Conflict, data: { message: 'already exists' } },
+  };
+
+  it('uses the profile that is already there on a 409', async () => {
+    const existing = { id: NEW_USER_ID, personalityId: 'lyra' } as UserModel;
+    mockedApi.post.mockRejectedValue(conflict);
+    mockedApi.get.mockResolvedValue({ data: existing } as never);
+    await expect(userService.createProfile({} as never)).resolves.toBe(existing);
+    expect(identifyUser).toHaveBeenCalledWith(NEW_USER_ID);
+  });
+
+  it("still fails on a 409 about someone else's profile", async () => {
+    mockedApi.post.mockRejectedValue(conflict);
+    mockedApi.get.mockRejectedValue({
+      response: { status: 404, data: { statusCode: 404, message: 'User not found.' } },
+    });
+    await expect(userService.createProfile({} as never)).rejects.toThrow('already exists');
+    expect(identifyUser).not.toHaveBeenCalled();
+  });
 });
 
 describe('UserService.updateProfile', () => {

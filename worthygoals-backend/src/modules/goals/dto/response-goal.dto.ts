@@ -14,6 +14,8 @@ export class ResponseGoalDto {
   deadline?: Date;
   repeatRule?: Record<string, unknown>;
   stakeAmount?: number;
+  /** 0 is normal; each "Push harder" adds one, up to 3. */
+  pushLevel: number;
   imageUri?: string;
   createdAt: Date;
   updatedAt: Date;

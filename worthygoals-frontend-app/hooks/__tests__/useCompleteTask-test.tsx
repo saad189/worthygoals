@@ -65,15 +65,23 @@ describe('useCompleteTask', () => {
   });
 
   it('on error: queues the completion in the offline outbox', async () => {
-    mockedTasks.complete.mockRejectedValue(new AxiosError('Network Error', 'ERR_NETWORK'));
+    // The request hangs for a minute, past midnight, before it gives up.
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(1_000);
+    mockedTasks.complete.mockImplementation(async () => {
+      clock.mockReturnValue(61_000);
+      throw new AxiosError('Network Error', 'ERR_NETWORK');
+    });
     const onSuccess = jest.fn();
 
     const { result } = renderHook(() => useCompleteTask(onSuccess), { wrapper });
     act(() => result.current.complete('t1', { moodScore: 2 } as any));
 
     await waitFor(() =>
-      expect(enqueueComplete).toHaveBeenCalledWith('t1', { moodScore: 2 }),
+      expect(enqueueComplete).toHaveBeenCalledWith('t1', { moodScore: 2 }, 1_000),
     );
+    clock.mockRestore();
+    // A live request leaves the time to the server's clock.
+    expect(mockedTasks.complete).toHaveBeenCalledWith('t1', { moodScore: 2 });
     expect(onSuccess).toHaveBeenCalledWith('t1', false);
     expect(result.current.mentorReaction).toBeNull();
   });

@@ -1,5 +1,6 @@
 import { parseLimit } from 'src/common/pagination';
 import {
+  BadRequestException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -17,6 +18,12 @@ import {
 } from 'src/common/constants';
 import { UsersService } from '../users/users.service';
 import { dueOnDay, localDay } from 'src/common/timezone';
+import {
+  lockChains,
+  nextDueOn,
+  nextOccurrence,
+  removeOccurrences,
+} from '../tasks/task-chain';
 import { CreateGoalDto } from './dto/create-goal.dto';
 import { UpdateGoalDto } from './dto/update-goal.dto';
 import { ResponseGoalDto } from './dto/response-goal.dto';
@@ -95,6 +102,14 @@ export function toProposal(
   };
 }
 
+// The texts a user can empty on goal edit.
+const CLEARABLE = [
+  'description',
+  'costText',
+  'benefitText',
+  'failureText',
+] as const;
+
 @Injectable()
 export class GoalsService {
   private readonly logger = new Logger(GoalsService.name);
@@ -112,7 +127,7 @@ export class GoalsService {
     const user = await this.usersService.findByAccountSub(sub);
     if (!user) throw new NotFoundException('User not found');
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = localDay(user.timezone);
     const response = await this.gateway.chat({
       userId: user.id,
       feature: 'goal_propose',
@@ -173,9 +188,8 @@ export class GoalsService {
     timezone: string,
     em: EntityManager,
   ): Promise<void> {
-    // No recognisable cadence (every hand-filled "Skip" goal, and AI drafts the
-    // model read as one-off) still gets one one-off task: the app has no way to
-    // add a task, so a goal without one could never be worked on or completed.
+    // No recognisable cadence (the user left "how often" at once) still gets one
+    // one-off task, so a new goal has something to do today.
     // NONE is excluded from roll-forward, so this stays a single task.
     const frequency =
       this.mapRepeatFrequency(goal.repeatRule) ?? TaskRepeatFrequency.NONE;
@@ -244,25 +258,40 @@ export class GoalsService {
     // Coming back does — see resumeTasks.
     const resuming =
       dto.status === GoalStatus.ACTIVE && goal.status !== GoalStatus.ACTIVE;
-    this.goalRepository.merge(goal, dto as unknown as Partial<Goal>);
+    // Easing off is the user's to do any time; more pressure is only ever
+    // earned through "Push harder", which also caps it.
+    if ((dto.pushLevel ?? 0) > goal.pushLevel) {
+      throw new BadRequestException('pushLevel can only be lowered');
+    }
+    const oldTitle = goal.title;
+    // An emptied text is stored as if it had never been written.
+    const cleared = Object.fromEntries(
+      CLEARABLE.filter((k) => dto[k]?.trim() === '').map((k) => [k, null]),
+    );
+    this.goalRepository.merge(goal, {
+      ...dto,
+      ...cleared,
+    } as unknown as Partial<Goal>);
+    const renamed = goal.title !== oldTitle;
     const saved = await this.goalRepository.manager.transaction(async (em) => {
+      if (resuming || renamed) await lockChains(em);
       const g = await em.save(goal);
       if (resuming) await this.resumeTasks(g, user.timezone, em);
+      if (renamed) await this.renameTasks(g, oldTitle, user.timezone, em);
       return g;
     });
     return this.toDto(saved);
   }
 
   /**
-   * A paused or let-go goal comes back with exactly one thing to do today —
-   * not a pile of the days it sat out.
+   * A paused or let-go goal comes back with exactly one thing to do today per
+   * habit — not a pile of the days it sat out.
    *
-   * While it was away nothing rolled forward, so its newest pending task is
-   * stranded in the past (and older unanswered ones may sit behind it). The
-   * newest moves to today and the older ones go: they were never answered,
-   * and they'd otherwise read as misses the user didn't make. A goal whose
-   * tasks are all answered gets its next occurrence today if it repeats. A
-   * goal that already has work today or later is left alone.
+   * While it was away nothing rolled forward, so its newest task is stranded
+   * in the past. An unanswered one moves to today; an answered one that
+   * repeats gets its next occurrence today. The older unanswered ones go: they
+   * were never answered, and they'd otherwise read as misses the user didn't
+   * make. A habit whose newest task is today or later is left alone.
    */
   private async resumeTasks(
     goal: Goal,
@@ -273,33 +302,61 @@ export class GoalsService {
     const tasks = await em.find(Task, {
       where: { goalId: goal.id },
       order: { occurrenceIndex: 'DESC', createdAt: 'DESC' },
+      // An answer landing meanwhile (the app syncs offline ones as it opens)
+      // would otherwise be undone by the save below, or deleted as unanswered.
+      lock: { mode: 'pessimistic_write' },
     });
-    const pending = tasks.filter((t) => t.status === TaskStatus.PENDING);
-    const stale = pending.filter((t) => t.dueOn && t.dueOn < today);
-    const upcoming = pending.some((t) => t.dueOn && t.dueOn >= today);
+    const parents = new Set(tasks.map((t) => t.parentTaskId));
+    const older: Task[] = [];
+    for (const task of tasks) {
+      if (!task.dueOn || task.dueOn >= today) continue;
+      const pending = task.status === TaskStatus.PENDING;
+      if (parents.has(task.id)) {
+        if (pending) older.push(task);
+      } else if (pending) {
+        await em.save(Object.assign(task, dueOnDay(today, timezone)));
+      } else if (task.repeatFrequency !== TaskRepeatFrequency.NONE) {
+        await em.save(em.create(Task, nextOccurrence(task, today, timezone)));
+      }
+    }
+    if (older.length) await removeOccurrences(em, older);
+  }
 
-    if (upcoming) {
-      if (stale.length) await em.remove(stale);
-      return;
-    }
-    if (stale.length) {
-      const [keep, ...older] = stale;
-      Object.assign(keep, dueOnDay(today, timezone));
-      await em.save(keep);
-      if (older.length) await em.remove(older);
-      return;
-    }
-    const latest = tasks[0];
-    if (latest && latest.repeatFrequency !== TaskRepeatFrequency.NONE) {
+  /**
+   * Tasks are seeded with the goal's title, so the ones still to do follow a
+   * rename. A title the user gave a task, and tasks already answered, stay.
+   *
+   * Each occurrence copies its title from the one before, so a habit whose
+   * newest task is answered would go on under the old name: its next one is
+   * created here, renamed, instead of by the hourly job.
+   */
+  private async renameTasks(
+    goal: Goal,
+    oldTitle: string,
+    timezone: string,
+    em: EntityManager,
+  ): Promise<void> {
+    await em.update(
+      Task,
+      { goalId: goal.id, title: oldTitle, status: TaskStatus.PENDING },
+      { title: goal.title },
+    );
+    const today = localDay(timezone);
+    const tasks = await em.find(Task, { where: { goalId: goal.id } });
+    const parents = new Set(tasks.map((t) => t.parentTaskId));
+    for (const task of tasks) {
+      // Still under the old title after the update above: answered.
+      if (
+        task.title !== oldTitle ||
+        task.repeatFrequency === TaskRepeatFrequency.NONE ||
+        parents.has(task.id)
+      )
+        continue;
+      const dueOn = nextDueOn(task.dueOn ?? today, task.repeatFrequency, today);
       await em.save(
         em.create(Task, {
-          goalId: goal.id,
-          title: latest.title,
-          description: latest.description,
-          repeatFrequency: latest.repeatFrequency,
-          occurrenceIndex: latest.occurrenceIndex + 1,
-          parentTaskId: latest.id,
-          ...dueOnDay(today, timezone),
+          ...nextOccurrence(task, dueOn, timezone),
+          title: goal.title,
         }),
       );
     }
@@ -329,6 +386,7 @@ export class GoalsService {
       deadline,
       repeatRule,
       stakeAmount,
+      pushLevel,
       imageUri,
       createdAt,
       updatedAt,
@@ -347,6 +405,7 @@ export class GoalsService {
       deadline,
       repeatRule,
       stakeAmount: stakeAmount ?? undefined,
+      pushLevel,
       imageUri,
       createdAt,
       updatedAt,

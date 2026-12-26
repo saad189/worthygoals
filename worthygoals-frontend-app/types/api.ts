@@ -14,4 +14,5 @@ export type ApiCompleteTaskPayload = Schemas['CompleteTaskDto'];
 export type ApiExplainTaskPayload = Schemas['ExplainTaskDto'];
 export type ApiCreateTaskPayload = Schemas['CreateTaskDto'];
 export type ApiCreateGoalPayload = Schemas['CreateGoalDto'];
+export type ApiUpdateGoalPayload = Schemas['UpdateGoalDto'];
 export type ApiCreateGoalResponse = Schemas['ResponseGoalDto'];

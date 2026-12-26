@@ -3004,6 +3004,10 @@
           "stakeAmount": {
             "type": "number"
           },
+          "pushLevel": {
+            "type": "number",
+            "description": "0 is normal; each \"Push harder\" adds one, up to 3."
+          },
           "imageUri": {
             "type": "string"
           },
@@ -3022,6 +3026,7 @@
           "title",
           "category",
           "status",
+          "pushLevel",
           "createdAt",
           "updatedAt"
         ]
@@ -3063,10 +3068,6 @@
             "type": "string",
             "maxLength": 1000
           },
-          "deadline": {
-            "type": "string",
-            "example": "2026-12-31T00:00:00.000Z"
-          },
           "repeatRule": {
             "type": "object",
             "additionalProperties": true,
@@ -3081,6 +3082,18 @@
           "imageUri": {
             "type": "string",
             "maxLength": 512
+          },
+          "deadline": {
+            "type": "string",
+            "nullable": true,
+            "example": "2026-12-31",
+            "description": "null removes the deadline"
+          },
+          "pushLevel": {
+            "type": "number",
+            "minimum": 0,
+            "example": 0,
+            "description": "How hard the mentor pushes on this goal. Can only be lowered here; \"Push harder\" (POST /tasks/:id/explain) is what raises it"
           },
           "status": {
             "type": "string",
@@ -3499,6 +3512,11 @@
             "type": "string",
             "maxLength": 64,
             "description": "Personality ID for mentor reaction generation"
+          },
+          "answeredAt": {
+            "type": "string",
+            "description": "When the user answered, for an answer sent late (offline). Ignored, in favour of now, if it is in the future, before the task existed, or over 7 days old",
+            "example": "2026-06-01T21:30:00.000Z"
           }
         },
         "required": [
@@ -3547,6 +3565,11 @@
           "pushHarder": {
             "type": "boolean",
             "description": "Seriousness check \"Push harder\": raise this goal's push level (capped) before the mentor reacts"
+          },
+          "answeredAt": {
+            "type": "string",
+            "description": "When the user answered, for an answer sent late (offline). Ignored, in favour of now, if it is in the future, before the task existed, or over 7 days old",
+            "example": "2026-06-01T21:30:00.000Z"
           }
         },
         "required": [
