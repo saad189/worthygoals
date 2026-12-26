@@ -97,6 +97,30 @@ it('keeps the resources they asked for when the answer goes through', () => {
   expect(mockClose).toHaveBeenCalledTimes(1);
 });
 
+// They gave way to the mentor's reaction, or the form, on their way down.
+it('keeps the resources on screen while it closes', () => {
+  const ref = React.createRef<CompletionSheetHandle>();
+  const sheet = (mentorReaction?: string) => (
+    <CompletionSheet
+      ref={ref}
+      submitting={!mentorReaction}
+      mentorReaction={mentorReaction}
+      onSubmit={jest.fn()}
+      onClose={() => ref.current?.close()}
+    />
+  );
+  const { rerender } = render(sheet());
+  fireEvent.press(screen.getByText("I'm not okay"));
+  rerender(sheet('GET UP.'));
+  fireEvent.press(screen.getByText('Close'));
+  expect(screen.queryByText('GET UP.')).toBeNull();
+  expect(screen.getByText(/Call or text 988/)).toBeTruthy();
+  // The next one starts without them; the page has cleared the reaction by then.
+  rerender(sheet());
+  act(() => ref.current?.open());
+  expect(screen.getByLabelText('Reflection, optional')).toBeTruthy();
+});
+
 it('comes back up with the resources when it was swiped away before the answer', () => {
   mockExpand.mockClear();
   const sheet = (safetyFlag: boolean) => (

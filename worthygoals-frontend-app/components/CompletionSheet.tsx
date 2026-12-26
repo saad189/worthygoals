@@ -77,7 +77,6 @@ const CompletionSheet = forwardRef<CompletionSheetHandle, Props>(
       },
       close: (answered) => {
         if (answered && localCrisis) return;
-        setLocalCrisis(false);
         sheetRef.current?.close();
       },
     }));
