@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { isUUID } from 'class-validator';
-import { In, Repository } from 'typeorm';
+import { DeepPartial, In, Repository } from 'typeorm';
 import {
   Task,
   TaskCompletion,
@@ -49,6 +49,25 @@ const UNIQUE_VIOLATION = '23505';
 
 const RECURRING_PAGE_SIZE = 500;
 
+const CLOCK_SKEW_MS = 5 * 60_000;
+const MAX_ANSWER_AGE_MS = 7 * 86_400_000;
+
+/**
+ * When the user answered: what the app says for an answer it sent late, now
+ * for anything else. The claim is only believed inside bounds, because it
+ * decides which day the streak credits: from the task's creation, at most 7
+ * days back, and never ahead of the server's clock.
+ */
+function answerTime(claimed: string | undefined, task: Task): Date {
+  const now = Date.now();
+  const at = claimed ? Date.parse(claimed) : NaN;
+  return at >= now - MAX_ANSWER_AGE_MS &&
+    at >= task.createdAt.getTime() &&
+    at <= now + CLOCK_SKEW_MS
+    ? new Date(Math.min(at, now))
+    : new Date(now);
+}
+
 /** What the user said, when they only tapped a reason ("Not today" sheet). */
 const MISS_LINE: Record<ExplanationReason, (title: string) => string> = {
   [ExplanationReason.COULDNT]: (t) => `I couldn't do "${t}" today.`,
@@ -71,18 +90,36 @@ export class TasksService {
   private readonly logger = new Logger(TasksService.name);
 
   /**
-   * Runs an insert and turns Postgres' unique_violation into the 409 the
-   * caller means.
+   * Saves an answer and moves its task on, together, or answers 409.
    *
-   * 23505 is the only outcome the per-day indexes can produce here, and it is
-   * the authoritative answer: unlike a preceding SELECT, it cannot be raced.
+   * The status is claimed by a conditional UPDATE, so a replay finds the task
+   * already answered whatever day it lands on, and two at once can't both win.
+   * The per-day unique indexes stay as the backstop for a task that was
+   * answered, reopened and answered again.
    */
-  private async insertOrConflict<T>(
-    insert: () => Promise<T>,
+  private async recordAnswer<T extends TaskCompletion | TaskExplanation>(
+    repo: Repository<T>,
+    answer: DeepPartial<T>,
+    task: Task,
+    from: TaskStatus[],
+    to: TaskStatus,
     conflictMessage: string,
+    retry?: Partial<Task>,
   ): Promise<T> {
     try {
-      return await insert();
+      return await this.taskRepo.manager.transaction(async (em) => {
+        const tasks = em.withRepository(this.taskRepo);
+        // Only the status: saving the whole row would write back a
+        // parentTaskId that a concurrent delete has just repointed.
+        const { affected } = await tasks.update(
+          { id: task.id, status: In(from) },
+          { status: to },
+        );
+        if (!affected) throw new ConflictException(conflictMessage);
+        if (retry) await tasks.save(tasks.create(retry));
+        const answers = em.withRepository(repo);
+        return answers.save(answers.create(answer));
+      });
     } catch (error: any) {
       if (error?.code === UNIQUE_VIOLATION) {
         throw new ConflictException(conflictMessage);
@@ -231,24 +268,18 @@ export class TasksService {
     if (!goal) throw new NotFoundException(`Goal ${task.goalId} not found`);
     if (goal.userId !== user.id) throw new ForbiddenException();
 
-    // Idempotency is enforced by uq_task_completions_task_day. The previous
-    // read-then-write ran outside a transaction, so a double tap that
-    // interleaved between the SELECT and the INSERT passed both times —
-    // double-counting the streak, double-firing indexCompletion and
-    // double-charging an AI call. Insert first, let the constraint decide.
-    const completion = await this.insertOrConflict(
-      () =>
-        this.completionRepo.save(
-          this.completionRepo.create({ taskId, ...dto }),
-        ),
-      'Task already completed today',
-    );
-
+    const { answeredAt, ...fields } = dto;
     // Each occurrence of a repeating task is its own row, so it completes like
     // any other; materializeRecurringTasks creates the next one. Leaving
     // repeating tasks pending meant the scheduler never rolled them forward.
-    task.status = TaskStatus.COMPLETED;
-    await this.taskRepo.save(task);
+    const completion = await this.recordAnswer(
+      this.completionRepo,
+      { taskId, ...fields, createdAt: answerTime(answeredAt, task) },
+      task,
+      [TaskStatus.PENDING, TaskStatus.SKIPPED],
+      TaskStatus.COMPLETED,
+      'Task already completed',
+    );
 
     const result: TaskReactionResult<TaskCompletion> = { data: completion };
     await this.attachReaction(result, user.id, dto.personalityId, {
@@ -287,15 +318,38 @@ export class TasksService {
     if (!goal) throw new NotFoundException(`Goal ${task.goalId} not found`);
     if (goal.userId !== user.id) throw new ForbiddenException();
 
-    // Same as complete(): uq_task_explanations_task_day is the idempotency
-    // guarantee, not a preceding SELECT.
-    const { pushHarder, ...fields } = dto;
-    const explanation = await this.insertOrConflict(
-      () =>
-        this.explanationRepo.save(
-          this.explanationRepo.create({ taskId, ...fields }),
-        ),
-      'Task already explained today',
+    const { pushHarder, answeredAt, ...fields } = dto;
+    const at = answerTime(answeredAt, task);
+
+    // A recurring task's next occurrence rolls forward on its own; a one-off
+    // had nothing after it, so its goal was left with no task at all and the
+    // sheet's promise ("it comes back tomorrow") wasn't true. One retry per
+    // explanation (a task is explained once); the seriousness check on the 3rd
+    // miss is what stops the chain.
+    let retry: Partial<Task> | undefined;
+    if (
+      task.repeatFrequency === TaskRepeatFrequency.NONE &&
+      goal.status === GoalStatus.ACTIVE
+    ) {
+      // "Tomorrow" is the user's tomorrow, not the server's, counted from when
+      // they answered — or today, if that has already gone by.
+      const today = localDay(user.timezone);
+      const tomorrow = addDays(localDay(user.timezone, at), 1);
+      retry = nextOccurrence(
+        task,
+        tomorrow < today ? today : tomorrow,
+        user.timezone,
+      );
+    }
+
+    const explanation = await this.recordAnswer(
+      this.explanationRepo,
+      { taskId, ...fields, createdAt: at },
+      task,
+      [TaskStatus.PENDING],
+      TaskStatus.SKIPPED,
+      'Task already answered',
+      retry,
     );
 
     // After the insert, so a replayed explanation can't count twice; before
@@ -305,34 +359,6 @@ export class TasksService {
       await this.goalRepo.update(
         { id: goal.id, userId: user.id },
         { pushLevel: goal.pushLevel },
-      );
-    }
-
-    // Mark task skipped
-    task.status = TaskStatus.SKIPPED;
-    await this.taskRepo.save(task);
-
-    // A recurring task's next occurrence rolls forward on its own; a one-off
-    // had nothing after it, so its goal was left with no task at all and the
-    // sheet's promise ("it comes back tomorrow") wasn't true. One retry per
-    // explanation (explanations are unique per task-day); the seriousness
-    // check on the 3rd miss is what stops the chain.
-    if (
-      task.repeatFrequency === TaskRepeatFrequency.NONE &&
-      goal.status === GoalStatus.ACTIVE
-    ) {
-      // "Tomorrow" is the user's tomorrow, not the server's.
-      const tomorrow = addDays(localDay(user.timezone), 1);
-      await this.taskRepo.save(
-        this.taskRepo.create({
-          goalId: task.goalId,
-          title: task.title,
-          description: task.description,
-          repeatFrequency: TaskRepeatFrequency.NONE,
-          occurrenceIndex: task.occurrenceIndex + 1,
-          parentTaskId: task.id,
-          ...dueOnDay(tomorrow, user.timezone),
-        }),
       );
     }
 
