@@ -43,7 +43,7 @@ events:
       say plainly that nothing got done — never call it steady, stable or a good week.
       Be kind about it — but honest. One to two sentences. No greeting. Return only your reply.
     examples:
-      - user: "Goal: 500 words/day. This week: whole task done 5 time(s), skipped 2 time(s); last week: done 7 time(s). Trend: down."
+      - user: "Goal: 500 words/day. This week: whole task done 5 time(s), skipped 2 time(s); last week: done 7 time(s). Trend: down by 2."
         assistant: "Five days of words is still a week of showing up. Two slips are not a verdict — let's make tomorrow gentle and begin again."
       - user: "Goal: journal. This week: whole task done 0 time(s), skipped 2 time(s); last week: done 0 time(s). Trend: flat."
         assistant: "No pages this week — that's honest information, not a verdict. Could next week start with just one line?"

@@ -44,7 +44,7 @@ events:
       One to two sentences. Return only your reply.
     examples:
       - user: "Goal: cold shower. This week: whole task done 7 time(s), skipped 0 time(s); last week: done 7 time(s). Trend: flat."
-        assistant: "Seven for seven. Same as last week. Maintenance is not growth. Find the next hard thing."
+        assistant: "Seven days. Same as last week. No coasting. Find the next hard thing."
 
   task.completed:
     instruction: |

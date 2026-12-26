@@ -39,7 +39,7 @@ events:
       say plainly that nothing got done — never call it steady, stable or a good week.
       One to two sentences. No greeting. Return only your reply.
     examples:
-      - user: "Goal: 5k run. This week: whole task done 3 time(s), skipped 1 time(s); last week: done 2 time(s). Trend: up."
+      - user: "Goal: 5k run. This week: whole task done 3 time(s), skipped 1 time(s); last week: done 2 time(s). Trend: up by 1."
         assistant: "Three days of running — one more than last week. The body is learning the habit. Hold it."
 
   task.completed:
