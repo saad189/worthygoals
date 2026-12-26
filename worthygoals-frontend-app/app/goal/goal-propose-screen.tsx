@@ -202,6 +202,7 @@ export function DeadlineField({ value, onChange }: { value: string; onChange: (v
             borderWidth: StyleSheet.hairlineWidth,
             borderColor: colors.border,
             paddingHorizontal: space['4'],
+            paddingVertical: space['3'],
             justifyContent: 'center',
             minHeight: 48,
           }}
@@ -269,6 +270,8 @@ export function DeadlineField({ value, onChange }: { value: string; onChange: (v
   );
 }
 
+const NO_MONEY_MOVES = 'A promise to yourself. No money moves.';
+
 /** Something on the line, or not. Also on goal edit; the wizard and it each keep the two values. */
 export function StakeField({
   on,
@@ -287,8 +290,9 @@ export function StakeField({
   disabled?: boolean;
 }) {
   const { colors, space, radius } = useAppTheme();
-  // A blank amount is no mistake until the form is sent; too much is one at once.
-  const shown = refused || isTooMuch(amount) ? stakeProblem(on, amount) : undefined;
+  // A blank amount is no mistake until the form is sent; the others are at once.
+  const shown =
+    refused || isTooMuch(amount) || !isPlain(amount) ? stakeProblem(on, amount) : undefined;
   // Field's live region is Android's alone.
   useEffect(() => {
     if (shown && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(shown);
@@ -329,9 +333,13 @@ export function StakeField({
           value={amount}
           onChangeText={(v) => onChange(plainNumber(v))}
           disabled={disabled}
-          keyboardType="number-pad"
+          keyboardType="decimal-pad"
           placeholder="e.g. 50"
-          description="A promise to yourself. No money moves."
+          // The error takes this line's place: one more line would push the box
+          // down behind the keypad while someone types in it. No longer than
+          // this line, so that it never wraps onto more.
+          description={shown ? undefined : NO_MONEY_MOVES}
+          accessibilityHint={NO_MONEY_MOVES}
           errorText={shown}
           style={{ marginBottom: 0 }}
         />
@@ -342,22 +350,25 @@ export function StakeField({
 
 /**
  * What was typed, as a plain number: an Arabic or Persian keypad has its own
- * digits. 12,50 is 12.50, but the commas in 1,000 and 1,00,000 only group. Two
- * decimals, as it is kept.
+ * digits. 12,50 is 12.50, but the commas in 1,000 and 1,00,000 only group. What
+ * could be read two ways, like 1.250, stays as it is and is refused.
  */
 const plainNumber = (v: string) =>
   v
     .replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) & 15))
     .replace(/\u066b/g, '.')
+    .replace(/[\p{L}\p{M}]+\.?/gu, '') // with its full stop: "Rs. 50" is not .50
     .replace(/[^\d.,]/g, '')
     .replace(/,(?=\d{0,2}$)/, '.')
-    .replace(/,/g, '')
-    .replace(/(\.\d\d)\d+$/, '$1');
+    .replace(/^[1-9]\d{0,2}(,\d{2,3})*,\d{3}(?=\.|$)/, (n) => n.replace(/,/g, ''));
+
+/** Two decimals at most, as it is kept. */
+const isPlain = (amount: string) => /^\d*\.?\d{0,2}$/.test(amount);
 
 /** The amount to store; none when it is off or not one that can be kept. The app shows 0 as no stake. */
 export const stakeOf = (on: boolean, amount: string): number | null => {
   const n = Number(amount);
-  return on && n > 0 && n <= STAKE_MAX ? n : null;
+  return on && isPlain(amount) && n > 0 && n <= STAKE_MAX ? n : null;
 };
 
 const isTooMuch = (amount: string) => Number(amount) > STAKE_MAX;
@@ -365,8 +376,9 @@ const isTooMuch = (amount: string) => Number(amount) > STAKE_MAX;
 /** Why a stake that is on can't be saved as it is. */
 export const stakeProblem = (on: boolean, amount: string): string | undefined => {
   if (!on || stakeOf(on, amount) !== null) return undefined;
+  if (!isPlain(amount)) return 'Write it like 1250 or 1250.50.';
   return isTooMuch(amount)
-    ? "That's too much. Keep it under 100 million."
+    ? 'Too much. Keep it under 100 million.'
     : 'Put in an amount, or switch it off.';
 };
 
@@ -412,6 +424,25 @@ function CheckInField() {
   );
 }
 
+/**
+ * Warn before a way back loses what was changed on this page; goal edit asks the
+ * same. Only on a way back: signing removes the page too, and a sign-out must
+ * not wait.
+ */
+export function useAskBeforeBack(changed: boolean) {
+  const navigation = useNavigation();
+  usePreventRemove(changed, ({ data: { action } }) => {
+    // As it came: dispatch adds this screen as its source, and the root stack
+    // then drops an action meant for itself.
+    const leave = () => navigation.dispatch({ source: undefined, ...action });
+    if (action.type !== 'GO_BACK' && action.type !== 'POP') return leave();
+    Alert.alert('Go back?', 'What you changed on this page will be lost.', [
+      { text: 'Stay', style: 'cancel' },
+      { text: 'Go back', style: 'destructive', onPress: leave },
+    ]);
+  });
+}
+
 export default function GoalProposeScreen() {
   const { space } = useAppTheme();
   const navigation = useNavigation<StackNavigationProp<ParamListBase>>();
@@ -438,9 +469,7 @@ export default function GoalProposeScreen() {
   const [stake, setStake] = useState('');
   const [stakeRefused, setStakeRefused] = useState(0);
 
-  // Step 1 keeps its text, but this page is made anew each time: warn before
-  // what was changed here goes. Only on a way back: signing removes it too, and
-  // a sign-out must not wait.
+  // Step 1 keeps its text, but this page is made anew each time.
   const [edited, setEdited] = useState(false);
   const edit =
     <T,>(setter: (v: T) => void) =>
@@ -448,16 +477,7 @@ export default function GoalProposeScreen() {
       setEdited(true);
       setter(v);
     };
-  usePreventRemove(edited, ({ data: { action } }) => {
-    // As it came: dispatch adds this screen as its source, and the root stack
-    // then drops an action meant for itself.
-    const leave = () => navigation.dispatch({ source: undefined, ...action });
-    if (action.type !== 'GO_BACK' && action.type !== 'POP') return leave();
-    Alert.alert('Go back?', 'What you changed on this page will be lost.', [
-      { text: 'Stay', style: 'cancel' },
-      { text: 'Go back', style: 'destructive', onPress: leave },
-    ]);
-  });
+  useAskBeforeBack(edited);
 
   const set = (key: FieldKey) =>
     edit((v: string) => setFields((f) => ({ ...f, [key]: v })));

@@ -204,7 +204,12 @@ export default function GoalPersonalityScreen() {
           <MentorAvatar mentor={selected} size={26} decorative />
           <Text variant="eyebrow">{selectedPersona.name}</Text>
         </View>
-        <Text variant="display" style={[{ fontSize: 18, lineHeight: 24 }, voice]}>
+        {/* As far as reading copy: at a headline's limit it ended up smaller than "the steady one". */}
+        <Text
+          variant="display"
+          maxFontSizeMultiplier={1.6}
+          style={[{ fontSize: 18, lineHeight: 24 }, voice]}
+        >
           {`“${selectedPersona.sampleLine}”`}
         </Text>
       </Card>

@@ -80,6 +80,8 @@ it('keeps the time of a task that has one', async () => {
   getDashboard.mockResolvedValue(dayWith(new Date(2026, 11, 26, 18, 30)));
   show();
   expect(await screen.findByText(/6:30.*Run a 5k/)).toBeTruthy();
+  // The card's label replaces what is in it, so it has the second line too.
+  expect(screen.getByRole('button', { name: /^Answer for Run, 6:30.*, Run a 5k$/ })).toBeTruthy();
 });
 
 it('does not repeat a goal named like its task', async () => {
@@ -203,7 +205,7 @@ describe("yesterday's unanswered tasks", () => {
     expect(screen.getByText(/One left/)).toBeTruthy();
 
     // Same title as today's: only the label tells them apart for VoiceOver.
-    fireEvent.press(screen.getByRole('button', { name: 'Answer for Run, yesterday' }));
+    fireEvent.press(screen.getByRole('button', { name: 'Answer for Run, yesterday, Run a 5k' }));
     expect(mockNavigate).toHaveBeenCalledWith(
       expect.objectContaining({ params: { goalId: 'g1', taskId: 't0' } }),
     );

@@ -12,8 +12,8 @@
  * deadline, stake, mentor. With kind=task and no id the screen adds a task instead.
  */
 import React, { useRef, useState } from 'react';
-import { Alert, StyleSheet, View } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { Alert, Keyboard, StyleSheet, View } from 'react-native';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 
 import RepeatField, { repeatRule, toRepeat } from '@/components/RepeatField';
 import { Button, Card, Field, Header, MentorAvatar, Screen, Text } from '@/components/ui';
@@ -26,7 +26,14 @@ import { useMentors } from '@/hooks/useMentors';
 import { useTasks } from '@/hooks/useTasks';
 import { goalsApiService } from '@/services/goals.service';
 import { tasksService } from '@/services/tasks.service';
-import { DeadlineField, StakeField, stakeOf, stakeProblem, TEXT_MAX } from './goal-propose-screen';
+import {
+  DeadlineField,
+  StakeField,
+  stakeOf,
+  stakeProblem,
+  TEXT_MAX,
+  useAskBeforeBack,
+} from './goal-propose-screen';
 
 type Params = { kind?: string; id?: string; goalId?: string };
 
@@ -50,6 +57,7 @@ const reason = (e: any, fallback: string): string => (!e?.response && e?.message
 
 export default function GoalEditScreen() {
   const { space } = useAppTheme();
+  const navigation = useNavigation();
   const { kind, id, goalId } = useLocalSearchParams<Params>();
   const isGoal = kind === 'goal';
 
@@ -78,7 +86,37 @@ export default function GoalEditScreen() {
 
   const noun = isGoal ? 'goal' : 'task';
 
-  if (!adding && (!id || !item)) {
+  const title = texts.title ?? item?.title ?? '';
+  const description = texts.description ?? item?.description ?? '';
+  const setText = (key: TextKey) => (v: string) => setTexts((t) => ({ ...t, [key]: v }));
+  // The day itself: read as an instant it can land on the one before.
+  const oldDay = goal?.deadline?.slice(0, 10) ?? '';
+  const day = deadline ?? oldDay;
+  const oldStake = goal?.stakeAmount && goal.stakeAmount > 0 ? goal.stakeAmount : null;
+  const onLine = stakeOn ?? !!oldStake;
+  // 1250.50, not 1250.5.
+  const oldAmount = oldStake?.toFixed(oldStake % 1 ? 2 : 0) ?? '';
+  const amount = stake ?? oldAmount;
+  const newStake = stakeOf(onLine, amount);
+  const badStake = stakeProblem(onLine, amount);
+  const goalMentor = mentors.find((m) => m.id === goal?.mentorId)?.slug;
+  const pushLevel = goal?.pushLevel ?? 0;
+
+  const gone = !adding && (!id || !item);
+  const edited =
+    title !== (item?.title ?? '') ||
+    description !== (item?.description ?? '') ||
+    DEAL_KEYS.some((key) => (texts[key] ?? goal?.[key] ?? '') !== (goal?.[key] ?? '')) ||
+    day !== oldDay ||
+    onLine !== !!oldStake ||
+    (onLine && amount !== oldAmount) ||
+    (!!mentor && mentor !== goalMentor) ||
+    easedOff ||
+    repeat.frequency !== 'none';
+  // Not once it is being saved or deleted: that leaves by itself.
+  useAskBeforeBack(edited && !busy && !gone);
+
+  if (gone) {
     return (
       <Screen>
         <Header eyebrow={`edit ${noun}`} title="Not found." onBack={() => router.back()} />
@@ -86,19 +124,6 @@ export default function GoalEditScreen() {
       </Screen>
     );
   }
-
-  const title = texts.title ?? item?.title ?? '';
-  const description = texts.description ?? item?.description ?? '';
-  const setText = (key: TextKey) => (v: string) => setTexts((t) => ({ ...t, [key]: v }));
-  // The day itself: read as an instant it can land on the one before.
-  const day = deadline ?? goal?.deadline?.slice(0, 10) ?? '';
-  const oldStake = goal?.stakeAmount && goal.stakeAmount > 0 ? goal.stakeAmount : null;
-  const onLine = stakeOn ?? !!oldStake;
-  const amount = stake ?? (oldStake ? String(oldStake) : '');
-  const newStake = stakeOf(onLine, amount);
-  const badStake = stakeProblem(onLine, amount);
-  const goalMentor = mentors.find((m) => m.id === goal?.mentorId)?.slug;
-  const pushLevel = goal?.pushLevel ?? 0;
 
   const saveGoal = async (goalId: string, changed: Partial<Record<TextKey, string>>) => {
     let mentorId: number | undefined;
@@ -121,9 +146,14 @@ export default function GoalEditScreen() {
     });
   };
 
+  // After a swipe back in the meantime, back would close the page they are on now.
+  const done = () => (navigation.isFocused() ? router.back() : setBusy(false));
+
   const save = async () => {
     setError('');
     if (badStake) {
+      // The reason comes above Save and would push it down behind the keypad.
+      Keyboard.dismiss();
       setStakeRefused((n) => n + 1);
       return;
     }
@@ -159,7 +189,7 @@ export default function GoalEditScreen() {
         if (!saved) await tasksService.create(task);
       }
       await refreshEverywhere();
-      router.back();
+      done();
     } catch (e: any) {
       setError(reason(e, "Couldn't save. Try again."));
       // It may be there all the same: show it to someone who goes back instead.
@@ -180,7 +210,7 @@ export default function GoalEditScreen() {
       if (isGoal) await goalsApiService.remove(id);
       else await tasksService.remove(id);
       await refreshEverywhere();
-      router.back();
+      done();
     } catch (e: any) {
       setError(reason(e, "Couldn't delete. Try again."));
       setBusy(false);
@@ -226,7 +256,7 @@ export default function GoalEditScreen() {
           onChangeText={setText('title')}
           maxLength={255}
           disabled={busy}
-          errorText={!adding && !title.trim() ? 'Give it a name.' : undefined}
+          style={styles.noMargin}
         />
         <Field
           label="Detail"
@@ -235,6 +265,7 @@ export default function GoalEditScreen() {
           multiline
           maxLength={2000}
           disabled={busy}
+          style={styles.noMargin}
         />
         {adding ? <RepeatField value={repeat} onChange={setRepeat} /> : null}
         {goal ? (
@@ -248,6 +279,7 @@ export default function GoalEditScreen() {
                 multiline
                 maxLength={TEXT_MAX}
                 disabled={busy}
+                style={styles.noMargin}
               />
             ))}
             <View>
@@ -335,6 +367,13 @@ export default function GoalEditScreen() {
         loading={busy}
         disabled={busy || !title.trim()}
       />
+      {/* By Save, as in the wizard: at the field it would move the box while
+          someone clears the old name to type a new one. */}
+      {title.trim() ? null : (
+        <Text variant="muted" style={{ textAlign: 'center', marginTop: space['2'] }}>
+          Give the {noun} a name first.
+        </Text>
+      )}
       {adding ? null : (
         <Button
           label={`Delete this ${noun}`}
@@ -349,4 +388,5 @@ export default function GoalEditScreen() {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  noMargin: { marginBottom: 0 }, // the form's gap spaces the fields
 });

@@ -47,7 +47,8 @@ const ChatItem = ({ chat }: { chat: ConversationListItem }) => {
       style={[staticStyles.chatItem, { borderBottomColor: colors.border }]}
       onPress={openChatDetail}
       accessibilityRole="button"
-      accessibilityLabel={`Chat with ${name}. ${lastMessage || 'No messages yet'}`}
+      // It replaces all that is in the row, the dot and the time included.
+      accessibilityLabel={`Chat with ${name}${isRead ? "" : ", unread"}, ${mapTime(new Date(time))}. ${lastMessage || "No messages yet"}`}
     >
       <MentorAvatar mentor={slug} size={48} style={staticStyles.avatar} />
 

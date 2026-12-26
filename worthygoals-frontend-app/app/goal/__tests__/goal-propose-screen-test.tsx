@@ -167,7 +167,7 @@ describe('GoalProposeScreen length limits', () => {
 describe('GoalProposeScreen stake', () => {
   const announce = AccessibilityInfo.announceForAccessibility as jest.Mock;
   const BLANK = 'Put in an amount, or switch it off.';
-  const TOO_MUCH = "That's too much. Keep it under 100 million.";
+  const TOO_MUCH = 'Too much. Keep it under 100 million.';
   const amount = () => screen.getByLabelText(/^Amount you forfeit if you quit/);
   const next = () => fireEvent.press(screen.getByText('Looks right →'));
 
@@ -179,7 +179,7 @@ describe('GoalProposeScreen stake', () => {
     fireEvent.press(screen.getByText('Put something on the line'));
   });
 
-  it.each(['', '0', '0.001', '.'])('stops on "%s", says why each time and keeps the rest', (typed) => {
+  it.each(['', '0', '0.00', '.'])('stops on "%s", says why each time and keeps the rest', (typed) => {
     fireEvent.changeText(screen.getByLabelText('DETAIL'), 'one a month');
     fireEvent.changeText(amount(), typed);
     expect(screen.queryByText(BLANK)).toBeNull();
@@ -208,8 +208,11 @@ describe('GoalProposeScreen stake', () => {
   });
 
   it.each([
-    ['1.234', 1.23],
     ['12,50', 12.5],
+    ['1250,50', 1250.5],
+    ['1250.50', 1250.5],
+    ['Rs. 50', 50],
+    ['रु. 50', 50], // a vowel mark before the full stop
     ['1,000', 1000],
     ['1,234,567.89', 1234567.89],
     ['1,00,000', 100000], // grouped as in India and Pakistan
@@ -219,6 +222,27 @@ describe('GoalProposeScreen stake', () => {
   ])('reads %s as %d', (typed, sent) => {
     fireEvent.changeText(amount(), typed);
     expect(sentGoal().stakeAmount).toBe(sent);
+  });
+
+  // 1.250 is a thousand and more in half of Europe. It was cut to 1.25 without a word.
+  it.each(['1.250', '0,125', '1.250,50', '1250,505', '12.500'])(
+    'does not guess what %s means',
+    (typed) => {
+      fireEvent.changeText(amount(), typed);
+      expect(screen.getByText('Write it like 1250 or 1250.50.')).toBeTruthy();
+      next();
+      expect(mockNavigate).not.toHaveBeenCalled();
+    },
+  );
+
+  it('offers a decimal key, and one line above the box whatever is typed', () => {
+    const HELP = 'A promise to yourself. No money moves.';
+    expect(amount().props.keyboardType).toBe('decimal-pad');
+    expect(screen.getByText(HELP)).toBeTruthy();
+    fireEvent.changeText(amount(), '100000000');
+    expect(screen.getByText(TOO_MUCH)).toBeTruthy();
+    expect(screen.queryByText(HELP)).toBeNull(); // a second line would move the box
+    expect(amount().props.accessibilityHint).toBe(HELP);
   });
 });
 

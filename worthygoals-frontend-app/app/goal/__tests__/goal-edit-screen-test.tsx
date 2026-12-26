@@ -3,7 +3,7 @@
  * path for both kinds and that an empty name is caught before the request.
  */
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, Keyboard } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import { format } from 'date-fns';
@@ -18,7 +18,10 @@ let mockParams: Record<string, string> = {};
 jest.mock('expo-router', () => ({
   router: { back: jest.fn() },
   useLocalSearchParams: () => mockParams,
+  useNavigation: () => ({ isFocused: () => true }),
 }));
+// goal-edit-back-test has the way back, on real navigation.
+jest.mock('@react-navigation/native', () => ({ usePreventRemove: () => undefined }));
 const GOAL = { id: 'g1', title: 'Run a 5k', description: '' };
 let mockGoals: Array<Record<string, unknown>> = [];
 jest.mock('@/hooks/useGoals', () => ({ useGoals: () => ({ goals: mockGoals }) }));
@@ -93,7 +96,7 @@ describe('GoalEditScreen', () => {
     await press('Save');
 
     expect(goalsApiService.update).not.toHaveBeenCalled();
-    expect(screen.getByText('Give it a name.')).toBeTruthy();
+    expect(screen.getByText('Give the goal a name first.')).toBeTruthy();
   });
 
   const deleteAndConfirm = async (): Promise<string | undefined> => {
@@ -230,6 +233,21 @@ describe('GoalEditScreen', () => {
         expect(sent()).toEqual({ stakeAmount: 80 });
       });
 
+      it('shows cents in full', () => {
+        staked({ stakeAmount: 1250.5 });
+        expect(field()?.props.value).toBe('1250.50');
+      });
+
+      it('puts the keypad away when refused, so Save stays in sight', async () => {
+        const dismiss = jest.spyOn(Keyboard, 'dismiss');
+        staked();
+        fireEvent.changeText(field()!, '');
+        expect(dismiss).not.toHaveBeenCalled();
+        await press('Save');
+        expect(dismiss).toHaveBeenCalledTimes(1);
+        dismiss.mockRestore();
+      });
+
       it('is removed when switched off', async () => {
         staked();
         toggle();
@@ -241,7 +259,7 @@ describe('GoalEditScreen', () => {
       it.each([
         ['', 'Put in an amount, or switch it off.'],
         ['0', 'Put in an amount, or switch it off.'],
-        ['100000000', "That's too much. Keep it under 100 million."],
+        ['100000000', 'Too much. Keep it under 100 million.'],
       ])('is not saved as "%s", and all that was typed stays', async (typed, why) => {
         staked();
         fireEvent.changeText(screen.getByLabelText('COST · WHAT IT TAKES'), 'early nights');
@@ -329,7 +347,6 @@ describe('GoalEditScreen', () => {
     it('creates it for the goal, with how often, and refreshes every view', async () => {
       render(<GoalEditScreen />);
       expect(screen.queryByText(/^Delete/)).toBeNull();
-      expect(screen.queryByText('Give it a name.')).toBeNull();
       await press('Add it'); // no name yet
       expect(tasksService.create).not.toHaveBeenCalled();
 

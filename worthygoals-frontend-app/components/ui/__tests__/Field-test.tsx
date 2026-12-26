@@ -57,4 +57,16 @@ describe('Field accessibility', () => {
     expect(screen.getByText('At least 8 characters')).toBeTruthy();
     expect(screen.getByText('Too short')).toBeTruthy();
   });
+
+  // Under the box they were behind the keyboard for as long as someone typed.
+  it('says both above the box', () => {
+    render(<Field label="Amount" description="No money moves" errorText="Too much" value="100" />);
+
+    const page = JSON.stringify(screen.toJSON());
+    const places = ['"Amount"', '"No money moves"]', '"Too much"', '"value":"100"'].map((s) =>
+      page.indexOf(s),
+    );
+    expect(places).not.toContain(-1);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
+  });
 });

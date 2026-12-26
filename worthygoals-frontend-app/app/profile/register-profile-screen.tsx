@@ -236,6 +236,12 @@ export default function RegisterProfileScreen() {
       <Text variant="eyebrow" style={{ marginBottom: space["2"] }}>
         Gender
       </Text>
+      {/* Above what it is about, as in Field. */}
+      {formState.gender.error ? (
+        <Text variant="muted" color="dangerColor" style={{ marginBottom: space["2"] }}>
+          {formState.gender.error}
+        </Text>
+      ) : null}
       <View style={[staticStyles.genderRow, { gap: space["3"] }]}>
         {GENDER_OPTIONS.map((option) => (
           <Card
@@ -252,11 +258,6 @@ export default function RegisterProfileScreen() {
           </Card>
         ))}
       </View>
-      {formState.gender.error ? (
-        <Text variant="muted" color="dangerColor" style={{ marginTop: space["2"] }}>
-          {formState.gender.error}
-        </Text>
-      ) : null}
 
       <Pressable
         onPress={openDOBPicker}

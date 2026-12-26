@@ -11,7 +11,7 @@
  * and the auth guard redirects to start-auth.
  */
 import React, { useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Keyboard, StyleSheet, View } from "react-native";
 import { router } from "expo-router";
 
 import { Screen, Header, Card, Text, Button, Field } from "@/components/ui";
@@ -28,6 +28,8 @@ const ERASED = [
   "Your conversations with your mentors",
 ];
 
+const isConfirmWord = (typed: string) => typed.trim().toLowerCase() === CONFIRM_WORD;
+
 export default function DeleteAccountScreen() {
   const { space } = useAppTheme();
   const { logout } = useAuth();
@@ -35,7 +37,7 @@ export default function DeleteAccountScreen() {
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
 
-  const confirmed = confirmText.trim().toLowerCase() === CONFIRM_WORD;
+  const confirmed = isConfirmWord(confirmText);
 
   const handleDelete = async () => {
     if (!confirmed || deleting) return;
@@ -84,6 +86,8 @@ export default function DeleteAccountScreen() {
           onChangeText={(t: string) => {
             setConfirmText(t);
             if (error) setError("");
+            // The keyboard covers both buttons, and this is the time to choose.
+            if (!confirmed && isConfirmWord(t)) Keyboard.dismiss();
           }}
           autoCapitalize="none"
           autoCorrect={false}
