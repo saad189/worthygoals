@@ -61,7 +61,6 @@ jest.mock('@/hooks/useTasks', () => ({
     tasks: goalId ? mockTasks : [],
     loading: false,
     error: null,
-    refreshing: false,
     refetch: mockRefetchTasks,
     optimisticUpdateStatus: jest.fn(),
   }),
@@ -216,6 +215,13 @@ describe('GoalListScreen', () => {
       expect(screen.queryByText('read all of it')).toBeNull();
     });
 
+    // It read as a bill, and no money moves in this app.
+    it('drops the stake once the goal is let go, and keeps the words', () => {
+      open({ status: 'archived', costText: 'sore legs', stakeAmount: 50 });
+      expect(screen.getByText('sore legs')).toBeTruthy();
+      expect(screen.queryByText(/ON THE LINE|forfeit/)).toBeNull();
+    });
+
     it('shows nothing when nothing was written', () => {
       open({ costText: null, stakeAmount: null });
       expect(screen.queryByText(/^COST|^BENEFIT|^FAILURE|ON THE LINE/)).toBeNull();
@@ -250,10 +256,17 @@ describe('GoalListScreen', () => {
     expect(screen.queryByText('Add a task')).toBeNull();
   });
 
-  it('pulls to refresh the goal and its tasks', () => {
+  it('pulls to refresh the goal and its tasks, and spins only for that', async () => {
+    let done!: () => void;
+    mockRefetchTasks.mockReturnValueOnce(new Promise<void>((r) => (done = r)));
     render(<GoalListScreen />);
     fireEvent.press(screen.getByLabelText(`Open goal ${GOAL.title}`));
-    screen.UNSAFE_getByType(FlatList).props.refreshControl.props.onRefresh();
+    const control = () => screen.UNSAFE_getByType(FlatList).props.refreshControl.props;
+    expect(control().refreshing).toBe(false);
+    act(() => void control().onRefresh());
+    expect(control().refreshing).toBe(true);
+    await act(async () => done());
+    expect(control().refreshing).toBe(false);
     expect(mockRefetchTasks).toHaveBeenCalledTimes(1);
     expect(mockRefetchGoals).toHaveBeenCalledTimes(1);
   });

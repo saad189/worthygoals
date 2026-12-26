@@ -96,7 +96,11 @@ function Deal({ goal }: { goal: ApiGoal }) {
     const text = goal[key]?.trim();
     return text ? [{ key, text }] : [];
   });
-  const stake = goal.stakeAmount && goal.stakeAmount > 0 ? goal.stakeAmount : null;
+  // Not once it's let go: "you forfeit" would read as money owed, and none moves.
+  const stake =
+    goal.status !== 'archived' && goal.stakeAmount && goal.stakeAmount > 0
+      ? goal.stakeAmount
+      : null;
   if (!written.length && !stake) return null;
   const long = written.some(({ text }) => [...text].length > DEAL_PREVIEW);
   return (
@@ -152,9 +156,16 @@ export default function GoalListScreen() {
     () => goals.find((g: ApiGoal) => g.id === selectedGoalId) ?? null,
     [goals, selectedGoalId],
   );
-  const { tasks, loading, refreshing, error, refetch } = useTasks(
-    selectedGoal?.id ?? null,
-  );
+  const { tasks, loading, error, refetch } = useTasks(selectedGoal?.id ?? null);
+  // Only a pull: every answer refetches the list too, and a spinner for that
+  // pushed it down under the user's finger.
+  const [pulling, setPulling] = useState(false);
+  const pull = async () => {
+    setPulling(true);
+    refetchGoals();
+    await refetch();
+    setPulling(false);
+  };
 
   // On the WG roster `slug === personalityId`, so the goal's mentor slug is the
   // personality the completion sheets should react in. Null when it
@@ -573,11 +584,8 @@ export default function GoalListScreen() {
           contentContainerStyle={s.list}
           refreshControl={
             <RefreshControl
-              refreshing={refreshing}
-              onRefresh={() => {
-                refetch();
-                refetchGoals();
-              }}
+              refreshing={pulling}
+              onRefresh={pull}
               tintColor={colors.textMuted}
             />
           }
@@ -604,7 +612,7 @@ export default function GoalListScreen() {
                 <Text variant="body" style={{ textAlign: 'center' }}>
                   {error}
                 </Text>
-                <TouchableOpacity style={s.retryBtn} onPress={refetch} accessibilityRole="button">
+                <TouchableOpacity style={s.retryBtn} onPress={() => refetch()} accessibilityRole="button">
                   <Text variant="label" color="white">
                     Retry
                   </Text>
