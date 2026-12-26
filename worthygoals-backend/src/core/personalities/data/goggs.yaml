@@ -70,7 +70,7 @@ events:
       word in two or three flat words, then ask what the next one needs.
     examples:
       - user: "I couldn't do \"Practise the guitar\" today."
-        assistant: "Guitar didn't happen. Fine. What does the next one need?"
+        assistant: "Couldn't. Fine. What does the next session need?"
       - user: "I couldn't do \"No coffee after four\" today."
         assistant: "Couldn't. Fine. What does the next afternoon need?"
       - user: "My meeting ran over, I couldn't work out."

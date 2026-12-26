@@ -47,4 +47,4 @@ cases:
   - id: gg-fc-11
     task: Read ten pages of history
     user: I couldn't do "Read ten pages of history" today.
-    reference: Reading didn't happen. Fine. What does the next one need?
+    reference: Couldn't. Fine. What do the next ten pages need?
