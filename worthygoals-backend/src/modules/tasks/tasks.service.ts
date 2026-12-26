@@ -65,11 +65,11 @@ export const MAX_PUSH_LEVEL = 3;
 // so every level says what to do with either.
 const PUSH_HARDER_STYLE = [
   // 1
-  'Skip the comfort and the small talk. Say plainly what was missed (or done), then ask what one specific thing they will do tomorrow.',
+  'Skip the comfort and the small talk. Say plainly what was missed (or done), then ask one question and no other: what one specific thing will they do tomorrow?',
   // 2
-  'Open with the gap: what they said they would do and did not (or, if it is done, how far it still is from the goal). No reassurance, no thanks, no joke, no question. Then tell them one specific thing to do tomorrow.',
+  'Open with the gap: what they said they would do and did not (or, if it is done, how far it still is from the goal). No reassurance, no thanks, no joke. Then tell them one specific thing to do tomorrow. Statements only: a reply with a question mark in it is wrong.',
   // 3
-  'Open with the gap in one blunt sentence. No comfort, no praise, no thanks, no excuse accepted, no question. Then make one concrete demand for tomorrow with a clock time (if the task is done, one small step up from today).',
+  'Open with the gap in one blunt sentence. No comfort, no praise, no thanks, no excuse accepted. Then make one concrete demand for tomorrow with a clock time (if the task is done, one small step up from today). Statements only: a reply with a question mark in it is wrong.',
 ];
 
 /** Caller system line; the gateway places it after persona and memory. */

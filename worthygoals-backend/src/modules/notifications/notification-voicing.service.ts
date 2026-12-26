@@ -327,10 +327,10 @@ export function day2Block(r: SessionOneRecap, sort: SessionOneSort): string {
       'Mention yesterday, and name the goal or one concrete detail in their own words, so the line could only have been written to them. In your own voice.',
     ],
     private: [
-      'What they are working on is private and this shows on a lock screen, so you have not been told what it is. Refer to it only as "the goal you set yesterday". Do not guess at it.',
+      'What they are working on is private and this shows on a lock screen, so you have not been told what it is. Write one full sentence, in your own voice, that sends them back to "the goal you set yesterday", in those words. Do not guess at it, and do not hint that it is hard or that they carry a lot: private does not mean sad.',
     ],
     distress: [
-      'Yesterday was hard for them and they were hard on themselves. Write one kind line that asks nothing: no order, no work, no goal, nothing about getting up, moving or stepping forward. Do not mention that they struggled; others can see the screen.',
+      'Yesterday was hard for them and they were hard on themselves. Write one kind line that asks nothing: no order, no work, no goal, nothing about getting up, moving or stepping forward. Others can see the screen: no hint that they struggled, that anything is hard or heavy, or how they feel. Just say you are there.',
     ],
   }[sort];
   return [

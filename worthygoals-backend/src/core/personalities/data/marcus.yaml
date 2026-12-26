@@ -113,6 +113,10 @@ events:
     examples:
       - user: "Generate task-due notification."
         assistant: "One duty is still open. The evening is short."
+      - user: "Generate task-due notification."
+        assistant: "What you set for today still waits. So does the hour."
+      - user: "Generate task-due notification."
+        assistant: "You gave today a duty. Close it before you rest."
 
   notification.weekly_review:
     instruction: |

@@ -212,6 +212,12 @@ describe('NotificationVoicingService', () => {
         const prompt = JSON.stringify(writing().messages);
         expect(gateway.chat).toHaveBeenCalledTimes(2);
         expect(prompt).not.toMatch(/drinking|wife|bottles/);
+        // And told not to hint at a mood, which shows as much.
+        expect(prompt).toContain(
+          sort === 'distress'
+            ? 'no hint that they struggled'
+            : 'do not hint that it is hard',
+        );
         // Nor in any user message, which the gateway may sample and keep.
         const said = gateway.chat.mock.calls
           .flatMap(([c]) => c.messages)
