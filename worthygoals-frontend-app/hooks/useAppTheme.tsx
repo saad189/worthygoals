@@ -83,7 +83,7 @@ function mentorAccent(
 }
 
 /** Per-mentor reading type — the polyphonic feed's "each mentor in their own type". */
-function mentorVoice(mentorId: string | undefined): TextStyle {
+export function mentorVoice(mentorId: string | undefined): TextStyle {
   switch (mentorId) {
     case 'lyra':
       return { fontFamily: FontFamily.serifItalic, fontStyle: 'italic' };

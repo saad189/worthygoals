@@ -97,7 +97,6 @@ function narrationLine(remaining: number, total: number, mentor?: PersonalitySlu
 }
 
 const DashboardScreen = () => {
-  const { colors, space } = useAppTheme();
   const { data, loading, refresh, error } = useDashboard();
   const { pulling, pull } = usePull(refresh);
 
@@ -105,6 +104,7 @@ const DashboardScreen = () => {
   // user's goals), so it's the real matched mentor and survives a reinstall.
   // Null until it loads, and for a user who hasn't picked one: nobody is named.
   const { mentor, user } = useProfile();
+  const { colors, space, voice } = useAppTheme(mentor?.slug);
   const userName =
     [user?.firstName, user?.lastName].filter(Boolean).join(" ") || user?.email || "";
 
@@ -230,7 +230,7 @@ const DashboardScreen = () => {
               </View>
             ) : null}
             <View style={styles.narrationBody}>
-              <Text variant="display" style={styles.quote}>
+              <Text variant="display" style={[styles.quote, mentor && voice]}>
                 {narrationLine(remaining, todayProgress.total, mentor?.slug)}
               </Text>
               <ProgressRing progress={progress} size={68} style={{ marginLeft: space["4"] }}>

@@ -21,7 +21,7 @@ import {
   PersonalitySlug,
   recommendPersonality,
 } from '@/constants/Personalities';
-import { useAppTheme } from '@/hooks/useAppTheme';
+import { mentorVoice, useAppTheme } from '@/hooks/useAppTheme';
 import { track } from '@/services/observability';
 
 export default function YourTeamScreen() {
@@ -89,7 +89,10 @@ export default function YourTeamScreen() {
                   <Text variant="muted">{p.role}</Text>
                 </View>
               </View>
-              <Text variant="display" style={{ fontSize: 20, lineHeight: 26, marginTop: space['4'] }}>
+              <Text
+                variant="display"
+                style={[{ fontSize: 20, lineHeight: 26, marginTop: space['4'] }, mentorVoice(p.slug)]}
+              >
                 {`"${p.sampleLine}"`}
               </Text>
             </Card>
