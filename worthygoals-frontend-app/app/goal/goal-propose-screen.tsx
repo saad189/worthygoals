@@ -424,6 +424,25 @@ function CheckInField() {
   );
 }
 
+/**
+ * Warn before a way back loses what was changed on this page; goal edit asks the
+ * same. Only on a way back: signing removes the page too, and a sign-out must
+ * not wait.
+ */
+export function useAskBeforeBack(changed: boolean) {
+  const navigation = useNavigation();
+  usePreventRemove(changed, ({ data: { action } }) => {
+    // As it came: dispatch adds this screen as its source, and the root stack
+    // then drops an action meant for itself.
+    const leave = () => navigation.dispatch({ source: undefined, ...action });
+    if (action.type !== 'GO_BACK' && action.type !== 'POP') return leave();
+    Alert.alert('Go back?', 'What you changed on this page will be lost.', [
+      { text: 'Stay', style: 'cancel' },
+      { text: 'Go back', style: 'destructive', onPress: leave },
+    ]);
+  });
+}
+
 export default function GoalProposeScreen() {
   const { space } = useAppTheme();
   const navigation = useNavigation<StackNavigationProp<ParamListBase>>();
@@ -450,9 +469,7 @@ export default function GoalProposeScreen() {
   const [stake, setStake] = useState('');
   const [stakeRefused, setStakeRefused] = useState(0);
 
-  // Step 1 keeps its text, but this page is made anew each time: warn before
-  // what was changed here goes. Only on a way back: signing removes it too, and
-  // a sign-out must not wait.
+  // Step 1 keeps its text, but this page is made anew each time.
   const [edited, setEdited] = useState(false);
   const edit =
     <T,>(setter: (v: T) => void) =>
@@ -460,16 +477,7 @@ export default function GoalProposeScreen() {
       setEdited(true);
       setter(v);
     };
-  usePreventRemove(edited, ({ data: { action } }) => {
-    // As it came: dispatch adds this screen as its source, and the root stack
-    // then drops an action meant for itself.
-    const leave = () => navigation.dispatch({ source: undefined, ...action });
-    if (action.type !== 'GO_BACK' && action.type !== 'POP') return leave();
-    Alert.alert('Go back?', 'What you changed on this page will be lost.', [
-      { text: 'Stay', style: 'cancel' },
-      { text: 'Go back', style: 'destructive', onPress: leave },
-    ]);
-  });
+  useAskBeforeBack(edited);
 
   const set = (key: FieldKey) =>
     edit((v: string) => setFields((f) => ({ ...f, [key]: v })));

@@ -32,6 +32,7 @@ import {
   stakeOf,
   stakeProblem,
   TEXT_MAX,
+  useAskBeforeBack,
 } from './goal-propose-screen';
 
 type Params = { kind?: string; id?: string; goalId?: string };
@@ -101,6 +102,19 @@ export default function GoalEditScreen() {
   const pushLevel = goal?.pushLevel ?? 0;
 
   const gone = !adding && (!id || !item);
+  const edited =
+    title !== (item?.title ?? '') ||
+    description !== (item?.description ?? '') ||
+    DEAL_KEYS.some((key) => (texts[key] ?? goal?.[key] ?? '') !== (goal?.[key] ?? '')) ||
+    day !== oldDay ||
+    onLine !== !!oldStake ||
+    (onLine && amount !== oldAmount) ||
+    (!!mentor && mentor !== goalMentor) ||
+    easedOff ||
+    repeat.frequency !== 'none';
+  // Not once it is being saved or deleted: that leaves by itself.
+  useAskBeforeBack(edited && !busy && !gone);
+
   if (gone) {
     return (
       <Screen>
