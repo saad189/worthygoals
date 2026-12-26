@@ -96,7 +96,11 @@ function Deal({ goal }: { goal: ApiGoal }) {
     const text = goal[key]?.trim();
     return text ? [{ key, text }] : [];
   });
-  const stake = goal.stakeAmount && goal.stakeAmount > 0 ? goal.stakeAmount : null;
+  // Not once it's let go: "you forfeit" would read as money owed, and none moves.
+  const stake =
+    goal.status !== 'archived' && goal.stakeAmount && goal.stakeAmount > 0
+      ? goal.stakeAmount
+      : null;
   if (!written.length && !stake) return null;
   const long = written.some(({ text }) => [...text].length > DEAL_PREVIEW);
   return (
@@ -152,9 +156,16 @@ export default function GoalListScreen() {
     () => goals.find((g: ApiGoal) => g.id === selectedGoalId) ?? null,
     [goals, selectedGoalId],
   );
-  const { tasks, loading, refreshing, error, refetch } = useTasks(
-    selectedGoal?.id ?? null,
-  );
+  const { tasks, loading, error, refetch } = useTasks(selectedGoal?.id ?? null);
+  // Only a pull: every answer refetches the list too, and a spinner for that
+  // pushed it down under the user's finger.
+  const [pulling, setPulling] = useState(false);
+  const pull = async () => {
+    setPulling(true);
+    refetchGoals();
+    await refetch();
+    setPulling(false);
+  };
 
   // On the WG roster `slug === personalityId`, so the goal's mentor slug is the
   // personality the completion sheets should react in. Null when it
@@ -219,6 +230,11 @@ export default function GoalListScreen() {
   // Context, not useBottomTabBarHeight(), which throws outside a navigator.
   const tabBarHeight = useContext(BottomTabBarHeightContext) ?? 0;
 
+  // Whether each sheet is showing the resources. An earlier or later answer can
+  // still be on its way, and one with no reaction must not close them. A ref:
+  // the callback of an answer already sent is from an older render.
+  const inCrisis = useRef({ complete: false, explain: false });
+
   const {
     complete,
     submitting: completing,
@@ -226,7 +242,7 @@ export default function GoalListScreen() {
     safetyFlag: completionSafety,
     clearReaction: clearCompletionReaction,
   } = useCompleteTask((taskId, hasReaction) => {
-    if (!hasReaction) {
+    if (!hasReaction && !inCrisis.current.complete) {
       completionRef.current?.close();
       setActiveTask(null);
     }
@@ -240,20 +256,32 @@ export default function GoalListScreen() {
     safetyFlag: explanationSafety,
     clearReaction: clearExplanationReaction,
   } = useExplainTask((taskId, hasReaction) => {
-    if (!hasReaction) {
+    if (!hasReaction && !inCrisis.current.explain) {
       explanationRef.current?.close();
       setActiveTask(null);
     }
   });
 
-  // Pause and Let it go close the sheet before the server has read the note. If
-  // it reads as a crisis the sheet comes back up, but not once the user has left
-  // the goal or the tab: then say it over whatever they are looking at.
+  inCrisis.current = { complete: completionSafety, explain: explanationSafety };
+
+  // The sheet can be closed, and the goal or the tab left, before the server has
+  // read the words. If they read as a crisis the sheet comes back up by itself;
+  // where that can't be seen, say it over whatever they are looking at.
+  const showResources = (
+    text: string | null,
+    sheet: React.RefObject<CompletionSheetHandle | null>,
+    other: React.RefObject<CompletionSheetHandle | null>,
+  ) => {
+    other.current?.close();
+    const covered = askTask || answerTimer.current || !navigation.isFocused();
+    if (!sheet.current || covered) Alert.alert('Resources', text ?? undefined);
+  };
   useEffect(() => {
-    if (explanationSafety && (!explanationRef.current || !navigation.isFocused())) {
-      Alert.alert('Resources', explanationReaction ?? undefined);
-    }
+    if (explanationSafety) showResources(explanationReaction, explanationRef, completionRef);
   }, [explanationSafety]);
+  useEffect(() => {
+    if (completionSafety) showResources(completionReaction, completionRef, explanationRef);
+  }, [completionSafety]);
 
   // Reset state on OPEN, never on gorhom's onClose — that callback fires
   // spuriously (incl. several times on mount), so tying cleanup to it wiped the
@@ -573,11 +601,8 @@ export default function GoalListScreen() {
           contentContainerStyle={s.list}
           refreshControl={
             <RefreshControl
-              refreshing={refreshing}
-              onRefresh={() => {
-                refetch();
-                refetchGoals();
-              }}
+              refreshing={pulling}
+              onRefresh={pull}
               tintColor={colors.textMuted}
             />
           }
@@ -604,7 +629,7 @@ export default function GoalListScreen() {
                 <Text variant="body" style={{ textAlign: 'center' }}>
                   {error}
                 </Text>
-                <TouchableOpacity style={s.retryBtn} onPress={refetch} accessibilityRole="button">
+                <TouchableOpacity style={s.retryBtn} onPress={() => refetch()} accessibilityRole="button">
                   <Text variant="label" color="white">
                     Retry
                   </Text>

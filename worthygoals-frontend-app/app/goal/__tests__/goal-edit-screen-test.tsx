@@ -46,6 +46,7 @@ jest.mock('@/services/goals.service', () => ({
 }));
 jest.mock('@/services/tasks.service', () => ({
   tasksService: {
+    list: jest.fn(),
     create: jest.fn().mockResolvedValue({}),
     update: jest.fn().mockResolvedValue({}),
     remove: jest.fn(),
@@ -212,6 +213,70 @@ describe('GoalEditScreen', () => {
       ).toMatch(/14.*2027/);
     });
 
+    // The wizard asked for it, the goal page showed it, and nothing changed it.
+    describe('the stake', () => {
+      const field = () => screen.queryByLabelText('Stake amount');
+      const toggle = () => fireEvent.press(screen.getByText('Put something on the line'));
+      const staked = (more = {}) => {
+        mockGoals = [{ ...DEAL, stakeAmount: 50, ...more }];
+        render(<GoalEditScreen />);
+      };
+
+      it('is changed', async () => {
+        staked();
+        expect(field()?.props).toMatchObject({ value: '50', maxLength: 8 });
+        fireEvent.changeText(field()!, '80');
+        await press('Save');
+        expect(sent()).toEqual({ stakeAmount: 80 });
+      });
+
+      it.each([
+        ['switched off', toggle],
+        ['emptied', () => fireEvent.changeText(field()!, '')],
+      ])('is removed when %s', async (_how, remove) => {
+        staked();
+        remove();
+        await press('Save');
+        expect(sent()).toEqual({ stakeAmount: null });
+      });
+
+      // An Arabic or Persian keypad types these. They read as no number at all,
+      // so changing the amount removed it.
+      it.each(['\u0668\u0660', '\u06f8\u06f0', ' 80\u200f'])('is changed when typed as %s', async (typed) => {
+        staked();
+        fireEvent.changeText(field()!, typed);
+        expect(field()?.props.value).toBe('80');
+        await press('Save');
+        expect(sent()).toEqual({ stakeAmount: 80 });
+      });
+
+      it('is added to a goal that had none', async () => {
+        staked({ stakeAmount: undefined });
+        expect(field()).toBeNull();
+        toggle();
+        fireEvent.changeText(field()!, '20');
+        await press('Save');
+        expect(sent()).toEqual({ stakeAmount: 20 });
+      });
+
+      it('is left as it is on a goal they let go', async () => {
+        staked({ status: 'archived' });
+        expect(screen.queryByText('Put something on the line')).toBeNull();
+        await press('Save');
+        expect(sent()).toEqual({});
+      });
+    });
+
+    it('keeps BACK in its place, but dead, while saving', async () => {
+      let done!: (v: unknown) => void;
+      (goalsApiService.update as jest.Mock).mockReturnValueOnce(new Promise((r) => (done = r)));
+      render(<GoalEditScreen />);
+      await press('Save');
+      fireEvent.press(screen.getByRole('button', { name: 'Go back' }));
+      expect(router.back).not.toHaveBeenCalled();
+      await act(async () => done({}));
+    });
+
     // Tapped while saving, it looked chosen and was never sent.
     it('takes no changes while it is saving', async () => {
       let done!: (v: unknown) => void;
@@ -272,6 +337,26 @@ describe('GoalEditScreen', () => {
       expect(screen.getByText('No connection')).toBeTruthy();
       expect(screen.getByDisplayValue('Stretch')).toBeTruthy();
       expect(router.back).not.toHaveBeenCalled();
+    });
+
+    // The server had saved it before the request timed out: a second try made two.
+    it.each([
+      ['is there', { id: 't9' }, 1],
+      ['is not there', { id: 't9', repeatFrequency: 'daily' }, 2],
+      ['is an older one', { id: 't2' }, 2],
+    ])('looks before adding it again: it %s', async (_what, found, tries) => {
+      (tasksService.create as jest.Mock).mockRejectedValueOnce(new Error('No connection'));
+      (tasksService.list as jest.Mock).mockResolvedValue([
+        { title: 'Stretch', description: null, repeatFrequency: 'none', ...found },
+      ]);
+      render(<GoalEditScreen />);
+      fireEvent.changeText(screen.getByLabelText('The task'), 'Stretch');
+      await press('Add it');
+      expect(tasksService.list).not.toHaveBeenCalled();
+      expect(refreshed()).toEqual(['dashboard', 'tasks']);
+      await press('Add it');
+      expect(tasksService.create).toHaveBeenCalledTimes(tries);
+      expect(router.back).toHaveBeenCalledTimes(1);
     });
 
     it('says a refused save in words, not as a status code', async () => {

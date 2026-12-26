@@ -1115,14 +1115,17 @@ export interface components {
             repeatRule?: {
                 [key: string]: unknown;
             };
-            /** @example 50 */
-            stakeAmount?: number;
             imageUri?: string;
             /**
              * @description null removes the deadline
              * @example 2026-12-31
              */
             deadline?: string | null;
+            /**
+             * @description null removes the stake
+             * @example 50
+             */
+            stakeAmount?: number | null;
             /**
              * @description How hard the mentor pushes on this goal. Can only be lowered here; "Push harder" (POST /tasks/:id/explain) is what raises it
              * @example 0

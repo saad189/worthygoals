@@ -3098,10 +3098,6 @@
               "frequency": "daily"
             }
           },
-          "stakeAmount": {
-            "type": "number",
-            "example": 50
-          },
           "imageUri": {
             "type": "string",
             "maxLength": 512
@@ -3111,6 +3107,12 @@
             "nullable": true,
             "example": "2026-12-31",
             "description": "null removes the deadline"
+          },
+          "stakeAmount": {
+            "type": "number",
+            "nullable": true,
+            "example": 50,
+            "description": "null removes the stake"
           },
           "pushLevel": {
             "type": "number",

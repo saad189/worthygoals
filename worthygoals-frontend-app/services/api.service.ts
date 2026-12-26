@@ -136,6 +136,47 @@ const doRefreshAccessToken = async (): Promise<string | null> => {
   }
 };
 
+/**
+ * A POST for the session that is being signed out, over by `deadline` (ms).
+ * Call it while the access token is still stored.
+ *
+ * Bare axios, not apiClient: its interceptors would answer a 401 here with a
+ * refresh and a retry that know no time limit, and a late one would do that
+ * with the tokens of the next person to sign in.
+ *
+ * An expired access token is refused while its refresh token still works, so
+ * it is refreshed once, through the shared refresh. That one drops an answer
+ * that lands after the tokens were cleared.
+ */
+export const postBeforeSignOut = async (
+  url: string,
+  deadline: number,
+  data?: unknown,
+): Promise<void> => {
+  const accessToken = await Storage.getItem(ACCESS_TOKEN);
+  if (!accessToken) return;
+
+  // Never 0: axios reads that as no limit.
+  const timeLeft = () => Math.max(deadline - Date.now(), 1);
+  const post = (token: string) =>
+    axios.post(`${BASE_URL}${url}`, data, {
+      headers: { Authorization: `Bearer ${token}` },
+      timeout: timeLeft(),
+    });
+
+  try {
+    await post(accessToken);
+  } catch (error) {
+    if (!axios.isAxiosError(error) || error.response?.status !== HttpStatusCode.Unauthorized) throw error;
+    const fresh = await Promise.race([
+      refreshAccessToken(),
+      new Promise<null>((resolve) => setTimeout(resolve, timeLeft(), null)),
+    ]);
+    // The old token comes back when the refresh could not reach the server.
+    if (fresh && fresh !== accessToken) await post(fresh);
+  }
+};
+
 // Request interceptor: adds Authorization header and refreshes the token if needed.
 apiClient.interceptors.request.use(
   async (

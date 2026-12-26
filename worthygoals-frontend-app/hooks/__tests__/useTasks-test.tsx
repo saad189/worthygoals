@@ -86,7 +86,7 @@ describe('useTasks', () => {
 
     const { result } = renderHook(useList, { wrapper: wrapperFor(client) });
     await waitFor(() => expect(result.current.items).toHaveLength(1));
-    act(() => result.current.refetch());
+    act(() => void result.current.refetch());
     await waitFor(() => expect(client.getQueryCache().getAll()[0].state.status).toBe('error'));
 
     expect(result.current.items).toHaveLength(1);

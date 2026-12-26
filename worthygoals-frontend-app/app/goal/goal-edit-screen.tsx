@@ -9,10 +9,10 @@
  * a goal cascades to its tasks, completions and explanations.
  *
  * A goal also has what the wizard asked for: cost, reward, cost of quitting,
- * deadline, mentor. With kind=task and no id the screen adds a task instead.
+ * deadline, stake, mentor. With kind=task and no id the screen adds a task instead.
  */
-import React, { useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, StyleSheet, View } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { Alert, StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 
 import RepeatField, { Repeat } from '@/components/RepeatField';
@@ -26,7 +26,7 @@ import { useMentors } from '@/hooks/useMentors';
 import { useTasks } from '@/hooks/useTasks';
 import { goalsApiService } from '@/services/goals.service';
 import { tasksService } from '@/services/tasks.service';
-import { DeadlineField, TEXT_MAX } from './goal-propose-screen';
+import { DeadlineField, StakeField, stakeOf, TEXT_MAX } from './goal-propose-screen';
 
 type Params = { kind?: string; id?: string; goalId?: string };
 
@@ -68,11 +68,15 @@ export default function GoalEditScreen() {
   // opened isn't shown empty, and Save can't clear a field nobody touched.
   const [texts, setTexts] = useState<Partial<Record<TextKey, string>>>({});
   const [deadline, setDeadline] = useState<string>(); // '' once removed
+  const [stakeOn, setStakeOn] = useState<boolean>();
+  const [stake, setStake] = useState<string>();
   const [mentor, setMentor] = useState<PersonalitySlug>();
   const [easedOff, setEasedOff] = useState(false);
   const [repeat, setRepeat] = useState<Repeat>('none');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // The tasks there were before the first try at adding one.
+  const before = useRef<Set<string>>(null);
 
   const noun = isGoal ? 'goal' : 'task';
 
@@ -90,6 +94,10 @@ export default function GoalEditScreen() {
   const setText = (key: TextKey) => (v: string) => setTexts((t) => ({ ...t, [key]: v }));
   // The day itself: read as an instant it can land on the one before.
   const day = deadline ?? goal?.deadline?.slice(0, 10) ?? '';
+  const oldStake = goal?.stakeAmount && goal.stakeAmount > 0 ? goal.stakeAmount : null;
+  const onLine = stakeOn ?? !!oldStake;
+  const amount = stake ?? (oldStake ? String(oldStake) : '');
+  const newStake = stakeOf(onLine, amount);
   const goalMentor = mentors.find((m) => m.id === goal?.mentorId)?.slug;
   const pushLevel = goal?.pushLevel ?? 0;
 
@@ -108,6 +116,7 @@ export default function GoalEditScreen() {
     await goalsApiService.update(goalId, {
       ...changed,
       ...(deadline !== undefined && { deadline: deadline || null }),
+      ...(newStake !== oldStake && { stakeAmount: newStake }),
       ...(mentorId !== undefined && { mentorId }),
       ...(easedOff && { pushLevel: 0 }),
     });
@@ -123,17 +132,36 @@ export default function GoalEditScreen() {
       if (isGoal) await saveGoal(id!, changed);
       else if (id) await tasksService.update(id, changed);
       else {
-        await tasksService.create({
+        const task = {
           goalId: goalId!,
           title: title.trim(),
           description: description.trim() || undefined,
           repeatFrequency: repeat,
-        });
+        };
+        // A try that timed out may have been saved: look before adding it twice.
+        const known = before.current;
+        const saved =
+          !!known &&
+          (await tasksService.list(task.goalId)).some(
+            (t) =>
+              !known.has(t.id) &&
+              t.title === task.title &&
+              (t.description || undefined) === task.description &&
+              t.repeatFrequency === task.repeatFrequency,
+          );
+        before.current ??= new Set(tasks.map((t) => t.id));
+        if (!saved) await tasksService.create(task);
       }
       await refreshEverywhere();
       router.back();
     } catch (e: any) {
       setError(reason(e, "Couldn't save. Try again."));
+      // It may be there all the same: show it to someone who goes back instead.
+      if (adding) {
+        for (const key of ['tasks', 'dashboard']) {
+          void queryClient.invalidateQueries({ queryKey: [key] });
+        }
+      }
       setBusy(false);
     }
   };
@@ -172,130 +200,136 @@ export default function GoalEditScreen() {
     );
 
   return (
-    <Screen scroll>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.flex}
-      >
-        <Header
-          eyebrow={adding ? 'new task' : `edit ${noun}`}
-          title={adding ? 'Add a task.' : isGoal ? 'Reshape the goal.' : 'Reshape the task.'}
-          onBack={busy ? undefined : () => router.back()}
-        />
+    <Screen scroll avoidKeyboard>
+      <Header
+        eyebrow={adding ? 'new task' : `edit ${noun}`}
+        title={adding ? 'Add a task.' : isGoal ? 'Reshape the goal.' : 'Reshape the task.'}
+        onBack={() => router.back()}
+        backDisabled={busy}
+      />
 
-        {/* Nothing in the form takes a tap while saving: it would look chosen
-            and not be sent. */}
-        <View
-          pointerEvents={busy ? 'none' : 'auto'}
-          style={{ gap: space['4'], marginBottom: space['6'] }}
-        >
-          <Field
-            label={isGoal ? 'The goal' : 'The task'}
-            value={title}
-            onChangeText={setText('title')}
-            maxLength={255}
-            disabled={busy}
-            errorText={!adding && !title.trim() ? 'Give it a name.' : undefined}
-          />
-          <Field
-            label="Detail"
-            value={description}
-            onChangeText={setText('description')}
-            multiline
-            maxLength={2000}
-            disabled={busy}
-          />
-          {adding ? <RepeatField value={repeat} onChange={setRepeat} /> : null}
-          {goal ? (
-            <>
-              {DEAL_KEYS.map((key) => (
-                <Field
-                  key={key}
-                  label={DEAL_LABELS[key]}
-                  value={texts[key] ?? goal[key] ?? ''}
-                  onChangeText={setText(key)}
-                  multiline
-                  maxLength={TEXT_MAX}
+      {/* Nothing in the form takes a tap while saving: it would look chosen
+          and not be sent. */}
+      <View
+        pointerEvents={busy ? 'none' : 'auto'}
+        style={{ gap: space['4'], marginBottom: space['6'] }}
+      >
+        <Field
+          label={isGoal ? 'The goal' : 'The task'}
+          value={title}
+          onChangeText={setText('title')}
+          maxLength={255}
+          disabled={busy}
+          errorText={!adding && !title.trim() ? 'Give it a name.' : undefined}
+        />
+        <Field
+          label="Detail"
+          value={description}
+          onChangeText={setText('description')}
+          multiline
+          maxLength={2000}
+          disabled={busy}
+        />
+        {adding ? <RepeatField value={repeat} onChange={setRepeat} /> : null}
+        {goal ? (
+          <>
+            {DEAL_KEYS.map((key) => (
+              <Field
+                key={key}
+                label={DEAL_LABELS[key]}
+                value={texts[key] ?? goal[key] ?? ''}
+                onChangeText={setText(key)}
+                multiline
+                maxLength={TEXT_MAX}
+                disabled={busy}
+              />
+            ))}
+            <View>
+              <DeadlineField value={day} onChange={setDeadline} />
+              {day ? (
+                <Button
+                  label="Remove the deadline"
+                  variant="link"
+                  onPress={() => setDeadline('')}
                   disabled={busy}
                 />
-              ))}
-              <View>
-                <DeadlineField value={day} onChange={setDeadline} />
-                {day ? (
-                  <Button
-                    label="Remove the deadline"
-                    variant="link"
-                    onPress={() => setDeadline('')}
-                    disabled={busy}
-                  />
-                ) : null}
-              </View>
-              <View style={{ gap: space['2'] }}>
-                <Text variant="eyebrow">WHO HOLDS YOU TO THIS</Text>
-                {PERSONALITIES.map((p) => (
-                  <Card
-                    key={p.slug}
-                    selected={p.slug === (mentor ?? goalMentor)}
-                    onPress={() => setMentor(p.slug)}
-                    accessibilityLabel={`${p.name}, ${p.role}`}
-                    style={{ padding: space['3'] }}
-                  >
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space['3'] }}>
-                      <MentorAvatar mentor={p.slug} size={36} decorative />
-                      <View style={styles.flex}>
-                        <Text variant="title">{p.name}</Text>
-                        <Text variant="muted">{p.role}</Text>
-                      </View>
-                    </View>
-                  </Card>
-                ))}
-              </View>
-              {pushLevel > 0 ? (
-                <View style={{ gap: space['2'] }}>
-                  <Text variant="eyebrow">PUSH HARDER</Text>
-                  <Text accessibilityLiveRegion="polite">
-                    {easedOff
-                      ? 'Back to normal once you save.'
-                      : `You asked your mentor to push harder on this goal. It's at ${pushLevel} of ${PUSH_MAX}.`}
-                  </Text>
-                  <Button
-                    label={easedOff ? 'Keep pushing' : 'Ease off'}
-                    variant="secondary"
-                    onPress={() => setEasedOff((e) => !e)}
-                    disabled={busy}
-                  />
-                </View>
               ) : null}
-            </>
-          ) : null}
-        </View>
-
-        {error ? (
-          <Text
-            variant="muted"
-            color="dangerColor"
-            accessibilityLiveRegion="polite"
-            role="alert"
-            style={{ marginBottom: space['3'] }}
-          >
-            {error}
-          </Text>
+            </View>
+            {/* Not on a goal they let go: it would read as money owed. */}
+            {goal.status === 'archived' ? null : (
+              <StakeField
+                on={onLine}
+                onToggle={setStakeOn}
+                amount={amount}
+                onChange={setStake}
+                disabled={busy}
+              />
+            )}
+            <View style={{ gap: space['2'] }}>
+              <Text variant="eyebrow">WHO HOLDS YOU TO THIS</Text>
+              {PERSONALITIES.map((p) => (
+                <Card
+                  key={p.slug}
+                  selected={p.slug === (mentor ?? goalMentor)}
+                  onPress={() => setMentor(p.slug)}
+                  accessibilityLabel={`${p.name}, ${p.role}`}
+                  style={{ padding: space['3'] }}
+                >
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: space['3'] }}>
+                    <MentorAvatar mentor={p.slug} size={36} decorative />
+                    <View style={styles.flex}>
+                      <Text variant="title">{p.name}</Text>
+                      <Text variant="muted">{p.role}</Text>
+                    </View>
+                  </View>
+                </Card>
+              ))}
+            </View>
+            {pushLevel > 0 ? (
+              <View style={{ gap: space['2'] }}>
+                <Text variant="eyebrow">PUSH HARDER</Text>
+                <Text accessibilityLiveRegion="polite">
+                  {easedOff
+                    ? 'Back to normal once you save.'
+                    : `You asked your mentor to push harder on this goal. It's at ${pushLevel} of ${PUSH_MAX}.`}
+                </Text>
+                <Button
+                  label={easedOff ? 'Keep pushing' : 'Ease off'}
+                  variant="secondary"
+                  onPress={() => setEasedOff((e) => !e)}
+                  disabled={busy}
+                />
+              </View>
+            ) : null}
+          </>
         ) : null}
+      </View>
+
+      {error ? (
+        <Text
+          variant="muted"
+          color="dangerColor"
+          accessibilityLiveRegion="polite"
+          role="alert"
+          style={{ marginBottom: space['3'] }}
+        >
+          {error}
+        </Text>
+      ) : null}
+      <Button
+        label={adding ? 'Add it' : 'Save'}
+        onPress={save}
+        loading={busy}
+        disabled={busy || !title.trim()}
+      />
+      {adding ? null : (
         <Button
-          label={adding ? 'Add it' : 'Save'}
-          onPress={save}
-          loading={busy}
-          disabled={busy || !title.trim()}
+          label={`Delete this ${noun}`}
+          variant="link"
+          onPress={confirmRemove}
+          disabled={busy}
         />
-        {adding ? null : (
-          <Button
-            label={`Delete this ${noun}`}
-            variant="link"
-            onPress={confirmRemove}
-            disabled={busy}
-          />
-        )}
-      </KeyboardAvoidingView>
+      )}
     </Screen>
   );
 }

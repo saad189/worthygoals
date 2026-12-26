@@ -25,6 +25,9 @@ import { removeCachedData } from "@/helpers/CacheUtil";
 import { getUserInStorage } from "@/helpers/UserInStorageUtil";
 import { identifyUser, resetAnalyticsUser } from "@/services/observability";
 
+/** Sign-out waits this long for the server at most: both calls, a refresh included. */
+const SIGN_OUT_LIMIT_MS = 3_000;
+
 interface AuthContextProps {
   isAuthenticated: boolean;
   login: (email: string) => Promise<void>;
@@ -161,13 +164,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     if (accountDeleted) {
       forgetPushToken();
     } else {
+      // One after the other: ending the session kills the refresh token the
+      // first may need.
+      const deadline = Date.now() + SIGN_OUT_LIMIT_MS;
       try {
-        await unregisterPushToken();
+        await unregisterPushToken(deadline);
       } catch (error) {
         console.warn("Could not unregister push token:", error);
       }
       try {
-        await authService.logoutUser();
+        await authService.logoutUser(deadline);
       } catch {
         // Offline or refused: the phone is still signed out below.
       }

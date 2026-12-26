@@ -1,22 +1,19 @@
-import React, { forwardRef, useCallback, useMemo, useRef, useState } from 'react';
+import React, { forwardRef, useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Image,
-  ScrollView,
   StyleSheet,
   TouchableOpacity,
   View,
 } from 'react-native';
-import BottomSheet, {
-  BottomSheetBackdrop,
-  BottomSheetView,
-  BottomSheetBackdropProps,
-} from '@gorhom/bottom-sheet';
+import { BottomSheetTextInput } from '@gorhom/bottom-sheet';
 import { MotiView } from 'moti';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
-import { Button, Icon, MentorAvatar, Text, TextInput } from '@/components/ui';
+import AnswerSheet, { AnswerSheetHandle } from '@/components/AnswerSheet';
+import { Button, Icon, MentorAvatar, Text } from '@/components/ui';
+import { MAX_SCALE } from '@/components/ui/Text';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { CompleteTaskPayload } from '@/models';
 import { uploadImage } from '@/services/media.service';
@@ -47,32 +44,29 @@ interface Props {
   onClose: () => void;
 }
 
-export interface CompletionSheetHandle {
-  open: () => void;
-  close: () => void;
-}
+export type CompletionSheetHandle = AnswerSheetHandle;
 
 const CompletionSheet = forwardRef<CompletionSheetHandle, Props>(
   (
-    { taskTitle, personalityId, submitting, mentorReaction, safetyFlag, bottomInset = 0, onSubmit, onClose },
+    { taskTitle, personalityId, submitting, mentorReaction, safetyFlag, bottomInset, onSubmit, onClose },
     ref,
   ) => {
     const { colors, space, radius, voice } = useAppTheme(personalityId ?? undefined);
-    const sheetRef = useRef<BottomSheet>(null);
+    const sheetRef = useRef<AnswerSheetHandle>(null);
     const [mood, setMood] = useState<1 | 2 | 3 | 4 | null>(null);
     const [reflection, setReflection] = useState('');
     const [photoUri, setPhotoUri] = useState<string | null>(null);
     const [photoUploading, setPhotoUploading] = useState(false);
     const [mediaId, setMediaId] = useState<string | null>(null);
     const [localCrisis, setLocalCrisis] = useState(false);
-
-    const snapPoints = useMemo(() => ['78%'], []);
+    const [writing, setWriting] = useState(false);
 
     const persona = personaBySlug(personalityId ?? undefined);
     const mentorName = persona?.name ?? 'Your mentor';
 
     const showingReaction = !submitting && !!mentorReaction && !safetyFlag && !localCrisis;
     const showingCrisis = safetyFlag || localCrisis;
+    const view = showingReaction || showingCrisis ? 'result' : 'form';
 
     React.useImperativeHandle(ref, () => ({
       open: () => {
@@ -81,20 +75,14 @@ const CompletionSheet = forwardRef<CompletionSheetHandle, Props>(
         setPhotoUri(null);
         setMediaId(null);
         setLocalCrisis(false);
-        sheetRef.current?.expand();
+        setWriting(false);
+        sheetRef.current?.open();
       },
       close: () => {
         setLocalCrisis(false);
         sheetRef.current?.close();
       },
     }));
-
-    const renderBackdrop = useCallback(
-      (props: BottomSheetBackdropProps) => (
-        <BottomSheetBackdrop {...props} disappearsOnIndex={-1} appearsOnIndex={0} />
-      ),
-      [],
-    );
 
     const pickAndUploadPhoto = useCallback(async () => {
       const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
@@ -158,8 +146,7 @@ const CompletionSheet = forwardRef<CompletionSheetHandle, Props>(
     };
 
     const s = StyleSheet.create({
-      content: { flex: 1, backgroundColor: colors.surface },
-      scroll: { padding: space['5'], paddingBottom: space['6'] },
+      form: { padding: space['5'], paddingBottom: space['6'] },
       taskEyebrow: { marginTop: space['1'], marginBottom: space['5'] },
       sectionLabel: { marginBottom: space['3'] },
       moodRow: {
@@ -180,6 +167,8 @@ const CompletionSheet = forwardRef<CompletionSheetHandle, Props>(
         borderRadius: radius.md,
         padding: space['3'],
         minHeight: 72,
+        // Longer text scrolls inside, so the button stays in view above the keyboard.
+        maxHeight: 120,
         textAlignVertical: 'top',
         fontSize: 14,
         marginBottom: space['4'],
@@ -241,135 +230,129 @@ const CompletionSheet = forwardRef<CompletionSheetHandle, Props>(
     );
 
     return (
-      <BottomSheet
+      <AnswerSheet
         ref={sheetRef}
-        index={-1}
-        snapPoints={snapPoints}
-        // v5 defaults enableDynamicSizing to true, which adds a content-height
-        // detent and measures BottomSheetView's children. This sheet sizes from
-        // its snap point and its content is flex: 1 — keep the v4 behaviour.
-        enableDynamicSizing={false}
-        enablePanDownToClose
-        // Not one opaque "Bottom Sheet" element: VoiceOver reads each control.
-        accessible={false}
-        backdropComponent={renderBackdrop}
+        height="78%"
+        view={view}
+        keepEnd={writing && view === 'form'}
+        safetyFlag={safetyFlag}
+        bottomInset={bottomInset}
         onClose={onClose}
-        handleIndicatorStyle={{ backgroundColor: colors.border }}
-        backgroundStyle={{ backgroundColor: colors.surface }}
       >
-        {/* Padded clear of the tab bar, which covers the sheet's bottom strip
-            on a tab screen (see ExplanationSheet). */}
-        <BottomSheetView style={[s.content, { paddingBottom: bottomInset }]}>
-          {showingReaction || showingCrisis ? (
-            <ScrollView>{renderReactionView()}</ScrollView>
-          ) : (
-            <ScrollView contentContainerStyle={s.scroll} keyboardShouldPersistTaps="handled">
-              <Text variant="display">Done.</Text>
-              <Text variant="eyebrow" style={s.taskEyebrow} numberOfLines={1}>
-                {(taskTitle ?? 'Task').toUpperCase()}
-              </Text>
+        {view === 'result' ? (
+          renderReactionView()
+        ) : (
+          <View style={s.form}>
+            <Text variant="display">Done.</Text>
+            <Text variant="eyebrow" style={s.taskEyebrow} numberOfLines={1}>
+              {(taskTitle ?? 'Task').toUpperCase()}
+            </Text>
 
-              <Text variant="eyebrow" style={s.sectionLabel}>
-                How did it feel?
-              </Text>
-              <View style={s.moodRow}>
-                {MOODS.map(({ score, icon, label }) => {
-                  const selected = mood === score;
-                  return (
-                    <TouchableOpacity
-                      key={score}
-                      style={[
-                        s.moodBtn,
-                        {
-                          borderColor: selected ? colors.text : colors.border,
-                          backgroundColor: selected ? colors.canvas : colors.surface,
-                        },
-                      ]}
-                      onPress={() => handleMoodPress(score)}
-                      accessibilityLabel={`Mood: ${label}`}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected }}
-                    >
-                      <Icon name={icon} size={26} color={selected ? 'text' : 'textMuted'} />
-                      <Text
-                        variant="label"
-                        color={selected ? 'text' : 'textMuted'}
-                        style={{ marginTop: 4, fontSize: 11 }}
-                      >
-                        {label}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
-
-              <Text variant="eyebrow" style={s.sectionLabel}>
-                Memory · optional
-              </Text>
-              <View style={s.photoRow}>
-                {photoUri ? (
-                  <>
-                    <Image source={{ uri: photoUri }} style={s.photoThumb} />
-                    <TouchableOpacity style={s.removeBtn}
-                onPress={removePhoto}
-                accessibilityRole="button"
-                accessibilityLabel="Remove photo">
-                      <Text variant="label" color="primary">
-                        Remove
-                      </Text>
-                    </TouchableOpacity>
-                  </>
-                ) : (
+            <Text variant="eyebrow" style={s.sectionLabel}>
+              How did it feel?
+            </Text>
+            <View style={s.moodRow}>
+              {MOODS.map(({ score, icon, label }) => {
+                const selected = mood === score;
+                return (
                   <TouchableOpacity
-                    style={[s.photoBtn, { borderColor: colors.border, backgroundColor: colors.canvas }]}
-                    onPress={pickAndUploadPhoto}
-                    disabled={photoUploading}
-                    accessibilityLabel="Attach a memory picture"
+                    key={score}
+                    style={[
+                      s.moodBtn,
+                      {
+                        borderColor: selected ? colors.text : colors.border,
+                        backgroundColor: selected ? colors.canvas : colors.surface,
+                      },
+                    ]}
+                    onPress={() => handleMoodPress(score)}
+                    accessibilityLabel={`Mood: ${label}`}
                     accessibilityRole="button"
+                    accessibilityState={{ selected }}
                   >
-                    {photoUploading ? (
-                      <ActivityIndicator size="small" color={colors.textMuted} />
-                    ) : (
-                      <Text variant="label" color="textMuted">
-                        + Photo
-                      </Text>
-                    )}
+                    <Icon name={icon} size={26} color={selected ? 'text' : 'textMuted'} />
+                    <Text
+                      variant="label"
+                      color={selected ? 'text' : 'textMuted'}
+                      style={{ marginTop: 4, fontSize: 11 }}
+                    >
+                      {label}
+                    </Text>
                   </TouchableOpacity>
-                )}
-              </View>
+                );
+              })}
+            </View>
 
-              <TextInput
-                style={[s.input, { borderColor: colors.border, color: colors.text, backgroundColor: colors.canvas }]}
-                placeholder="Reflection (optional)"
-                accessibilityLabel="Reflection, optional"
-                placeholderTextColor={colors.textFaint}
-                value={reflection}
-                onChangeText={setReflection}
-                multiline
-                maxLength={500}
-              />
+            <Text variant="eyebrow" style={s.sectionLabel}>
+              Memory · optional
+            </Text>
+            <View style={s.photoRow}>
+              {photoUri ? (
+                <>
+                  <Image source={{ uri: photoUri }} style={s.photoThumb} />
+                  <TouchableOpacity style={s.removeBtn}
+              onPress={removePhoto}
+              accessibilityRole="button"
+              accessibilityLabel="Remove photo">
+                    <Text variant="label" color="primary">
+                      Remove
+                    </Text>
+                  </TouchableOpacity>
+                </>
+              ) : (
+                <TouchableOpacity
+                  style={[s.photoBtn, { borderColor: colors.border, backgroundColor: colors.canvas }]}
+                  onPress={pickAndUploadPhoto}
+                  disabled={photoUploading}
+                  accessibilityLabel="Attach a memory picture"
+                  accessibilityRole="button"
+                >
+                  {photoUploading ? (
+                    <ActivityIndicator size="small" color={colors.textMuted} />
+                  ) : (
+                    <Text variant="label" color="textMuted">
+                      + Photo
+                    </Text>
+                  )}
+                </TouchableOpacity>
+              )}
+            </View>
 
-              <Button
-                label="Mark it done"
-                onPress={handleSubmit}
-                loading={submitting}
-                disabled={!mood || submitting || photoUploading}
-              />
+            {/* gorhom's own input: the sheet rises above the keyboard only for
+                this one. Same growth limit as ui/TextInput. */}
+            <BottomSheetTextInput
+              style={[s.input, { borderColor: colors.border, color: colors.text, backgroundColor: colors.canvas }]}
+              placeholder="Reflection (optional)"
+              accessibilityLabel="Reflection, optional"
+              placeholderTextColor={colors.textFaint}
+              value={reflection}
+              onChangeText={setReflection}
+              onFocus={() => setWriting(true)}
+              onBlur={() => setWriting(false)}
+              maxFontSizeMultiplier={MAX_SCALE.body}
+              multiline
+              maxLength={500}
+            />
 
-              <TouchableOpacity
-                style={s.notOkayBtn}
-                onPress={() => setLocalCrisis(true)}
-                accessibilityLabel="I'm not okay — get support resources"
-                accessibilityRole="button"
-              >
-                <Text variant="muted" style={{ textDecorationLine: 'underline' }}>
-                  I'm not okay
-                </Text>
-              </TouchableOpacity>
-            </ScrollView>
-          )}
-        </BottomSheetView>
-      </BottomSheet>
+            <Button
+              label="Mark it done"
+              onPress={handleSubmit}
+              loading={submitting}
+              disabled={!mood || submitting || photoUploading}
+            />
+
+            <TouchableOpacity
+              style={s.notOkayBtn}
+              onPress={() => setLocalCrisis(true)}
+              accessibilityLabel="I'm not okay — get support resources"
+              accessibilityRole="button"
+            >
+              <Text variant="muted" style={{ textDecorationLine: 'underline' }}>
+                I'm not okay
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
+      </AnswerSheet>
     );
   },
 );
