@@ -89,7 +89,8 @@ function EditableField({
         style={{
           fontFamily: fonts.sans,
           fontSize: fontSizes.base,
-          lineHeight: fontSizes.base * 1.45,
+          // On one line it only pushes the text down, more the larger the text.
+          ...(multiline && { lineHeight: fontSizes.base * 1.45 }),
           color: colors.text,
           backgroundColor: colors.surface,
           borderRadius: radius.md,
@@ -316,9 +317,9 @@ export function StakeField({
           editable={!disabled}
           maxLength={8} // the column is numeric(10,2)
           keyboardType="number-pad"
-          placeholder="Amount you forfeit if you quit (e.g. 50)"
+          placeholder="Amount you forfeit (e.g. 50)"
           placeholderTextColor={colors.textMuted}
-          accessibilityLabel="Stake amount"
+          accessibilityLabel="Amount you forfeit if you quit"
           style={{
             fontFamily: fonts.mono,
             fontSize: fontSizes.base,

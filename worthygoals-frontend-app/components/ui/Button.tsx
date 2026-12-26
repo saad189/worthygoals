@@ -4,12 +4,12 @@
  * The Hi-Fi CTA system (§0):
  *   primary   — full-width ink (black) pill, the dominant CTA
  *   secondary — transparent pill, hairline border + ink text (the quieter
- *               sibling action, e.g. "Hold to talk" next to "Next →")
+ *               sibling action, e.g. "Try again" under an error)
  *   accent    — rust pill, reserved for stake/intensity moments
  *   link      — quiet text, the secondary "I already have an account" door
  */
-import React, { ReactNode } from 'react';
-import { ActivityIndicator, StyleSheet, TouchableOpacity, View, ViewStyle } from 'react-native';
+import React from 'react';
+import { ActivityIndicator, StyleSheet, TouchableOpacity, ViewStyle } from 'react-native';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import Text from './Text';
 
@@ -21,8 +21,6 @@ type Props = {
   variant?: Variant;
   disabled?: boolean;
   loading?: boolean;
-  /** Optional leading element (e.g. an icon) rendered before the label. */
-  icon?: ReactNode;
   /** Full-width pill (default true for primary/accent). */
   block?: boolean;
   style?: ViewStyle;
@@ -34,7 +32,6 @@ export default function Button({
   variant = 'primary',
   disabled = false,
   loading = false,
-  icon,
   block = true,
   style,
 }: Props) {
@@ -57,7 +54,6 @@ export default function Button({
         paddingVertical: space['4'],
         paddingHorizontal: space['6'],
         flexDirection: 'row',
-        gap: space['2'],
         alignItems: 'center',
         justifyContent: 'center',
         alignSelf: block ? 'stretch' : 'center',
@@ -85,12 +81,9 @@ export default function Button({
           color={isLink || isSecondary ? colors.textMuted : colors[labelColor]}
         />
       ) : (
-        <>
-          {icon ? <View>{icon}</View> : null}
-          <Text variant="label" color={labelColor}>
-            {label}
-          </Text>
-        </>
+        <Text variant="label" color={labelColor}>
+          {label}
+        </Text>
       )}
     </TouchableOpacity>
   );
