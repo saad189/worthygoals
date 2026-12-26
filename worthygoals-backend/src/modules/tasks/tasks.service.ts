@@ -66,10 +66,14 @@ function answerTime(claimed: string | undefined, task: Task): Date {
 }
 
 /** What the user said, when they only tapped a reason ("Not today" sheet). */
-const MISS_LINE: Record<ExplanationReason, (title: string) => string> = {
-  [ExplanationReason.COULDNT]: (t) => `I couldn't do "${t}" today.`,
+const MISS_LINE: Record<
+  ExplanationReason,
+  (title: string, day: string) => string
+> = {
+  [ExplanationReason.COULDNT]: (t, day) => `I couldn't do "${t}" ${day}.`,
   [ExplanationReason.FORGOT]: (t) => `I forgot to do "${t}".`,
-  [ExplanationReason.CHOSE_NOT_TO]: (t) => `I chose not to do "${t}" today.`,
+  [ExplanationReason.CHOSE_NOT_TO]: (t, day) =>
+    `I chose not to do "${t}" ${day}.`,
 };
 
 // PRD §9.4 earned escalation: the tone hardens only after the user asks.
@@ -328,6 +332,8 @@ export class TasksService {
 
     const { pushHarder, answeredAt, ...fields } = dto;
     const at = answerTime(answeredAt, task);
+    const today = localDay(user.timezone);
+    const day = localDay(user.timezone, at);
 
     // A recurring task's next occurrence rolls forward on its own; a one-off
     // had nothing after it, so its goal was left with no task at all and the
@@ -341,8 +347,7 @@ export class TasksService {
     ) {
       // "Tomorrow" is the user's tomorrow, not the server's, counted from when
       // they answered — or today, if that has already gone by.
-      const today = localDay(user.timezone);
-      const tomorrow = addDays(localDay(user.timezone, at), 1);
+      const tomorrow = addDays(day, 1);
       retry = nextOccurrence(
         task,
         tomorrow < today ? today : tomorrow,
@@ -382,7 +387,16 @@ export class TasksService {
       },
       // With no free text the reason is all the model has to answer, and it
       // used to read "I forgot complete the task." (QA-28).
-      userMessage: dto.freeText || MISS_LINE[dto.reason](task.title),
+      userMessage:
+        dto.freeText ||
+        MISS_LINE[dto.reason](
+          task.title,
+          day === today
+            ? 'today'
+            : day === addDays(today, -1)
+              ? 'yesterday'
+              : 'that day',
+        ),
     });
 
     if (dto.freeText) {

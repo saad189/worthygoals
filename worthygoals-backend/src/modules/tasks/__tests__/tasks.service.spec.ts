@@ -396,6 +396,25 @@ describe('TasksService', () => {
       },
     );
 
+    it.each([
+      [1, `I couldn't do "Run" yesterday.`],
+      [3, `I couldn't do "Run" that day.`],
+    ])(
+      'does not call an answer from %s day(s) ago today',
+      async (days, line) => {
+        const at = new Date(Date.now() - days * 86_400_000);
+        taskRepo.findOne.mockResolvedValue(makeTask({ createdAt: at }));
+        await service.explain(SUB, TASK_ID, {
+          reason: ExplanationReason.COULDNT,
+          personalityId: 'lyra',
+          answeredAt: at.toISOString(),
+        });
+        expect(aiGateway.chat.mock.calls[0][0].messages).toEqual([
+          { role: 'user', content: line },
+        ]);
+      },
+    );
+
     it('returns safety response when crisis signal detected in freeText', async () => {
       safetyService.isCrisisSignal.mockReturnValue(true);
       const result = await service.explain(SUB, TASK_ID, {
