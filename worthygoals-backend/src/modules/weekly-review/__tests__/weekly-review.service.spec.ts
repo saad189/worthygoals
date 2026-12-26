@@ -248,6 +248,12 @@ describe('WeeklyReviewService', () => {
         expect(told()).toBe(true);
         await at('2026-10-06T10:00:00Z', open('2026-10-05'));
         expect(told()).toBe(false);
+        // The line says that nothing got done.
+        await at('2026-10-06T10:00:00Z', {
+          ...oneOff('2026-10-06', '2026-10-05T10:00Z'),
+          completions: [{ createdAt: new Date('2026-10-05T10:00Z') }],
+        });
+        expect(told()).toBe(false);
       });
     });
   });
