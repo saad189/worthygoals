@@ -46,6 +46,7 @@ jest.mock('@/services/goals.service', () => ({
 }));
 jest.mock('@/services/tasks.service', () => ({
   tasksService: {
+    list: jest.fn(),
     create: jest.fn().mockResolvedValue({}),
     update: jest.fn().mockResolvedValue({}),
     remove: jest.fn(),
@@ -326,6 +327,26 @@ describe('GoalEditScreen', () => {
       expect(screen.getByText('No connection')).toBeTruthy();
       expect(screen.getByDisplayValue('Stretch')).toBeTruthy();
       expect(router.back).not.toHaveBeenCalled();
+    });
+
+    // The server had saved it before the request timed out: a second try made two.
+    it.each([
+      ['is there', { id: 't9' }, 1],
+      ['is not there', { id: 't9', repeatFrequency: 'daily' }, 2],
+      ['is an older one', { id: 't2' }, 2],
+    ])('looks before adding it again: it %s', async (_what, found, tries) => {
+      (tasksService.create as jest.Mock).mockRejectedValueOnce(new Error('No connection'));
+      (tasksService.list as jest.Mock).mockResolvedValue([
+        { title: 'Stretch', description: null, repeatFrequency: 'none', ...found },
+      ]);
+      render(<GoalEditScreen />);
+      fireEvent.changeText(screen.getByLabelText('The task'), 'Stretch');
+      await press('Add it');
+      expect(tasksService.list).not.toHaveBeenCalled();
+      expect(refreshed()).toEqual(['dashboard', 'tasks']);
+      await press('Add it');
+      expect(tasksService.create).toHaveBeenCalledTimes(tries);
+      expect(router.back).toHaveBeenCalledTimes(1);
     });
 
     it('says a refused save in words, not as a status code', async () => {

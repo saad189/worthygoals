@@ -11,7 +11,7 @@
  * A goal also has what the wizard asked for: cost, reward, cost of quitting,
  * deadline, stake, mentor. With kind=task and no id the screen adds a task instead.
  */
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Alert, StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 
@@ -75,6 +75,8 @@ export default function GoalEditScreen() {
   const [repeat, setRepeat] = useState<Repeat>('none');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // The tasks there were before the first try at adding one.
+  const before = useRef<Set<string>>(null);
 
   const noun = isGoal ? 'goal' : 'task';
 
@@ -130,17 +132,36 @@ export default function GoalEditScreen() {
       if (isGoal) await saveGoal(id!, changed);
       else if (id) await tasksService.update(id, changed);
       else {
-        await tasksService.create({
+        const task = {
           goalId: goalId!,
           title: title.trim(),
           description: description.trim() || undefined,
           repeatFrequency: repeat,
-        });
+        };
+        // A try that timed out may have been saved: look before adding it twice.
+        const known = before.current;
+        const saved =
+          !!known &&
+          (await tasksService.list(task.goalId)).some(
+            (t) =>
+              !known.has(t.id) &&
+              t.title === task.title &&
+              (t.description || undefined) === task.description &&
+              t.repeatFrequency === task.repeatFrequency,
+          );
+        before.current ??= new Set(tasks.map((t) => t.id));
+        if (!saved) await tasksService.create(task);
       }
       await refreshEverywhere();
       router.back();
     } catch (e: any) {
       setError(reason(e, "Couldn't save. Try again."));
+      // It may be there all the same: show it to someone who goes back instead.
+      if (adding) {
+        for (const key of ['tasks', 'dashboard']) {
+          void queryClient.invalidateQueries({ queryKey: [key] });
+        }
+      }
       setBusy(false);
     }
   };
