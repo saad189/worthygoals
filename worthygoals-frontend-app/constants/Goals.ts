@@ -16,3 +16,6 @@ export const DEAL_LABELS = {
 } as const;
 export type DealKey = keyof typeof DEAL_LABELS;
 export const DEAL_KEYS = Object.keys(DEAL_LABELS) as DealKey[];
+
+/** The server's cap on "Push harder" (MAX_PUSH_LEVEL). */
+export const PUSH_MAX = 3;

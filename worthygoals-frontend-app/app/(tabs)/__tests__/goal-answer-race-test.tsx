@@ -83,17 +83,18 @@ jest.mock('@/hooks/useTasks', () => ({
     optimisticUpdateStatus: jest.fn(),
   }),
 }));
+let mockSendingId: string | null = null;
 const mockHook = () => ({
   complete: mockComplete,
   explain: mockExplain,
-  submitting: false,
+  submittingId: mockSendingId,
   mentorReaction: null,
   safetyFlag: false,
   clearReaction: jest.fn(),
 });
 let mockCrisis = {};
 let mockCompletionCrisis = {};
-type OnAnswered = (taskId: string, hasReaction: boolean) => void;
+type OnAnswered = (taskId: string, hasReaction: boolean, recorded?: boolean) => void;
 const mockAnswered: Record<string, OnAnswered> = {};
 jest.mock('@/hooks/useCompleteTask', () => ({
   useCompleteTask: (cb: OnAnswered) => {
@@ -167,7 +168,7 @@ describe("an answer for yesterday's task", () => {
 
     expect(mockAsk.taskDay).toBe('2026-10-20');
     expect(mockExplanationProps.taskDay).toBe('2026-10-20');
-    act(() => mockExplanationProps.onSubmit({ reason: 'forgot' }));
+    act(() => mockExplanationProps.onSubmit({ reason: 'forgot' }, false));
     expect(mockExplain).toHaveBeenCalledWith('t1', { reason: 'forgot' }, '2026-10-20');
     act(() => mockCompletionProps.onSubmit({ moodScore: 3 }));
     expect(mockComplete).toHaveBeenCalledWith('t1', { moodScore: 3 }, '2026-10-20');
@@ -188,17 +189,45 @@ describe.each(['Yes', 'Not today'])('an answer that comes back late to the "%s" 
       act(() => void jest.advanceTimersByTime(300));
     };
     open('5k run');
+    mockSendingId = 't1';
+    const otherClose = which === 'Yes' ? mockCloseExplain : mockCloseComplete;
+    otherClose.mockClear();
     open('Stretch');
+    // Whatever the other sheet still showed, two would lie over each other.
+    expect(otherClose).toHaveBeenCalled();
     const close = which === 'Yes' ? mockCloseComplete : mockCloseExplain;
     const sheet = which === 'Yes' ? mockCompletionProps : mockExplanationProps;
     close.mockClear();
 
     act(() => mockAnswered[which]('t1', false));
     expect(close).not.toHaveBeenCalled();
+    expect(sheet.submitting).toBe(false);
     expect(sheet.taskTitle).toBe('Stretch');
     act(() => mockAnswered[which]('t2', false));
     expect(close).toHaveBeenCalledTimes(1);
+    mockSendingId = null;
   });
+});
+
+// The daily AI limit: no reaction, but the seriousness check is still to come.
+it.each([
+  [true, true, 0],
+  [true, false, 1],
+  [false, true, 1],
+])('keeps the sheet for the check (asks: %s, recorded: %s)', (asks, recorded, closes) => {
+  jest.useFakeTimers();
+  mockTasks = [mockTask];
+  render(<GoalListScreen />);
+  fireEvent.press(screen.getByLabelText(`Open goal ${mockGoal.title}`));
+  fireEvent.press(screen.getByLabelText(`Answer for ${mockTask.title}`));
+  act(() => mockAsk.onNotToday?.());
+  act(() => void jest.advanceTimersByTime(300));
+
+  mockCloseExplain.mockClear();
+  act(() => mockExplanationProps.onSubmit({ reason: 'forgot' }, asks));
+  act(() => mockAnswered['Not today']('t1', false, recorded));
+  expect(mockCloseExplain).toHaveBeenCalledTimes(closes);
+  jest.useRealTimers();
 });
 
 // The server may read the words after the user has gone back to the list, where

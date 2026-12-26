@@ -219,9 +219,9 @@ export default function GoalListScreen() {
     task.status === 'pending' && goalInPlay && !isLater(task, today);
 
   // Misses already recorded this week for the selected goal (Monday-start, the
-  // weekly-review convention). From the 3rd miss on, the explanation sheet
-  // escalates to the seriousness check whatever the reason — "3RD MISS THIS
-  // WEEK" (screen 11).
+  // weekly-review convention). From the 3rd miss on, the explanation sheet goes
+  // on to the seriousness check whatever the reason — "3RD MISS THIS WEEK"
+  // (screen 11).
   // By the task's own day: updatedAt moves whenever an old miss is edited.
   const missCountThisWeek = useMemo(() => {
     const weekStart = ymd(startOfWeek(parseISO(today), { weekStartsOn: 1 }));
@@ -260,12 +260,14 @@ export default function GoalListScreen() {
   // still be on its way, and one with no reaction must not close them. A ref:
   // the callback of an answer already sent is from an older render.
   const inCrisis = useRef({ complete: false, explain: false });
+  // Whether the seriousness check follows the answer last sent.
+  const asks = useRef(false);
   // Nor may one for an earlier task: they are writing about the next one there.
   const isActing = (taskId: string) => actingTaskRef.current?.id === taskId;
 
   const {
     complete,
-    submitting: completing,
+    submittingId: completingId,
     mentorReaction: completionReaction,
     safetyFlag: completionSafety,
     clearReaction: clearCompletionReaction,
@@ -279,12 +281,16 @@ export default function GoalListScreen() {
 
   const {
     explain,
-    submitting: explaining,
+    submittingId: explainingId,
+    recorded: explained,
     mentorReaction: explanationReaction,
     safetyFlag: explanationSafety,
+    pushHarder,
     clearReaction: clearExplanationReaction,
-  } = useExplainTask((taskId, hasReaction) => {
-    if (!hasReaction && !inCrisis.current.explain && isActing(taskId)) {
+  } = useExplainTask((taskId, hasReaction, recorded) => {
+    // The seriousness check comes without a reaction too (the daily AI limit).
+    const asking = recorded && asks.current;
+    if (!hasReaction && !asking && !inCrisis.current.explain && isActing(taskId)) {
       explanationRef.current?.close();
       setActiveTask(null);
     }
@@ -318,7 +324,11 @@ export default function GoalListScreen() {
   // The sheet opens one frame after the clear. Clearing and expanding in the
   // same handler let the expand animation start before the cleared state had
   // rendered, so a sheet could open on the previous task's mentor reaction.
+  //
+  // The other sheet may still be up with the resources of an earlier answer,
+  // which an alert has shown since: two would lie over each other.
   const openComplete = (task: TaskItem) => {
+    explanationRef.current?.close();
     clearCompletionReaction();
     actingTaskRef.current = task;
     setActiveTask(task);
@@ -326,6 +336,7 @@ export default function GoalListScreen() {
   };
 
   const openExplain = (task: TaskItem) => {
+    completionRef.current?.close();
     clearExplanationReaction();
     actingTaskRef.current = task;
     setActiveTask(task);
@@ -736,7 +747,7 @@ export default function GoalListScreen() {
           bottomInset={tabBarHeight}
           taskTitle={activeTask?.title}
           personalityId={personalityId}
-          submitting={completing}
+          submitting={!!activeTask && completingId === activeTask.id}
           mentorReaction={completionReaction}
           safetyFlag={completionSafety}
           onSubmit={(payload) => {
@@ -757,16 +768,20 @@ export default function GoalListScreen() {
           costText={selectedGoal.costText}
           benefitText={selectedGoal.benefitText}
           personalityId={personalityId}
-          submitting={explaining}
+          submitting={!!activeTask && explainingId === activeTask.id}
+          recorded={explained}
           mentorReaction={explanationReaction}
           safetyFlag={explanationSafety}
           missCountThisWeek={missCountThisWeek}
-          onSubmit={(payload) => {
+          onSubmit={(payload, asksNext) => {
             const t = actingTaskRef.current;
+            asks.current = asksNext;
             if (t) explain(t.id, payload, t.dueOn);
           }}
           onGoalAction={(action) =>
-            setStatus(selectedGoal.id, action === 'pause' ? 'paused' : 'archived')
+            action === 'push'
+              ? pushHarder(selectedGoal)
+              : setStatus(selectedGoal.id, action === 'pause' ? 'paused' : 'archived')
           }
           onClose={() => explanationRef.current?.close()}
         />
