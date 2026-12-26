@@ -10,6 +10,7 @@ import {
 import { ConversationListItem } from "@/models";
 import { router, useFocusEffect, useNavigation } from "expo-router";
 import conversationsService from "@/services/conversations.service";
+import { formatErrorMessage } from "@/helpers/ErrorFormatter";
 import { mapTime } from "@/helpers/TimeMapper";
 import { StackNavigationProp } from "@react-navigation/stack";
 import { ParamListBase } from "@react-navigation/native";
@@ -38,7 +39,7 @@ const ChatItem = ({ chat }: { chat: ConversationListItem }) => {
         });
       })
       // A failed tap used to do nothing at all.
-      .catch(() => showErrorMessage("Couldn't open this chat. Try again."));
+      .catch((error) => showErrorMessage(formatErrorMessage(error)));
   };
 
   return (

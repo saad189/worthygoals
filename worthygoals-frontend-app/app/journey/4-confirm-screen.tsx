@@ -25,13 +25,13 @@ const CONFIRM_LINE: Record<PersonalitySlug, string> = {
 };
 
 export default function ConfirmScreen() {
-  const { space } = useAppTheme();
   const queryClient = useQueryClient();
   // Only the slug is taken from the route, and only as a lookup key into the
   // local roster — name and id are never trusted from a (public) deep link.
   const { slug } = useLocalSearchParams<{ slug?: string }>();
 
   const persona = personaBySlug(slug);
+  const { space, voice } = useAppTheme(persona?.slug);
 
   useEffect(() => {
     if (!persona) return;
@@ -94,7 +94,10 @@ export default function ConfirmScreen() {
         </Text>
         <Text
           variant="display"
-          style={{ fontSize: 26, lineHeight: 34, textAlign: 'center', marginTop: space['4'] }}
+          style={[
+            { fontSize: 26, lineHeight: 34, textAlign: 'center', marginTop: space['4'] },
+            persona && voice,
+          ]}
         >
           {`"${line}"`}
         </Text>

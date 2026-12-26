@@ -29,6 +29,7 @@ import { useMentors } from '@/hooks/useMentors';
 import { usePull } from '@/hooks/usePull';
 import { useStatusFeed } from '@/hooks/useStatusFeed';
 import conversationsService from '@/services/conversations.service';
+import { formatHour } from '@/helpers/DateUtil';
 import { formatErrorMessage } from '@/helpers/ErrorFormatter';
 import { ROUTE_NAMES } from '@/constants/Routes';
 import { Mentor, StatusPost, StatusReaction } from '@/models';
@@ -37,9 +38,7 @@ import { Mentor, StatusPost, StatusReaction } from '@/models';
 function postTime(iso: string): string {
   const d = new Date(iso);
   if (isNaN(d.getTime())) return '';
-  return d
-    .toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-    .toUpperCase();
+  return formatHour(d.getHours(), d.getMinutes()).toUpperCase();
 }
 
 /**
@@ -182,9 +181,12 @@ export default function FeedScreen() {
 
   return (
     // The tab bar already covers the bottom safe area.
-    <Screen edges={['top']}>
+    <Screen padded={false} edges={['top']}>
       <FlatList
         testID="status-feed"
+        // On the content, not the page: the list cut the cards' shadows at its
+        // edge, and a swipe beside it did nothing.
+        contentContainerStyle={{ paddingHorizontal: space['5'] }}
         data={posts}
         keyExtractor={(p) => p.id}
         renderItem={renderItem}

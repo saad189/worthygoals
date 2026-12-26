@@ -133,6 +133,17 @@ it('does not wait for a hung refresh, and drops its late answer', async () => {
   expect(post).toHaveBeenCalledTimes(2);
 });
 
+// It waited up to 3 seconds for calls that could only be refused, with today on
+// screen under "Your session ended".
+it('does not wait for the server when the server has ended the session', async () => {
+  const auth = await signedIn();
+  post.mockImplementation(() => new Promise(() => undefined));
+  await act(() => auth.current.logout({ sessionEnded: true }));
+  expect(post).not.toHaveBeenCalled();
+  expect(auth.current.isAuthenticated).toBe(false);
+  expect(mockStore.size).toBe(0);
+});
+
 it('makes no call for a deleted account', async () => {
   const auth = await signedIn();
   await act(() => auth.current.logout({ accountDeleted: true }));

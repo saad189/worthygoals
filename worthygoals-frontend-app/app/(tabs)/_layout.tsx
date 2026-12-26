@@ -29,13 +29,14 @@ export default function TabLayout() {
   useTimezoneSync();
   const colorScheme = useColorScheme();
   const insets = useSafeAreaInsets();
+  const { tint } = Colors[colorScheme ?? "light"];
   return (
     <Tabs
       // Hi-Fi tab set (Q4): today · goals · team · feed · me.
       // Chat is intentionally NOT a top-level tab — conversation lives inside a
       // mentor (team → mentor) and inside failure/status flows.
       screenOptions={{
-        tabBarActiveTintColor: Colors[colorScheme ?? "light"].tint,
+        tabBarActiveTintColor: tint,
         tabBarStyle: {
           backgroundColor: Colors[colorScheme ?? "light"].background,
 
@@ -79,11 +80,19 @@ export default function TabLayout() {
 
       <Tabs.Screen
         name={ROUTE_NAMES.TABS.MENTORS_LIST_SCREEN}
-        options={{
-          headerShown: false,
-          title: "team",
-          tabBarAccessibilityLabel: tabLabel("team"),
-          tabBarIcon: ({ color }) => <TabBarIcon name="users" color={color} />,
+        options={({ navigation }) => {
+          // Messages are opened from team and have no tab of their own.
+          const { routes, index } = navigation.getState();
+          const isOnMessages = routes[index].name === ROUTE_NAMES.TABS.CHAT_LIST_SCREEN;
+          return {
+            headerShown: false,
+            title: "team",
+            tabBarAccessibilityLabel: tabLabel("team"),
+            tabBarLabelStyle: isOnMessages && { color: tint },
+            tabBarIcon: ({ color }) => (
+              <TabBarIcon name="users" color={isOnMessages ? tint : color} />
+            ),
+          };
         }}
       />
 

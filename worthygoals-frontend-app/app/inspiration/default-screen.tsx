@@ -4,6 +4,7 @@ import {
   StyleSheet,
   TouchableOpacity,
   RefreshControl,
+  ScrollView,
 } from 'react-native';
 import Skeleton from '@/components/Common/Skeleton';
 import { Image } from 'expo-image';
@@ -68,7 +69,7 @@ const MotivationalBoardScreen: React.FC = () => {
             <Text variant="eyebrow" color="primary" style={styles.milestoneLabel}>
               {MILESTONE_LABEL[kind]}
             </Text>
-            <Text style={[styles.milestoneGoal, { color: colors.text }]} numberOfLines={2}>
+            <Text style={[styles.milestoneGoal, { color: colors.text }]}>
               {item.goalTitle}
             </Text>
             {item.streakDays !== undefined && (
@@ -81,7 +82,7 @@ const MotivationalBoardScreen: React.FC = () => {
       }
 
       const hasPhoto = !!item.mediaUrl;
-      const cardHeight = hasPhoto ? 200 : 140;
+      const minHeight = hasPhoto ? 200 : 140;
 
       return (
         <MotiView
@@ -101,10 +102,17 @@ const MotivationalBoardScreen: React.FC = () => {
             style={[
               styles.card,
               {
-                height: cardHeight,
+                minHeight,
                 borderRadius: radius.md,
                 margin: space['1'],
                 overflow: 'hidden',
+                justifyContent: 'flex-end',
+              },
+              // The surface is the page's own colour: the border makes it a card.
+              !hasPhoto && {
+                backgroundColor: colors.surface,
+                borderWidth: 1,
+                borderColor: colors.border,
               },
             ]}
           >
@@ -115,14 +123,7 @@ const MotivationalBoardScreen: React.FC = () => {
                 contentFit="cover"
                 transition={200}
               />
-            ) : (
-              <View
-                style={[
-                  StyleSheet.absoluteFill,
-                  { backgroundColor: colors.canvas },
-                ]}
-              />
-            )}
+            ) : null}
             <View
               style={[styles.cardOverlay, { backgroundColor: colors.overlayBlack }]}
             >
@@ -133,7 +134,6 @@ const MotivationalBoardScreen: React.FC = () => {
                   // Not the accent: rust on this band is 1.1:1.
                   color="textWhite"
                   style={styles.goalName}
-                  numberOfLines={1}
                 >
                   {item.goalTitle}
                 </Text>
@@ -141,7 +141,8 @@ const MotivationalBoardScreen: React.FC = () => {
               {item.reflection ? (
                 <Text
                   style={[styles.reflection, { color: colors.textWhite }]}
-                  numberOfLines={2}
+                  // Up to 2,000 characters: all of it is one tap away.
+                  numberOfLines={4}
                 >
                   {item.reflection}
                 </Text>
@@ -190,7 +191,10 @@ const MotivationalBoardScreen: React.FC = () => {
           <Button label="Try again" variant="secondary" onPress={refresh} />
         </View>
       ) : items.length === 0 && !loading ? (
-        <View style={styles.empty}>
+        <ScrollView
+          contentContainerStyle={styles.empty}
+          refreshControl={<RefreshControl refreshing={pulling} onRefresh={pull} />}
+        >
           <View style={styles.emptyIcon}>
             <Icon name="leaf" size={48} color="textMuted" />
           </View>
@@ -200,7 +204,7 @@ const MotivationalBoardScreen: React.FC = () => {
           <Text variant="muted" style={styles.emptyBody}>
             Finish tasks in a good mood and your wins start collecting here.
           </Text>
-        </View>
+        </ScrollView>
       ) : (
         <FlashList
           masonry
@@ -240,10 +244,6 @@ const styles = StyleSheet.create({
     minHeight: 120,
   },
   cardOverlay: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
     paddingHorizontal: 10,
     paddingVertical: 8,
     borderBottomLeftRadius: 10,
@@ -288,7 +288,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   empty: {
-    flex: 1,
+    flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 40,

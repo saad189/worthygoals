@@ -65,7 +65,7 @@ function SettingRow({
         {label}
       </Text>
       <View style={styles.rowValue}>
-        <Text variant="body" numberOfLines={1}>
+        <Text variant="body" style={styles.valueText}>
           {value}
         </Text>
         {onPress ? (
@@ -306,5 +306,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     flexShrink: 1,
     marginLeft: 16,
+  },
+  valueText: {
+    flexShrink: 1,
+    textAlign: "right",
   },
 });

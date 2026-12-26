@@ -16,7 +16,7 @@ const ToastContext = createContext<ToastContextType | undefined>(undefined);
 
 // 🟠 Toast Provider Component
 export const ToastProvider = ({ children }: { children: ReactNode }) => {
-    const { colors, radius } = useAppTheme();
+    const { colors, radius, space } = useAppTheme();
     const { top } = useSafeAreaInsets();
 
     const [visible, setVisible] = useState(false);
@@ -50,13 +50,16 @@ export const ToastProvider = ({ children }: { children: ReactNode }) => {
                     style={{
                         backgroundColor: isError ? colors.dangerColor : colors.text,
                         borderRadius: radius.md,
-                        alignSelf: 'center',
-                        width: '60%',
+                        marginHorizontal: space['4'],
                         alignItems: 'center',
                     }}
                     accessibilityLiveRegion="polite"
                 >
-                    <Text color={isError ? 'textWhite' : 'textOnInk'}>{message}</Text>
+                    {/* Capped like a title: at twice the size an email address
+                        doesn't fit on a line, and the page below is covered. */}
+                    <Text color={isError ? 'textWhite' : 'textOnInk'} maxFontSizeMultiplier={1.5}>
+                        {message}
+                    </Text>
                 </Snackbar>
             </View>
         </ToastContext.Provider>

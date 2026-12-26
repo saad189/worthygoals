@@ -81,7 +81,7 @@ export default function Button({
           color={isLink || isSecondary ? colors.textMuted : colors[labelColor]}
         />
       ) : (
-        <Text variant="label" color={labelColor}>
+        <Text variant="label" color={labelColor} style={styles.label}>
           {label}
         </Text>
       )}
@@ -91,4 +91,5 @@ export default function Button({
 
 const styles = StyleSheet.create({
   disabled: { opacity: 0.45 },
+  label: { textAlign: 'center' },
 });

@@ -65,7 +65,7 @@ it('opens one wizard from an empty day, even on a double tap', async () => {
 
 it('comes back from the weekly review', async () => {
   const app = await open();
-  await act(async () => fireEvent.press(screen.getByRole('button', { name: 'Open the weekly review' })));
+  await act(async () => fireEvent.press(screen.getByRole('button', { name: 'Open the weekly review, 0 of 7 days done' })));
   expect(app.getPathname()).toBe('/review/review-screen');
   await act(async () => fireEvent.press(screen.getByRole('button', { name: 'Go back' })));
   expect(app.getPathname()).toBe('/home-screen');
