@@ -214,6 +214,26 @@ describe('StatusService', () => {
     expect(result.crisisResponse).toContain('988');
   });
 
+  it('keeps the resources with a crisis post in the feed, and only there', async () => {
+    const post = (id: string, text: string) => ({
+      id,
+      text,
+      createdAt: new Date(),
+      reactions: [],
+    });
+    statusRepo.find.mockResolvedValue([
+      post('crisis', 'i want to kill myself'),
+      post('plain', 'did the work'),
+    ]);
+
+    const [crisis, plain] = await service.findAllForUser(USER_SUB);
+
+    expect(crisis.safetyFlag).toBe(true);
+    expect(crisis.crisisResponse).toContain('988');
+    expect(plain).not.toHaveProperty('safetyFlag');
+    expect(plain).not.toHaveProperty('crisisResponse');
+  });
+
   it("rolls the post back when the media id is not the caller's", async () => {
     mediaService.markAttached.mockRejectedValue(new NotFoundException());
     await expect(

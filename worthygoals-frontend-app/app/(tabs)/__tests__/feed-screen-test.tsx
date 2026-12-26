@@ -48,6 +48,24 @@ describe('FeedScreen', () => {
     render(<FeedScreen />);
     expect(screen.getByText('“wrote 500 words”')).toBeTruthy();
     expect(screen.getByText('Run before bed.')).toBeTruthy();
+    expect(screen.getByText('1 reply')).toBeTruthy();
+    expect(screen.queryByText('Resources')).toBeNull();
+  });
+
+  it('counts no replies when there are none, and puts the resources under a crisis post', () => {
+    mockPosts = [
+      { ...post('p1', 'quiet day'), reactions: [] },
+      {
+        ...post('p2', 'i want to disappear'),
+        reactions: [],
+        safetyFlag: true,
+        crisisResponse: 'Call or text 988',
+      },
+    ];
+    render(<FeedScreen />);
+    expect(screen.queryByText(/repl(y|ies)$/)).toBeNull();
+    expect(screen.getAllByText('Resources')).toHaveLength(1);
+    expect(screen.getByLabelText('Call or text 9 8 8')).toBeTruthy();
   });
 
   it('asks for the next page at the end of the list', () => {

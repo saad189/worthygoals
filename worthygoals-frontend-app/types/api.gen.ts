@@ -1430,7 +1430,7 @@ export interface components {
             /** @description Presigned GET url for the attached photo, if any. */
             imageUrl?: string | null;
             reactions: components["schemas"]["StatusReactionDto"][];
-            /** @description Set when the status tripped the crisis gate: no mentor reactions were generated. */
+            /** @description Set when the text reads as a crisis. Mentors do not react to such a post. */
             safetyFlag?: boolean;
             /** @description The safe response with crisis resources, when safetyFlag. */
             crisisResponse?: string;
