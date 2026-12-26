@@ -9,10 +9,11 @@ import GoalProposeScreen from '../goal-propose-screen';
 
 const mockNavigate = jest.fn();
 let mockProposal: Record<string, unknown> | null = null;
+let mockParams: { raw: string; skip?: string } = { raw: 'Read more' };
 
 jest.mock('expo-router', () => ({
   useNavigation: () => ({ navigate: mockNavigate }),
-  useLocalSearchParams: () => ({ raw: 'Read more' }),
+  useLocalSearchParams: () => mockParams,
 }));
 jest.mock('@/hooks/useGoalProposal', () => ({
   useGoalProposal: () => ({
@@ -24,11 +25,12 @@ jest.mock('@/hooks/useGoalProposal', () => ({
 }));
 jest.mock('@react-native-community/datetimepicker', () => () => null);
 
-const sentCategory = () => {
+const sentGoal = () => {
   fireEvent.press(screen.getByText('Looks right →'));
   const params = mockNavigate.mock.calls[0][1] as { goalData: string };
-  return JSON.parse(params.goalData).category;
+  return JSON.parse(params.goalData);
 };
+const sentCategory = () => sentGoal().category;
 
 describe('GoalProposeScreen category', () => {
   beforeEach(() => mockNavigate.mockClear());
@@ -49,5 +51,57 @@ describe('GoalProposeScreen category', () => {
 
     expect(screen.queryByRole('button', { selected: true })).toBeNull();
     expect(sentCategory()).toBeUndefined();
+  });
+});
+
+// Over a CreateGoalDto limit, signing failed with a 400 on every try.
+describe('GoalProposeScreen length limits', () => {
+  beforeEach(() => mockNavigate.mockClear());
+  afterEach(() => {
+    mockParams = { raw: 'Read more' };
+  });
+
+  it('caps typing in every text field', () => {
+    mockProposal = { title: 'Read 12 books' };
+    render(<GoalProposeScreen />);
+    fireEvent.press(screen.getByText('Put something on the line'));
+
+    const limitOf = (label: string) => screen.getByLabelText(label).props.maxLength;
+    expect(limitOf('THE GOAL')).toBe(255);
+    expect(limitOf('DETAIL')).toBe(2000);
+    expect(limitOf('COST · WHAT IT TAKES')).toBe(1000);
+    expect(limitOf('BENEFIT · WHY IT MATTERS')).toBe(1000);
+    expect(limitOf("FAILURE · WHAT'S LOST")).toBe(1000);
+    expect(limitOf('Stake amount')).toBe(8);
+  });
+
+  it('cuts an AI draft down to what the server accepts', () => {
+    const long = 'x'.repeat(3000);
+    mockProposal = {
+      title: long,
+      description: long,
+      costText: long,
+      benefitText: long,
+      failureText: long,
+    };
+    render(<GoalProposeScreen />);
+
+    const goal = sentGoal();
+    expect(goal.title).toHaveLength(255);
+    expect(goal.description).toHaveLength(2000);
+    expect(goal.costText).toHaveLength(1000);
+    expect(goal.benefitText).toHaveLength(1000);
+    expect(goal.failureText).toHaveLength(1000);
+  });
+
+  it('keeps all of a long step 1 text when the draft is skipped', () => {
+    const raw = 'run '.repeat(200).trim();
+    mockProposal = null;
+    mockParams = { raw, skip: 'true' };
+    render(<GoalProposeScreen />);
+
+    const goal = sentGoal();
+    expect(goal.title.length).toBeLessThanOrEqual(255);
+    expect(goal.description).toBe(raw);
   });
 });
