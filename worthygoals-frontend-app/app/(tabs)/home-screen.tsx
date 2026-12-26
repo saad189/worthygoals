@@ -149,7 +149,7 @@ const DashboardScreen = () => {
     const goalTitle = goalTitleById.get(task.goalId);
     // A task is often named like its goal; the second line then says nothing.
     const sameTitle = goalTitle?.trim().toLowerCase() === task.title.trim().toLowerCase();
-    const meta = [due, sameTitle ? null : goalTitle].filter(Boolean).join(" · ");
+    const meta = [due, sameTitle ? null : goalTitle].filter(Boolean);
     return (
       <Card
         key={task.id}
@@ -161,7 +161,7 @@ const DashboardScreen = () => {
             params: { goalId: task.goalId, taskId: task.id },
           } as never)
         }
-        accessibilityLabel={[`Answer for ${task.title}`, day].filter(Boolean).join(", ")}
+        accessibilityLabel={[`Answer for ${task.title}`, day, ...meta].filter(Boolean).join(", ")}
       >
         <View style={styles.taskRow}>
           <View style={[styles.taskTick, { borderColor: colors.border }]} />
@@ -169,9 +169,9 @@ const DashboardScreen = () => {
             <Text variant="label" numberOfLines={2}>
               {task.title}
             </Text>
-            {meta ? (
+            {meta.length > 0 ? (
               <Text variant="eyebrow" numberOfLines={1} style={{ marginTop: space["1"] }}>
-                {meta}
+                {meta.join(" · ")}
               </Text>
             ) : null}
           </View>
@@ -231,7 +231,13 @@ const DashboardScreen = () => {
               </View>
             ) : null}
             <View style={styles.narrationBody}>
-              <Text variant="display" style={[styles.quote, mentor && voice]}>
+              <Text
+                variant="display"
+                // "STANDARD." beside the ring on a 320 pt screen: any larger and
+                // its full stop starts the next line.
+                maxFontSizeMultiplier={1.25}
+                style={[styles.quote, mentor && voice]}
+              >
                 {narrationLine(remaining, todayProgress.total, mentor?.slug)}
               </Text>
               <ProgressRing progress={progress} size={68} style={{ marginLeft: space["4"] }}>
@@ -391,7 +397,7 @@ const DashboardScreen = () => {
           </Pressable>
         </Card>
 
-        <View style={{ height: space["20"] }} />
+        <View style={{ height: space["6"] }} />
       </View>
     </Screen>
   );

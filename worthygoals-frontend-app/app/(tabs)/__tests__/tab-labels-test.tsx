@@ -44,4 +44,8 @@ it.each([
   render(<TabLayout />);
   const lit = mockOptions.filter((o) => o.tabBarLabelStyle).map((o) => o.title);
   expect(lit).toEqual(isLit ? ['team'] : []);
+  const labels = mockOptions.map((o) => o.tabBarAccessibilityLabel);
+  expect(labels.filter((l) => l?.endsWith(', selected'))).toEqual(
+    isLit ? ['team, tab, 3 of 5, selected'] : [],
+  );
 });

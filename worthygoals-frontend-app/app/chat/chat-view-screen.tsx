@@ -157,8 +157,9 @@ export default function ChatViewScreen() {
       backgroundColor: colors.surface,
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: colors.border,
-      marginLeft: 8,
-      paddingHorizontal: 8,
+      // Not a margin: the line above would start further in than it ends.
+      paddingLeft: 16,
+      paddingRight: 8,
       paddingVertical: 6,
       paddingBottom: 6 + insets.bottom,
     },

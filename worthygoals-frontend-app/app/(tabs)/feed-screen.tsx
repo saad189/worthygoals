@@ -185,8 +185,9 @@ export default function FeedScreen() {
       <FlatList
         testID="status-feed"
         // On the content, not the page: the list cut the cards' shadows at its
-        // edge, and a swipe beside it did nothing.
-        contentContainerStyle={{ paddingHorizontal: space['5'] }}
+        // edge, and a swipe beside it did nothing. As tall as the page: below
+        // shorter content a pull to refresh did nothing either.
+        contentContainerStyle={{ flexGrow: 1, paddingHorizontal: space['5'] }}
         data={posts}
         keyExtractor={(p) => p.id}
         renderItem={renderItem}

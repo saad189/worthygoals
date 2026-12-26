@@ -69,7 +69,8 @@ const MotivationalBoardScreen: React.FC = () => {
             <Text variant="eyebrow" color="primary" style={styles.milestoneLabel}>
               {MILESTONE_LABEL[kind]}
             </Text>
-            <Text style={[styles.milestoneGoal, { color: colors.text }]}>
+            {/* Half the page wide: any larger and a long word is split. */}
+            <Text maxFontSizeMultiplier={1.5} style={[styles.milestoneGoal, { color: colors.text }]}>
               {item.goalTitle}
             </Text>
             {item.streakDays !== undefined && (
@@ -280,6 +281,7 @@ const styles = StyleSheet.create({
   },
   milestoneGoal: {
     fontSize: 13,
+    lineHeight: 18,
     fontWeight: '600',
     textAlign: 'center',
   },

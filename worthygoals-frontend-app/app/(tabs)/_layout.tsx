@@ -87,7 +87,10 @@ export default function TabLayout() {
           return {
             headerShown: false,
             title: "team",
-            tabBarAccessibilityLabel: tabLabel("team"),
+            // Lit for the eye below; in words here, as no tab counts as selected.
+            tabBarAccessibilityLabel: isOnMessages
+              ? `${tabLabel("team") ?? "team"}, selected`
+              : tabLabel("team"),
             tabBarLabelStyle: isOnMessages && { color: tint },
             tabBarIcon: ({ color }) => (
               <TabBarIcon name="users" color={isOnMessages ? tint : color} />
