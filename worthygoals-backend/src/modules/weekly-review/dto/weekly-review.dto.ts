@@ -1,6 +1,19 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ExplanationReason } from 'src/common/constants';
 
 export type WeekTrend = 'up' | 'flat' | 'down';
+
+/** How often each reason was given for a skip. */
+export class SkipReasonsDto implements Record<ExplanationReason, number> {
+  @ApiProperty()
+  couldnt!: number;
+
+  @ApiProperty()
+  forgot!: number;
+
+  @ApiProperty()
+  chose_not_to!: number;
+}
 
 /** One goal's week, with its mentor's in-voice commentary (Hi-Fi flow ⑥, screen 15). */
 export class GoalWeekRowDto {
@@ -25,6 +38,12 @@ export class GoalWeekRowDto {
 
   @ApiProperty({ description: 'thisWeekCount − lastWeekCount.' })
   delta!: number;
+
+  @ApiPropertyOptional({
+    description:
+      "This week's skips by the reason given. Counts only: never what the user wrote.",
+  })
+  skipReasons?: SkipReasonsDto;
 
   @ApiProperty({ enum: ['up', 'flat', 'down'] })
   trend!: WeekTrend;

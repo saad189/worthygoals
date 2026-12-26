@@ -2,7 +2,11 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Goal, Task, TaskCompletion } from 'src/database/models';
-import { GoalStatus, TaskStatus } from 'src/common/constants';
+import {
+  GoalStatus,
+  TaskRepeatFrequency,
+  TaskStatus,
+} from 'src/common/constants';
 import { UsersService } from '../users/users.service';
 import { completionDaysByGoal } from 'src/common/streaks/completion-days';
 import {
@@ -35,11 +39,13 @@ export class DashboardService {
     const tz = user.timezone;
     const today = localDay(tz);
 
-    const [todaysTasks, weekCounts, goalSummaries] = await Promise.all([
-      this.fetchTodaysTasks(user.id, today),
-      this.fetchWeekCompletions(user.id, today, tz),
-      this.fetchGoalSummaries(user.id, today, tz),
-    ]);
+    const [todaysTasks, weekCounts, goalSummaries, yesterdaysTasks] =
+      await Promise.all([
+        this.fetchPendingTasks(user.id, today),
+        this.fetchWeekCompletions(user.id, today, tz),
+        this.fetchGoalSummaries(user.id, today, tz),
+        this.fetchPendingTasks(user.id, addDays(today, -1), true),
+      ]);
 
     const totalToday = goalSummaries.reduce((s, g) => s + g.todayTaskCount, 0);
     const completedToday = goalSummaries.reduce(
@@ -52,23 +58,34 @@ export class DashboardService {
       weekCompletions: weekCounts,
       goals: goalSummaries,
       todayProgress: { completed: completedToday, total: totalToday },
+      yesterdaysTasks,
     };
   }
 
-  private async fetchTodaysTasks(
+  /**
+   * What's still open on one of the user's days. `repeatingOnly` is for a day
+   * already over: an unanswered one-off is moved to today by carryOverOneOffs.
+   */
+  private async fetchPendingTasks(
     userId: number,
-    today: string,
+    day: string,
+    repeatingOnly = false,
   ): Promise<TaskSummaryDto[]> {
-    const tasks = await this.taskRepo
+    const query = this.taskRepo
       .createQueryBuilder('t')
       .innerJoin('t.goal', 'g')
       .where('g.userId = :userId', { userId })
       // A paused or let-go goal's tasks leave today with it.
       .andWhere('g.status = :active', { active: GoalStatus.ACTIVE })
-      .andWhere('t.dueOn = :today', { today })
+      .andWhere('t.dueOn = :day', { day })
       .andWhere('t.status = :status', { status: TaskStatus.PENDING })
-      .select(['t.id', 't.title', 't.goalId', 't.status', 't.dueDate'])
-      .getMany();
+      .select(['t.id', 't.title', 't.goalId', 't.status', 't.dueDate']);
+    if (repeatingOnly) {
+      query.andWhere('t.repeatFrequency <> :once', {
+        once: TaskRepeatFrequency.NONE,
+      });
+    }
+    const tasks = await query.getMany();
 
     return tasks.map((t) => ({
       id: t.id,
