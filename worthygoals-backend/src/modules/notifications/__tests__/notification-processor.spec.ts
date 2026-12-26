@@ -55,12 +55,14 @@ const job = (overrides = {}) =>
     },
   }) as Job<any>;
 
+const clock = (timezone: string) => ({ timezone, checkInHour: 20 });
+
 describe('NotificationProcessor', () => {
   let processor: NotificationProcessor;
 
   const notifService = {
     getTokens: jest.fn(),
-    userTimezone: jest.fn().mockResolvedValue('UTC'),
+    userClock: jest.fn(),
     isSlotTime: jest.fn(),
     shouldReEngage: jest.fn(),
     todayWork: jest.fn(),
@@ -79,7 +81,7 @@ describe('NotificationProcessor', () => {
 
   beforeEach(async () => {
     jest.clearAllMocks();
-    notifService.userTimezone.mockResolvedValue('UTC');
+    notifService.userClock.mockResolvedValue(clock('UTC'));
     notifService.isSlotTime.mockReturnValue(true);
     notifService.shouldReEngage.mockResolvedValue(true);
     notifService.sessionOneRecap.mockResolvedValue(null);
@@ -171,12 +173,12 @@ describe('NotificationProcessor', () => {
     });
 
     it("skips a push that fires at the wrong hour, leaving the day's slot", async () => {
-      notifService.userTimezone.mockResolvedValue('America/Los_Angeles');
+      notifService.userClock.mockResolvedValue(clock('America/Los_Angeles'));
       notifService.isSlotTime.mockReturnValue(false);
       await processor.process(job());
       expect(notifService.isSlotTime).toHaveBeenCalledWith(
-        'morning_setup',
-        'America/Los_Angeles',
+        expect.objectContaining({ kind: 'morning_setup' }),
+        clock('America/Los_Angeles'),
       );
       expect(mockSend).not.toHaveBeenCalled();
       expect(sentKinds()).toEqual([]);
@@ -219,7 +221,7 @@ describe('NotificationProcessor', () => {
       notifService.getTokens.mockResolvedValue([
         { token: 'ExponentPushToken[xxx]' },
       ]);
-      notifService.userTimezone.mockResolvedValue('Asia/Tokyo');
+      notifService.userClock.mockResolvedValue(clock('Asia/Tokyo'));
       usersService.findOne.mockResolvedValue({
         id: USER_ID,
         personalityId: 'lyra',
@@ -325,6 +327,19 @@ describe('NotificationProcessor', () => {
       );
       await processor.process(job());
       expect(mockSend).not.toHaveBeenCalled();
+    });
+
+    // A check-in moved to later the same evening is a new job. A phone that
+    // registered in between must not make it a second push.
+    it.each([
+      ['another job for a slot already sent', 0, 0],
+      ['a retry with a device left to reach', 1, 1],
+    ])('%s', async (_, attemptsMade, sends) => {
+      notifService.tokensSentToday.mockResolvedValue(
+        new Set(['ExponentPushToken[old]']),
+      );
+      await processor.process({ ...job(), attemptsMade } as Job<any>);
+      expect(mockSend).toHaveBeenCalledTimes(sends);
     });
 
     it('rethrows a failed send so BullMQ retries it', async () => {
