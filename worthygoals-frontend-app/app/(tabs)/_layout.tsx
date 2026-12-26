@@ -18,6 +18,12 @@ function TabBarIcon(props: {
   return <FontAwesome size={26} style={{ marginBottom: -3 }} {...props} />;
 }
 
+// React Navigation's own iOS label counts every route, and the hidden chat list
+// made it "1 of 6". Android gets the tab role instead, so it keeps the default.
+const TABS = ["today", "goals", "team", "feed", "me"];
+const tabLabel = (title: string) =>
+  Platform.OS === "ios" ? `${title}, tab, ${TABS.indexOf(title) + 1} of ${TABS.length}` : undefined;
+
 const { height } = Dimensions.get("window");
 export default function TabLayout() {
   useTimezoneSync();
@@ -54,6 +60,7 @@ export default function TabLayout() {
         options={{
           headerShown: false,
           title: "today",
+          tabBarAccessibilityLabel: tabLabel("today"),
           tabBarIcon: ({ color }) => <TabBarIcon name="sun-o" color={color} />,
         }}
       />
@@ -63,6 +70,7 @@ export default function TabLayout() {
         options={{
           headerShown: false,
           title: "goals",
+          tabBarAccessibilityLabel: tabLabel("goals"),
           tabBarIcon: ({ color }) => (
             <TabBarIcon name="bullseye" color={color} />
           ),
@@ -74,6 +82,7 @@ export default function TabLayout() {
         options={{
           headerShown: false,
           title: "team",
+          tabBarAccessibilityLabel: tabLabel("team"),
           tabBarIcon: ({ color }) => <TabBarIcon name="users" color={color} />,
         }}
       />
@@ -83,6 +92,7 @@ export default function TabLayout() {
         options={{
           headerShown: false,
           title: "feed",
+          tabBarAccessibilityLabel: tabLabel("feed"),
           tabBarIcon: ({ color }) => (
             <TabBarIcon name="th-large" color={color} />
           ),
@@ -94,6 +104,7 @@ export default function TabLayout() {
         options={{
           headerShown: false,
           title: "me",
+          tabBarAccessibilityLabel: tabLabel("me"),
           tabBarIcon: ({ color }) => <TabBarIcon name="user" color={color} />,
         }}
       />

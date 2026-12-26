@@ -62,14 +62,14 @@ export default function DidYouDoIt({
 
           <View style={styles.center}>
             <Text variant="eyebrow" style={{ marginBottom: space['4'] }}>
-              {`${taskTitle ?? 'your task'} · due now`}
+              {taskTitle ?? 'your task'}
             </Text>
             <Text variant="display" style={styles.question}>
               Did you do it?
             </Text>
 
             <View style={[styles.kickerRow, { marginTop: space['6'], gap: space['3'] }]}>
-              <MentorAvatar mentor={persona.slug} size={28} />
+              <MentorAvatar mentor={persona.slug} size={28} decorative />
               <Text variant="muted">
                 {`${persona.name.toLowerCase()} is waiting for the answer.`}
               </Text>
