@@ -34,7 +34,7 @@ import {
  */
 const FALLBACK: Record<string, Record<WeekTrend | 'none', string>> = {
   marcus: {
-    none: 'Nothing done this week. Begin with the next one.',
+    none: 'Nothing done this week. Begin small.',
     up: 'More than last week. Hold the line.',
     flat: 'Steady. Steadiness is its own discipline.',
     down: 'Fewer than last week. Begin with the next one.',
