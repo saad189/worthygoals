@@ -70,6 +70,12 @@ it('starts at the newest message, with the typing dots below it', () => {
 it('invites the first message only once the history is known to be empty', () => {
   render(<ChatViewScreen />);
   expect(screen.getByText(EMPTY)).toBeTruthy();
+  // iOS would keep the place of this line, and the first message jumped.
+  const held = () => screen.UNSAFE_getByType(FlatList).props.maintainVisibleContentPosition;
+  expect(held()).toBeUndefined();
+  mockChat = { messages: [message('first', 'user')] };
+  screen.rerender(<ChatViewScreen />);
+  expect(held()).toBeTruthy();
 
   // Loading, then failed: the error may be gone by now, cleared by the socket.
   mockChat = { loading: true, loaded: false };

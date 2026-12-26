@@ -349,8 +349,11 @@ export default function ChatViewScreen() {
           contentContainerStyle={staticStyles.chatContentContainer}
           inverted
           // At the newest message a new one scrolls in; further up, the
-          // messages being read stay where they are.
-          maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 100 }}
+          // messages being read stay where they are. Not while empty: iOS would
+          // hold the place of the empty line, and the first message jumped.
+          maintainVisibleContentPosition={
+            messages.length ? { minIndexForVisible: 0, autoscrollToTopThreshold: 100 } : undefined
+          }
           onScrollBeginDrag={() => {
             followingRef.current = false;
           }}
