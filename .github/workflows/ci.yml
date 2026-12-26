@@ -148,7 +148,7 @@ jobs:
           if [ -z "$OPENAI_API_KEY" ]; then
             echo "OPENAI_API_KEY not set — dry-run validation"
             npm run eval:dry
-          elif git diff --name-only "$BASE" HEAD -- src/core/personalities src/core/ai eval | grep -q .; then
+          elif git diff --name-only "$BASE" HEAD -- src/core/personalities src/core/ai src/modules/tasks/tasks.service.ts eval | grep -q .; then
             npm run eval
           else
             echo "No persona-touching changes — dry-run validation"
