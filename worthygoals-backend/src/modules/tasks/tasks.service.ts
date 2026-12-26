@@ -173,7 +173,7 @@ const PUSH_OPENING = {
   open: 'Open with one blunt sentence about the thing itself (the run, the pages, the call), never the words "the task" and never the title in quotes: it is still ahead of them, said in your own way, with nothing about what missing it costs.',
   // No title to go on: the examples above came back as a guess ("The run").
   untold: 'Open with one blunt sentence: the task is still open.',
-  deal: 'Open with one blunt sentence naming one thing they wrote above, in close to their own words: its price, or what it gives.',
+  deal: 'Open with one blunt sentence naming one thing they wrote above, in close to their own words.',
 };
 
 // What each level sounds like after that opening.

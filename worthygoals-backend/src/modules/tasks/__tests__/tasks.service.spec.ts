@@ -1088,6 +1088,14 @@ describe('TasksService', () => {
       expect(rest).toEqual([]);
     });
 
+    // "Playing football with your son again comes at a price."
+    it('says nothing of a price when they only wrote a reward', async () => {
+      await miss({ benefitText: 'Energy back', pushLevel: 3 });
+      const sent = systemLines().join('\n');
+      expect(sent).toContain('What the goal gives them: "Energy back"');
+      expect(sent).not.toContain('price');
+    });
+
     // "Couldn't" and "forgot" are the body, an emergency or a slip: what the
     // goal takes is no answer. What quitting costs is never the mentor's to use.
     it.each([0, MAX_PUSH_LEVEL])(
