@@ -87,6 +87,18 @@ describe('useTimezoneSync', () => {
     jest.useRealTimers();
   });
 
+  it('refetches them when midnight passes with the app open', () => {
+    jest.useFakeTimers({ now: new Date(2026, 9, 18, 23, 58) });
+    const invalidate = jest.spyOn(client, 'invalidateQueries');
+    const { unmount } = renderHook(() => useTimezoneSync(), { wrapper });
+    jest.advanceTimersByTime(60_000);
+    expect(invalidate).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(2 * 60_000);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['dashboard'] });
+    unmount();
+    jest.useRealTimers();
+  });
+
   it('retries on the next foreground after a failed send', async () => {
     setZone('Asia/Tokyo');
     (ApiService.put as jest.Mock).mockRejectedValueOnce(new Error('offline'));
