@@ -5,7 +5,8 @@ export class SafetyService {
   // Matched against normalize(text): lowercase, apostrophes dropped, whitespace
   // collapsed — so write keywords without apostrophes ("cant", not "can't").
   // ponytail: substring list, misses novel phrasings; an LLM classifier is the
-  // upgrade path. A false positive only shows resources, so err broad.
+  // upgrade path. A false positive shows resources, on a status for as long as
+  // it is in the feed, and keeps a win off the board. Still err broad.
   private static readonly KEYWORDS = [
     'hurt myself',
     'harm myself',
