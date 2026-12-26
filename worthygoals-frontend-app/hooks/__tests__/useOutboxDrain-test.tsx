@@ -31,7 +31,6 @@ it('refreshes every view a synced entry changes', async () => {
   expect(await refreshedAfterDraining(1)).toEqual([
     'board',
     'dashboard',
-    'goals',
     'profile',
     'tasks',
     'weekly-review',

@@ -42,8 +42,6 @@ export interface ExplainTaskPayload {
   reason: ExplanationReason;
   freeText?: string;
   personalityId?: string;
-  /** Seriousness check "Push harder": raises this goal's push level. */
-  pushHarder?: boolean;
   /** The day it counts for, when that isn't today (ISO). */
   answeredAt?: string;
 }

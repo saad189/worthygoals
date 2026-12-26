@@ -82,7 +82,8 @@ export function useCompleteTask(
 
   return {
     complete,
-    submitting: mutation.isPending,
+    /** The task whose answer is on its way; the sheet may be about the next one. */
+    submittingId: mutation.isPending ? mutation.variables.taskId : null,
     mentorReaction,
     safetyFlag,
     clearReaction,

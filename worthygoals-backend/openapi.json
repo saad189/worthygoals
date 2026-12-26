@@ -3132,8 +3132,9 @@
           "pushLevel": {
             "type": "number",
             "minimum": 0,
+            "maximum": 3,
             "example": 0,
-            "description": "How hard the mentor pushes on this goal. Can only be lowered here; \"Push harder\" (POST /tasks/:id/explain) is what raises it"
+            "description": "How hard the mentor pushes on this goal. \"Push harder\" raises it one step at a time; it can be lowered to any level"
           },
           "status": {
             "type": "string",
@@ -3624,10 +3625,6 @@
             "type": "string",
             "maxLength": 64,
             "description": "Personality ID for mentor reaction generation"
-          },
-          "pushHarder": {
-            "type": "boolean",
-            "description": "Seriousness check \"Push harder\": raise this goal's push level (capped) before the mentor reacts"
           },
           "answeredAt": {
             "type": "string",

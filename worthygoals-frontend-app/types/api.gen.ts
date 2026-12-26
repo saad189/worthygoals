@@ -1138,7 +1138,7 @@ export interface components {
              */
             stakeAmount?: number | null;
             /**
-             * @description How hard the mentor pushes on this goal. Can only be lowered here; "Push harder" (POST /tasks/:id/explain) is what raises it
+             * @description How hard the mentor pushes on this goal. "Push harder" raises it one step at a time; it can be lowered to any level
              * @example 0
              */
             pushLevel?: number;
@@ -1318,8 +1318,6 @@ export interface components {
             freeText?: string;
             /** @description Personality ID for mentor reaction generation */
             personalityId?: string;
-            /** @description Seriousness check "Push harder": raise this goal's push level (capped) before the mentor reacts */
-            pushHarder?: boolean;
             /**
              * @description When the user answered, for an answer sent late (offline). Ignored, in favour of now, if it is in the future, before the task existed, or over 7 days old
              * @example 2026-06-01T21:30:00.000Z

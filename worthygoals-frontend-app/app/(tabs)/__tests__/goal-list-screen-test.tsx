@@ -68,7 +68,7 @@ jest.mock('@/hooks/useTasks', () => ({
 jest.mock('@/hooks/useCompleteTask', () => ({
   useCompleteTask: () => ({
     complete: jest.fn(),
-    submitting: false,
+    submittingId: null,
     mentorReaction: null,
     safetyFlag: false,
     clearReaction: jest.fn(),
@@ -77,7 +77,7 @@ jest.mock('@/hooks/useCompleteTask', () => ({
 jest.mock('@/hooks/useExplainTask', () => ({
   useExplainTask: () => ({
     explain: jest.fn(),
-    submitting: false,
+    submittingId: null,
     mentorReaction: null,
     safetyFlag: false,
     clearReaction: jest.fn(),
@@ -150,7 +150,10 @@ describe('GoalListScreen', () => {
       expect(screen.queryByText(/tap to answer/)).toBeNull();
       expect(screen.queryByLabelText(/^Answer for/)).toBeNull();
       const card = screen.getByLabelText(`${TASK.title}, tomorrow`);
-      expect(card.props.accessibilityState).toEqual({ disabled: true });
+      // Only read: a disabled button is announced as dimmed.
+      expect(card.props).toMatchObject({ accessible: true });
+      expect(card.props.accessibilityRole).toBeUndefined();
+      expect(card.props.accessibilityState).toBeUndefined();
       fireEvent.press(card);
       expect(screen.queryByText(`Did you do it: ${TASK.title}`)).toBeNull();
     });
@@ -244,6 +247,20 @@ describe('GoalListScreen', () => {
     });
   });
 
+  // Once signed, the chosen days were shown nowhere.
+  it.each([
+    [[2, 4], 'Tue and Thu'],
+    [[7], 'Sun'],
+    [[1, 3, 5], 'Mon, Wed and Fri'],
+  ])('says the weekdays %j on what is still to do', (repeatDays, words) => {
+    const weekly = { ...TASK, repeatFrequency: 'weekly', repeatDays };
+    mockTasks = [weekly, { ...weekly, id: 't0', status: 'completed' }];
+    render(<GoalListScreen />);
+    fireEvent.press(screen.getByLabelText(`Open goal ${GOAL.title}`));
+    expect(screen.getAllByText(words)).toHaveLength(1);
+    expect(screen.getByLabelText(`Answer for ${TASK.title}, ${words}`)).toBeTruthy();
+  });
+
   // VoiceOver reads a button as one thing: inside the row's, Edit was not there.
   it('keeps Edit out of the row button', () => {
     mockTasks = [TASK];
@@ -296,10 +313,11 @@ describe('GoalListScreen', () => {
     };
 
     it("shows the ones that were written, under the wizard's words", () => {
-      open({ costText: 'sore legs', benefitText: ' ', failureText: null, stakeAmount: 50 });
+      open({ costText: 'sore legs', benefitText: ' ', failureText: null, stakeAmount: 12500 });
       expect(screen.getByText('COST · WHAT IT TAKES')).toBeTruthy();
       expect(screen.getByText('sore legs')).toBeTruthy();
-      expect(screen.getByText('You forfeit 50 if you quit')).toBeTruthy();
+      expect(screen.getByText('You forfeit 12,500 if you quit')).toBeTruthy();
+      expect(screen.getByText('A promise to yourself. No money moves.')).toBeTruthy();
       expect(screen.queryByText(/^BENEFIT|^FAILURE/)).toBeNull();
       expect(screen.queryByText('read all of it')).toBeNull();
     });
@@ -393,7 +411,7 @@ describe('GoalListScreen', () => {
     it('lists a paused goal below active ones, labelled, and resumes it', () => {
       const paused = { ...GOAL, id: 'g0', title: 'Learn Urdu', status: 'paused' };
       mockGoals = [paused, GOAL];
-      mockTasks = [TASK];
+      mockTasks = [{ ...TASK, dueOn: '2026-10-19' }];
       render(<GoalListScreen />);
 
       const titles = screen.getAllByText(/Run a half marathon|Learn Urdu/).map(
@@ -405,6 +423,9 @@ describe('GoalListScreen', () => {
       expect(screen.getByText('Paused')).toBeTruthy();
       // Its pending task can't be answered while it's paused.
       expect(screen.queryByText(/tap to answer/)).toBeNull();
+      // Nor does it wait for anybody, that day or any other.
+      expect(screen.queryByText('pending')).toBeNull();
+      expect(screen.getByLabelText(TASK.title)).toBeTruthy();
       expect(screen.queryByText('pause this goal')).toBeNull();
 
       fireEvent.press(screen.getByText('Resume this goal'));

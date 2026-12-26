@@ -18,7 +18,7 @@ import { pastDayLabel } from '@/helpers/DateUtil';
 // app actually does: a missed one-off returns tomorrow (tasks.service explain),
 // a recurring one rolls forward, and the task can be edited from goal detail.
 // Three verbs, three tones; "chose not to" is the honest one — it's accent-only (the same rust
-// as the stake in goal creation) and it triggers the seriousness check (screen 11).
+// as the stake in goal creation) and the seriousness check (screen 11) follows it.
 // `lateNote` is for when the next one isn't tomorrow's: a day already over, or
 // a weekly or monthly task.
 const REASONS: {
@@ -65,6 +65,8 @@ interface Props {
   benefitText?: string | null;
   personalityId?: string | null;
   submitting: boolean;
+  /** The server has this answer; until then nothing is asked about it. */
+  recorded?: boolean;
   mentorReaction?: string | null;
   safetyFlag?: boolean;
   /** Misses already recorded this week for this goal (excluding this one).
@@ -73,15 +75,14 @@ interface Props {
   missCountThisWeek?: number;
   /** Height covered at the bottom — the tab bar's, when shown on a tab. */
   bottomInset?: number;
-  onSubmit: (payload: ExplainTaskPayload) => void;
-  /** The seriousness check's two exits that change the goal itself. */
-  onGoalAction?: (action: 'pause' | 'let_go') => void;
+  /** `asks`: the seriousness check follows this one, reaction or not. */
+  onSubmit: (payload: ExplainTaskPayload, asks: boolean) => void;
+  /** The seriousness check's three outs; each changes the goal itself. */
+  onGoalAction?: (action: 'push' | 'pause' | 'let_go') => void;
   onClose: () => void;
 }
 
 export type ExplanationSheetHandle = AnswerSheetHandle;
-
-type Phase = 'pick' | 'serious';
 
 const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
   (
@@ -93,6 +94,7 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
       benefitText,
       personalityId,
       submitting,
+      recorded = false,
       mentorReaction,
       safetyFlag,
       missCountThisWeek = 0,
@@ -107,21 +109,27 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
     const sheetRef = useRef<AnswerSheetHandle>(null);
     const [reason, setReason] = useState<ExplanationReason | null>(null);
     const [note, setNote] = useState('');
-    const [phase, setPhase] = useState<Phase>('pick');
+    // What the seriousness check says, fixed when the answer is sent: once it is
+    // recorded the refetched week counts it too, and the third miss would read
+    // as the fourth. Null when there is nothing to ask.
+    const [check, setCheck] = useState<{ missNumber: number; missTriggered: boolean } | null>(null);
 
     const persona = personaBySlug(personalityId ?? undefined);
     const mentorName = persona?.name ?? 'Your mentor';
     const seriousLine = SERIOUSNESS_LINE[(persona?.slug ?? 'marcus') as PersonalitySlug];
 
     const showingCrisis = !!safetyFlag;
-    const showingReaction = !submitting && !!mentorReaction && !showingCrisis;
-    const showingSerious = phase === 'serious' && !showingReaction && !showingCrisis;
+    // Never before the server has read the words: a note about self-harm was met
+    // with "Do you actually want this?".
+    const showingSerious = recorded && !!check && !showingCrisis;
+    const showingReaction =
+      !submitting && !!mentorReaction && !showingCrisis && !showingSerious;
 
     React.useImperativeHandle(ref, () => ({
       open: () => {
         setReason(null);
         setNote('');
-        setPhase('pick');
+        setCheck(null);
         sheetRef.current?.open();
       },
       close: () => sheetRef.current?.close(),
@@ -144,39 +152,33 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
     const missNumber = beforeThisWeek ? 1 : missCountThisWeek + 1;
     const missTriggered = missNumber >= 3;
 
-    const answer = (picked: ExplanationReason): ExplainTaskPayload => ({
-      reason: picked,
-      freeText: note.trim() || undefined,
-      personalityId: personalityId ?? undefined,
-    });
-
     const handleSubmit = () => {
       if (!reason) return;
-      // The deliberate skip — or the 3rd miss this week, whatever the reason —
-      // earns a seriousness check before it's recorded.
-      if (reason === 'chose_not_to' || missTriggered) {
-        triggerSelectionHaptic();
-        setPhase('serious');
-        return;
-      }
       triggerPersonalityHaptic(personalityId);
-      onSubmit(answer(reason));
+      // The deliberate skip — or the 3rd miss this week, whatever the reason —
+      // earns a seriousness check once it's recorded.
+      const asks = reason === 'chose_not_to' || missTriggered;
+      setCheck(asks ? { missNumber, missTriggered } : null);
+      onSubmit(
+        {
+          reason,
+          freeText: note.trim() || undefined,
+          personalityId: personalityId ?? undefined,
+        },
+        asks,
+      );
     };
 
-    // The three real outs on the seriousness check. All record the reason the
-    // user actually picked; "push harder" also raises the goal's push level
-    // (this mentor gets more direct from this reaction on) and keeps the sheet
-    // for it. Pause takes the goal off today until it's resumed; Let it go
-    // retires it (it stays in Goals, and can be brought back).
+    // The three real outs on the seriousness check. The miss is already recorded.
+    // "Push harder" raises the goal's push level (this mentor gets more direct
+    // from the next answer on) and goes on to the reaction, if one came. Pause
+    // takes the goal off today until it's resumed; Let it go retires it (it
+    // stays in Goals, and can be brought back).
     const handleSeriousCommit = (action: 'push' | 'pause' | 'let_go') => {
       triggerPersonalityHaptic(personalityId);
-      onSubmit({
-        ...answer(reason ?? 'chose_not_to'),
-        ...(action === 'push' && { pushHarder: true }),
-      });
-      if (action === 'push') return;
       onGoalAction?.(action);
-      onClose();
+      if (action === 'push' && mentorReaction) setCheck(null);
+      else onClose();
     };
 
     const pastDay = pastDayLabel(taskDay);
@@ -263,10 +265,10 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
       >
         <Text
           variant="eyebrow"
-          color={missTriggered ? 'primary' : undefined}
+          color={check?.missTriggered ? 'primary' : undefined}
           style={{ marginBottom: space['2'] }}
         >
-          {missTriggered ? `${ordinal(missNumber)} MISS THIS WEEK` : 'A deliberate skip'}
+          {check?.missTriggered ? `${ordinal(check.missNumber)} MISS THIS WEEK` : 'A deliberate skip'}
         </Text>
         <Text variant="display" style={s.seriousQ}>
           Do you actually want this?
@@ -282,20 +284,16 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
           <Button
             label="I want it. Push harder."
             onPress={() => handleSeriousCommit('push')}
-            loading={submitting}
-            disabled={submitting}
           />
           <Button
             label="Let it go"
             variant="accent"
             onPress={() => handleSeriousCommit('let_go')}
-            disabled={submitting}
           />
           <Button
             label="Pause this goal"
             variant="link"
             onPress={() => handleSeriousCommit('pause')}
-            disabled={submitting}
           />
         </View>
       </MotiView>
@@ -304,7 +302,8 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
     return (
       <AnswerSheet
         ref={sheetRef}
-        height="72%"
+        // The button clears the tab bar, also under two lines of cost and reward.
+        height={ownWords.length > 0 ? '92%' : '78%'}
         view={view}
         // The note is under the reasons. Only there: the reaction and the
         // resources are read from their top.

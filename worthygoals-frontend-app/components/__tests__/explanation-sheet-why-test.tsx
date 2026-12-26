@@ -1,8 +1,11 @@
 /** "Not today": the user's reason in their own words, the goal's cost and reward beside it, and an earlier day's task. */
 import React from 'react';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, configure, fireEvent, render, screen } from '@testing-library/react-native';
 
 import ExplanationSheet, { ExplanationSheetHandle } from '../ExplanationSheet';
+
+// Drawn without being opened: a closed sheet is hidden from VoiceOver.
+configure({ defaultIncludeHiddenElements: true });
 
 const mockExpand = jest.fn();
 const mockScrollToEnd = jest.fn();
@@ -70,26 +73,11 @@ describe('the note', () => {
     pick('Forgot');
     write(' Phone died. ');
     tap("That's the truth");
-    expect(onSubmit).toHaveBeenCalledWith({
-      reason: 'forgot',
-      freeText: 'Phone died.',
-      personalityId: 'marcus',
-    });
+    expect(onSubmit).toHaveBeenCalledWith(
+      { reason: 'forgot', freeText: 'Phone died.', personalityId: 'marcus' },
+      false,
+    );
   });
-
-  it.each(['I want it. Push harder.', 'Pause this goal', 'Let it go'])(
-    'goes with "%s"',
-    (out) => {
-      const { onSubmit } = show();
-      pick('Chose not to');
-      write('Too tired of it.');
-      tap("That's the truth");
-      tap(out);
-      expect(onSubmit).toHaveBeenCalledWith(
-        expect.objectContaining({ reason: 'chose_not_to', freeText: 'Too tired of it.' }),
-      );
-    },
-  );
 
   it('is gone the next time the sheet opens', () => {
     const { ref } = show();
@@ -117,13 +105,12 @@ it('starts the reaction and the resources at the top', () => {
   expect(mockScrollToEnd).toHaveBeenCalledTimes(1);
 });
 
-// Pause and Let it go close the sheet before the server has read the note.
-it.each(['Pause this goal', 'Let it go'])('comes back up with the resources after "%s"', (out) => {
+// It can be swiped away before the server has read the note.
+it('comes back up with the resources', () => {
   const { update } = show();
   pick('Chose not to');
   write("can't go on");
   tap("That's the truth");
-  tap(out);
   expect(mockExpand).not.toHaveBeenCalled();
 
   update({ safetyFlag: true, mentorReaction: 'Resources.' });

@@ -1,5 +1,4 @@
 import {
-  IsBoolean,
   IsDateString,
   IsEnum,
   IsOptional,
@@ -27,14 +26,6 @@ export class ExplainTaskDto {
   @IsString()
   @MaxLength(64)
   personalityId?: string;
-
-  @ApiPropertyOptional({
-    description:
-      'Seriousness check "Push harder": raise this goal\'s push level (capped) before the mentor reacts',
-  })
-  @IsOptional()
-  @IsBoolean()
-  pushHarder?: boolean;
 
   @ApiPropertyOptional({
     description:

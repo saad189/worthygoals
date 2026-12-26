@@ -38,6 +38,6 @@ it('reacts as "Your mentor" without Marcus\'s avatar', () => {
       onClose={jest.fn()}
     />,
   );
-  expect(screen.getByText('Your mentor')).toBeTruthy();
+  expect(screen.getByText('Your mentor', hidden)).toBeTruthy();
   expect(screen.queryByText('M', hidden)).toBeNull();
 });

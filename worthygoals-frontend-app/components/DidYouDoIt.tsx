@@ -66,7 +66,7 @@ export default function DidYouDoIt({
           </View>
 
           <View style={styles.center}>
-            <Text variant="eyebrow" style={{ marginBottom: space['4'] }}>
+            <Text variant="eyebrow" style={{ marginBottom: space['4'], textAlign: 'center' }}>
               {[taskTitle ?? 'your task', pastDay].filter(Boolean).join(' · ')}
             </Text>
             <Text variant="display" style={styles.question}>
@@ -75,7 +75,7 @@ export default function DidYouDoIt({
 
             <View style={[styles.kickerRow, { marginTop: space['6'], gap: space['3'] }]}>
               <MentorAvatar mentor={persona?.slug} size={28} decorative />
-              <Text variant="muted">
+              <Text variant="muted" style={styles.kicker}>
                 {`${persona?.name.toLowerCase() ?? 'your mentor'} is waiting for the answer.`}
               </Text>
             </View>
@@ -96,4 +96,5 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   question: { textAlign: 'center' },
   kickerRow: { flexDirection: 'row', alignItems: 'center' },
+  kicker: { flexShrink: 1 },
 });
