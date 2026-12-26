@@ -619,7 +619,7 @@ describe('TasksService', () => {
       );
       expect(aiGateway.chat.mock.calls[0][0].messages[0]).toEqual({
         role: 'system',
-        content: pushHarderLine(1),
+        content: pushHarderLine(1, 'open'),
       });
       expect(explanationRepo.create.mock.calls[0][0]).not.toHaveProperty(
         'pushHarder',
@@ -630,7 +630,7 @@ describe('TasksService', () => {
       await push({ pushLevel: MAX_PUSH_LEVEL });
       expect(goalRepo.update).not.toHaveBeenCalled();
       expect(aiGateway.chat.mock.calls[0][0].messages[0].content).toBe(
-        pushHarderLine(MAX_PUSH_LEVEL),
+        pushHarderLine(MAX_PUSH_LEVEL, 'open'),
       );
     });
 
@@ -696,18 +696,20 @@ describe('TasksService', () => {
 
         goalRepo.findOne.mockResolvedValue(makeGoal({ pushLevel: 2 }));
         await react(event);
+        // A finished task was once told it was still open (sampled Dec 26).
+        const opening = event === 'completed' ? 'done' : 'open';
         expect(systemLines(1)).toEqual([
-          { role: 'system', content: pushHarderLine(2) },
+          { role: 'system', content: pushHarderLine(2, opening) },
         ]);
-        expect(pushHarderLine(2)).toContain('2 times');
-        expect(pushHarderLine(1)).toContain('1 time to');
+        expect(pushHarderLine(2, opening)).toContain('2 times');
+        expect(pushHarderLine(1, opening)).toContain('1 time to');
       },
     );
 
     // One vague sentence for every level lost to the event's own instructions.
     it('asks for something different at each level, over the softer event copy', () => {
       const lines = [1, 2, MAX_PUSH_LEVEL].map((n) =>
-        pushHarderLine(n)
+        pushHarderLine(n, 'open')
           .replace(/\d+ times?/, '')
           .replace(/level \d/, ''),
       );
@@ -724,17 +726,21 @@ describe('TasksService', () => {
   describe('what the user wrote about the goal', () => {
     const DEAL = {
       costText: '  sore\nlegs ',
-      benefitText: 'energy back',
-      failureText: 'f'.repeat(900),
+      benefitText: 'b'.repeat(900),
+      failureText: 'another lost year',
     };
     const systemLines = () =>
       (aiGateway.chat.mock.calls[0][0].messages as ChatMessage[])
         .filter((m) => m.role === 'system')
         .map((m) => m.content);
-    const miss = (o: Partial<Goal>, freeText?: string) => {
+    const miss = (
+      o: Partial<Goal>,
+      freeText?: string,
+      reason = ExplanationReason.CHOSE_NOT_TO,
+    ) => {
       goalRepo.findOne.mockResolvedValue(makeGoal(o));
       return service.explain(SUB, TASK_ID, {
-        reason: ExplanationReason.COULDNT,
+        reason,
         personalityId: 'marcus',
         freeText,
       });
@@ -750,20 +756,44 @@ describe('TasksService', () => {
     it('reaches the mentor on a miss, trimmed and capped, before the push line', async () => {
       await miss({ ...DEAL, pushLevel: 2 });
       const [deal, push, ...rest] = systemLines();
-      expect(deal).toContain('What it costs them: "sore legs"');
-      expect(deal).toContain('What they get: "energy back"');
-      expect(deal).toContain(`"${'f'.repeat(200)}"`);
-      expect(deal).toContain('the one thing on it');
+      expect(deal).toContain('What the goal takes from them: "sore legs"');
+      expect(deal).toContain(`"${'b'.repeat(200)}"`);
       expect(deal).toContain('not how they feel today');
-      expect(push).toBe(pushHarderLine(2));
+      // Opening on "still open" would leave no room for what they wrote.
+      expect(push).toBe(pushHarderLine(2, 'deal'));
       expect(rest).toEqual([]);
-      // The push line decides how the reply ends; its opening gives way, or
-      // "open with the gap" turns what they wrote into blame.
-      expect(deal).toContain('replaces the opening the next message asks for');
+    });
 
-      aiGateway.chat.mockClear();
-      await miss(DEAL);
-      expect(systemLines()[0]).toContain('one short question about that same');
+    // "Couldn't" and "forgot" are the body, an emergency or a slip: what the
+    // goal takes is no answer. What quitting costs is never the mentor's to use.
+    it.each([0, MAX_PUSH_LEVEL])(
+      'is sent only for a choice, and never the quitting text (level %s)',
+      async (pushLevel) => {
+        for (const reason of Object.values(ExplanationReason)) {
+          aiGateway.chat.mockClear();
+          await miss({ ...DEAL, pushLevel }, undefined, reason);
+          const sent = JSON.stringify(aiGateway.chat.mock.calls[0][0]);
+          expect(sent.includes('sore legs')).toBe(
+            reason === ExplanationReason.CHOSE_NOT_TO,
+          );
+          expect(sent).not.toContain('another lost year');
+        }
+      },
+    );
+
+    // The plain events end on a stock question that wins over any later line.
+    it('asks for the event whose ending fits the reply', async () => {
+      const event = async (...args: Parameters<typeof miss>) => {
+        aiGateway.chat.mockClear();
+        await miss(...args);
+        return aiGateway.chat.mock.calls[0][0].event;
+      };
+      expect(await event({})).toBe('task.failed.chose_not_to');
+      expect(await event(DEAL)).toBe('task.failed.chose_not_to.deal');
+      expect(await event(DEAL, 'x', ExplanationReason.FORGOT)).toBe(
+        'task.failed.forgot',
+      );
+      expect(await event({ pushLevel: 1 })).toBe('task.failed.pushed');
     });
 
     // Half an emoji is not valid text: it reaches the provider as a lone \ud83c.
@@ -775,7 +805,11 @@ describe('TasksService', () => {
     });
 
     it('is not sent when nothing was written, nor on a completion', async () => {
-      await miss({ costText: ' ', benefitText: undefined });
+      await miss({
+        costText: ' ',
+        benefitText: undefined,
+        failureText: 'another lost year',
+      });
       expect(systemLines()).toEqual([]);
 
       aiGateway.chat.mockClear();
@@ -791,7 +825,7 @@ describe('TasksService', () => {
       safetyService.isCrisisSignal.mockImplementation((t: string) =>
         t.includes('want to die'),
       );
-      await miss({ ...DEAL, failureText: "I'd want to die" });
+      await miss({ ...DEAL, benefitText: "I'd want to die" });
       expect(systemLines()[0]).toContain('sore legs');
       expect(systemLines()[0]).not.toContain('want to die');
 

@@ -78,11 +78,38 @@ events:
   task.failed.chose_not_to:
     instruction: |
       The user chose not to do a task and was honest about it. Thank them for the honesty in a few
-      words. If a later message tells you how to answer, do that. Only if none does, gently explore
-      whether this goal still resonates, or whether something shifted. Warm, curious tone. Two sentences.
+      words. Then gently explore whether this goal still resonates, or whether something shifted.
+      Warm, curious tone. Two sentences.
     examples:
       - user: "I just didn't want to do it."
         assistant: "Thank you for being honest about that — resistance is often telling us something. Does this goal still feel like yours, or has something changed?"
+
+  # The same miss, on a goal whose cost or reward the user wrote down. A later
+  # message quotes it (dealLine in tasks.service.ts).
+  task.failed.chose_not_to.deal:
+    instruction: |
+      The user chose not to do a task and was honest about it, and a later message quotes what this
+      goal takes and gives. Thank them in a few words, and in the same sentence name one of those
+      things as a plain fact about the goal. Then ask one warm, curious question about that
+      same thing: what is hard about giving it, or what they picture when they have it. Two sentences.
+    examples:
+      - user: "I just didn't feel like practising."
+        assistant: "Thank you for saying it straight — quiet evenings are a lot for a guitar to ask for. Which part of giving them up feels heaviest?"
+      - user: "I went out instead."
+        assistant: "That's honest, and the song at your brother's table is still there. When you picture playing it, what do you see first?"
+
+  # Any miss once they asked to be pushed harder (pushHarderLine).
+  task.failed.pushed:
+    instruction: |
+      The user missed a task, on a goal they asked to be pushed harder on. Leave out the thanks and
+      do not ask why. The messages after this one say how to open and how to end. When a sore or
+      tired body was the obstacle, ask for a smaller version of the task, never to push through. Two
+      sentences.
+    examples:
+      - user: "I just didn't feel like practising."
+        assistant: "Quiet evenings are what this song is made of. Tomorrow at eight, give it one of them."
+      - user: "My wrist was sore."
+        assistant: "The practice is still waiting for you. Tomorrow after dinner, just hum the first verse through once."
 
   notification.morning_setup:
     instruction: |

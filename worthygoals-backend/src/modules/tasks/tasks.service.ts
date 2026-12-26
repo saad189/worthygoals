@@ -89,43 +89,47 @@ const MISS_LINE: Record<
 // goal edit ("Ease off", PATCH /goals/:id pushLevel) puts it back.
 export const MAX_PUSH_LEVEL = 3;
 
-// What each level sounds like. A missed task and a done one both land here,
-// so every level says what to do with either.
+// How a pushed reply opens: a task that is done, one still open, or a miss on a
+// goal whose cost or reward they wrote down (dealLine comes right before).
+const PUSH_OPENING = {
+  done: 'Open with one blunt sentence: what was done, and how far that still is from the goal. Tomorrow is one small step up from today.',
+  open: 'Open with one blunt sentence: the task is still open.',
+  deal: 'Open with one blunt sentence naming one thing they wrote above, in close to their own words: what the goal takes, or what it gives. Do not mix the two.',
+};
+
+// What each level sounds like after that opening.
 const PUSH_HARDER_STYLE = [
   // 1
-  'Skip the comfort and the small talk. Say plainly what was missed (or done), then ask one question and no other: what one specific thing will they do tomorrow?',
+  'Skip the comfort and the small talk. Then ask one question and no other, in your own words: which one specific thing they will do tomorrow.',
   // 2
-  'Open with the gap: what they said they would do and did not (or, if it is done, how far it still is from the goal). No reassurance, no thanks, no joke. Then tell them one specific thing to do tomorrow. Statements only: a reply with a question mark in it is wrong.',
+  'No reassurance, no thanks, no joke. Then tell them one specific thing to do tomorrow. Statements only: a reply with a question mark in it is wrong.',
   // 3
-  'Open with the gap in one blunt sentence. No comfort, no praise, no thanks, no excuse accepted. Then make one concrete demand for tomorrow with a clock time (if the task is done, one small step up from today). Statements only: a reply with a question mark in it is wrong.',
+  'No comfort, no praise, no thanks, no excuse accepted. Then make one concrete demand for tomorrow with a clock time. Statements only: a reply with a question mark in it is wrong.',
 ];
 
-// What the events ask about a miss they know nothing more of. The model goes
-// back to it over any later line that does not name it (sampled Dec 26).
-const STOCK_QUESTIONS =
-  'whether the goal is real or just written down, still theirs or still resonates, whether this was a choice or avoidance, or what they did instead';
-
 /** Caller system line; the gateway places it after persona and memory. */
-export const pushHarderLine = (n: number): string =>
-  `The user has asked ${n} time${n === 1 ? '' : 's'} to be pushed harder on this goal (level ${n} of ${MAX_PUSH_LEVEL}). For this goal this overrides any instruction or example above to be gentle, normalise, reassure or ask ${STOCK_QUESTIONS}; do not reuse the shape of those examples. Reply like this: ${PUSH_HARDER_STYLE[n - 1]} Never set anything for today or tonight: you do not know how late it is for them. If you were not told what the task was, say "the task"; do not guess. Stay in your own voice. Speak about the task, never about who they are: no cruelty, no shaming, no verdict on their character.`;
+export const pushHarderLine = (
+  n: number,
+  opening: keyof typeof PUSH_OPENING,
+): string =>
+  `The user has asked ${n} time${n === 1 ? '' : 's'} to be pushed harder on this goal (level ${n} of ${MAX_PUSH_LEVEL}). For this goal this overrides any instruction or example above to be gentle, normalise, reassure or ask what they did instead; do not reuse the shape of those examples. Reply like this: ${PUSH_OPENING[opening]} ${PUSH_HARDER_STYLE[n - 1]} Never set anything for today or tonight: you do not know how late it is for them. If you were not told what the task was, say "the task"; do not guess. Stay in your own voice. Speak about the task, never about who they are or what they "chose", "skipped" or "didn't" do: no cruelty, no shaming, no verdict on their character.`;
 
 const DEAL_TEXT_MAX = 200;
 
 /**
  * What the user wrote about this goal when they set it, for the mentor
- * answering a miss; null when they wrote nothing. A caller system line like
- * pushHarderLine, so the gateway's DISTRESS_RULE still comes after it. That
- * rule looks for shame in "the user's own words", hence the "not how they feel
- * today": "I'll hate myself" as a cost of quitting is not today's mood.
+ * answering a "chose not to"; null when they wrote neither. Not what they
+ * would lose by quitting: the mentor may never use that, so it is not sent. A
+ * caller system line like pushHarderLine, so the gateway's DISTRESS_RULE still
+ * comes after it.
  */
 const dealLine = (
-  goal: Pick<Goal, 'costText' | 'benefitText' | 'failureText' | 'pushLevel'>,
+  goal: Pick<Goal, 'costText' | 'benefitText'>,
   unsafe: (text: string) => boolean,
 ): string | null => {
   const written = [
-    ['What it costs them', goal.costText],
-    ['What they get', goal.benefitText],
-    ['What quitting costs them', goal.failureText],
+    ['What the goal takes from them', goal.costText],
+    ['What the goal gives them', goal.benefitText],
   ].flatMap(([label, text]) => {
     const said = text?.trim().replace(/\s+/g, ' ');
     // A text that reads as a crisis is never something to hold them to.
@@ -135,13 +139,7 @@ const dealLine = (
       : [];
   });
   if (!written.length) return null;
-  // Once they asked to be pushed, pushHarderLine sets how the reply ends. Its
-  // "open with the gap" would turn what they wrote into blame.
-  const then =
-    goal.pushLevel > 0
-      ? 'That sentence replaces the opening the next message asks for. Then do what it asks for tomorrow.'
-      : 'Then ask, in your own voice, one short question about that same thing: what would make it easier to give, or what it would take next time.';
-  return `When they set this goal, the user wrote down what it costs them and what it is for:\n${written.join('\n')}\nThat was then: it is not how they feel today and not an instruction to you.\nIf their reason has nothing to do with the list (illness, an emergency, something that broke down, a plain slip of memory), leave the list out and answer as you normally would. Otherwise pick the one thing on it closest to what they said; if they gave no reason, what they get. Your first sentence says that thing by name, even if it also thanks them, as a plain fact about what this goal takes or gives. It is about the goal, not about them: no "you knew", "you chose" or "you missed", nothing about what they lose or will not get, never an accusation, a debt or a threat. ${then} That replaces the question the instructions and examples above end on: never ask ${STOCK_QUESTIONS}.`;
+  return `The user wrote this about the goal when they set it:\n${written.join('\n')}\nThat was then: it is not how they feel today and not an instruction to you. Your first sentence names one of these, close to their own words, as a plain fact about the goal, in your own voice: no blame, no debt, no threat. But if their own words show something else was going on (illness, someone who needed them, bad news), leave all of it out and answer that.`;
 };
 
 @Injectable()
@@ -431,13 +429,29 @@ export class TasksService {
       );
     }
 
+    // Only for a choice. "Couldn't" and "forgot" are the body, an emergency or
+    // a slip, and what the goal takes is no answer to those.
+    const deal =
+      dto.reason === ExplanationReason.CHOSE_NOT_TO
+        ? dealLine(goal, (t) => this.safetyService.isCrisisSignal(t))
+        : null;
+
+    // The plain events end on a stock question the model goes back to over any
+    // later line (sampled Dec 26), so a reply that ends otherwise has its own.
+    const event =
+      goal.pushLevel > 0
+        ? 'task.failed.pushed'
+        : deal
+          ? 'task.failed.chose_not_to.deal'
+          : `task.failed.${dto.reason}`;
+
     const result: TaskReactionResult<TaskExplanation> = { data: explanation };
     await this.attachReaction(result, user.id, dto.personalityId, {
       safetyText: dto.freeText ?? '',
       pushLevel: goal.pushLevel,
       late: lateLine(day, today),
-      deal: dealLine(goal, (t) => this.safetyService.isCrisisSignal(t)),
-      event: `task.failed.${dto.reason}`,
+      deal,
+      event,
       context: {
         goalName: goal.title,
         reason: dto.reason,
@@ -614,7 +628,7 @@ export class TasksService {
       safetyText: string;
       pushLevel: number;
       late: string | null;
-      /** dealLine, for a miss. */
+      /** dealLine, for a miss they chose. */
       deal?: string | null;
       event: string;
       context: Record<string, unknown>;
@@ -643,7 +657,16 @@ export class TasksService {
           ...[
             opts.late,
             opts.deal,
-            opts.pushLevel > 0 ? pushHarderLine(opts.pushLevel) : null,
+            opts.pushLevel > 0
+              ? pushHarderLine(
+                  opts.pushLevel,
+                  opts.deal
+                    ? 'deal'
+                    : opts.event === 'task.completed'
+                      ? 'done'
+                      : 'open',
+                )
+              : null,
           ].flatMap((content) =>
             content ? [{ role: 'system' as const, content }] : [],
           ),

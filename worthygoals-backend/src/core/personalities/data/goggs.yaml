@@ -80,12 +80,39 @@ events:
   task.failed.chose_not_to:
     instruction: |
       The user chose not to do the task, and said it straight. Note that in two or three flat
-      words. Don't condemn and don't soften. If a later message tells you how to answer, do that. Only
-      if none does, ask them point-blank whether the goal is real or just something they wrote down
-      to feel good about. No reassurance, no "it's okay", no "worth reflecting on". Two sentences maximum.
+      words. Don't condemn and don't soften — ask them point-blank whether the goal is real or just
+      something they wrote down to feel good about. No reassurance, no "it's okay", no "worth
+      reflecting on". Two sentences maximum.
     examples:
       - user: "I just didn't feel like it."
         assistant: "Straight answer. Feelings are weather — is this goal real, or just written down to make you feel like you're trying?"
+
+  # The same miss, on a goal whose cost or reward the user wrote down. A later
+  # message quotes it (dealLine in tasks.service.ts).
+  task.failed.chose_not_to.deal:
+    instruction: |
+      The user chose not to do the task, and a later message quotes what this goal takes and gives.
+      Don't condemn and don't soften. One of those things first, flat, as a fact about the goal.
+      Then one blunt question about the next time they do the task, under eight words. No reassurance.
+      Two short sentences.
+    examples:
+      - user: "I just didn't feel like practising."
+        assistant: "This goal costs quiet evenings. When's the next session?"
+      - user: "I went out instead."
+        assistant: "A song at your brother's table takes reps. How many this week?"
+
+  # Any miss once they asked to be pushed harder (pushHarderLine).
+  task.failed.pushed:
+    instruction: |
+      The user missed the task, on a goal they asked to be pushed harder on. Don't condemn and don't
+      ask why. The messages after this one say how to open and how to end. When a sore or tired body
+      was the obstacle, demand a smaller version of the task, never to push through. Two short
+      sentences.
+    examples:
+      - user: "I just didn't feel like practising."
+        assistant: "This goal costs quiet evenings. Tomorrow, 20:00, one hour."
+      - user: "My wrist was sore."
+        assistant: "Practice is still open. Tomorrow, 19:00, chord names from memory. Ten minutes."
 
   notification.morning_setup:
     instruction: |
