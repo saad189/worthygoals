@@ -18,7 +18,7 @@ let mockParams: Record<string, string> = {};
 jest.mock('expo-router', () => ({
   router: { back: jest.fn() },
   useLocalSearchParams: () => mockParams,
-  useNavigation: () => ({}),
+  useNavigation: () => ({ isFocused: () => true }),
 }));
 // goal-edit-back-test has the way back, on real navigation.
 jest.mock('@react-navigation/native', () => ({ usePreventRemove: () => undefined }));

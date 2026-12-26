@@ -13,7 +13,7 @@
  */
 import React, { useRef, useState } from 'react';
 import { Alert, Keyboard, StyleSheet, View } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 
 import RepeatField, { repeatRule, toRepeat } from '@/components/RepeatField';
 import { Button, Card, Field, Header, MentorAvatar, Screen, Text } from '@/components/ui';
@@ -57,6 +57,7 @@ const reason = (e: any, fallback: string): string => (!e?.response && e?.message
 
 export default function GoalEditScreen() {
   const { space } = useAppTheme();
+  const navigation = useNavigation();
   const { kind, id, goalId } = useLocalSearchParams<Params>();
   const isGoal = kind === 'goal';
 
@@ -145,6 +146,9 @@ export default function GoalEditScreen() {
     });
   };
 
+  // After a swipe back in the meantime, back would close the page they are on now.
+  const done = () => (navigation.isFocused() ? router.back() : setBusy(false));
+
   const save = async () => {
     setError('');
     if (badStake) {
@@ -185,7 +189,7 @@ export default function GoalEditScreen() {
         if (!saved) await tasksService.create(task);
       }
       await refreshEverywhere();
-      router.back();
+      done();
     } catch (e: any) {
       setError(reason(e, "Couldn't save. Try again."));
       // It may be there all the same: show it to someone who goes back instead.
@@ -206,7 +210,7 @@ export default function GoalEditScreen() {
       if (isGoal) await goalsApiService.remove(id);
       else await tasksService.remove(id);
       await refreshEverywhere();
-      router.back();
+      done();
     } catch (e: any) {
       setError(reason(e, "Couldn't delete. Try again."));
       setBusy(false);

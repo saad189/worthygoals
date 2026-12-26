@@ -125,6 +125,25 @@ it('leaves by itself after Save, but asks again when that failed', async () => {
   expect(alert).toHaveBeenCalledTimes(1);
 });
 
+it('does not close another page when a slow save ends after the swipe back', async () => {
+  let saved = () => {};
+  jest.mocked(goalsApiService.update).mockReturnValueOnce(
+    new Promise<never>((resolve) => (saved = () => resolve(undefined as never))),
+  );
+  const app = await onEdit();
+  type('Detail', 'by June');
+  // Not press(): act would wait for the save itself.
+  await act(async () => void fireEvent.press(screen.getByRole('button', { name: 'Save' })));
+  await act(async () => router.back());
+  expect(app.getPathname()).toBe('/goal-list-screen');
+
+  await act(async () => router.push('/goal/goal-edit-screen?kind=goal&id=g1' as never));
+  type('Detail', 'by July');
+  await act(async () => saved());
+  expect(app.getPathname()).toBe('/goal/goal-edit-screen');
+  expect(alert).not.toHaveBeenCalled();
+});
+
 it('leaves by itself after Delete', async () => {
   const app = await onEdit();
   type('Detail', 'by June');
