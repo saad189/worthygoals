@@ -5,17 +5,37 @@
  */
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react-native';
+import { router } from 'expo-router';
 
 import GoalCreateScreen from '../goal-create-screen';
 import { track } from '@/services/observability';
 
 const mockNavigate = jest.fn();
 
+let mockParams: { mentor?: string; onboarding?: string };
+
 jest.mock('expo-router', () => ({
+  router: { back: jest.fn() },
   useNavigation: () => ({ navigate: mockNavigate }),
-  useLocalSearchParams: () => ({ mentor: 'goggs', onboarding: 'true' }),
+  useLocalSearchParams: () => mockParams,
 }));
 jest.mock('@/services/observability', () => ({ track: jest.fn() }));
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockParams = { mentor: 'goggs', onboarding: 'true' };
+});
+
+it('has a way back when opened from inside the app, not in onboarding', () => {
+  const { unmount } = render(<GoalCreateScreen />);
+  expect(screen.queryByRole('button', { name: 'Go back' })).toBeNull();
+  unmount();
+
+  mockParams = {};
+  render(<GoalCreateScreen />);
+  fireEvent.press(screen.getByRole('button', { name: 'Go back' }));
+  expect(router.back).toHaveBeenCalledTimes(1);
+});
 
 it('onboarding entry: goal_wizard_started fires once, Skip keeps the onboarding run', () => {
   const { rerender } = render(<GoalCreateScreen />);
