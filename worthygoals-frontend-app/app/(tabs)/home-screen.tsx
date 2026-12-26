@@ -5,6 +5,7 @@
  *   · header        — mono date eyebrow over the "today" display line
  *   · narration     — a mentor paces the day (the pacing layer §G) + progress ring
  *   · up next       — today's tasks, the day's queue
+ *   · yesterday     — repeating tasks nobody answered, until the day is out
  *   · this week     — 7-day trend strip ("X of 7", continuity not streak)
  *   · listening      — the roster is here, tap through to the feed
  */
@@ -75,6 +76,8 @@ const DashboardScreen = () => {
 
   const goals: GoalSummary[] = data?.goals ?? [];
   const tasks: TaskSummary[] = data?.todaysTasks ?? [];
+  // Not part of today: the ring and the counts above don't include them.
+  const yesterday: TaskSummary[] = data?.yesterdaysTasks ?? [];
   const weekCompletions = data?.weekCompletions ?? Array(7).fill(0);
   const todayProgress = data?.todayProgress ?? { completed: 0, total: 0 };
 
@@ -105,7 +108,7 @@ const DashboardScreen = () => {
   const openGoalWizard = () =>
     router.navigate(`/${ROUTE_NAMES.GOAL.self}/${ROUTE_NAMES.GOAL.GOAL_CREATE_SCREEN}` as never);
 
-  const renderTask = (task: TaskSummary) => {
+  const renderTask = (task: TaskSummary, day?: "yesterday") => {
     const due = formatDueTime(task.dueDate);
     const goalTitle = goalTitleById.get(task.goalId);
     const meta = [due, goalTitle].filter(Boolean).join(" · ");
@@ -120,7 +123,7 @@ const DashboardScreen = () => {
             params: { goalId: task.goalId, taskId: task.id },
           } as never)
         }
-        accessibilityLabel={`Answer for ${task.title}`}
+        accessibilityLabel={[`Answer for ${task.title}`, day].filter(Boolean).join(", ")}
       >
         <View style={styles.taskRow}>
           <View style={[styles.taskTick, { borderColor: colors.border }]} />
@@ -245,8 +248,19 @@ const DashboardScreen = () => {
             </Text>
           </Card>
         ) : (
-          upNext.map(renderTask)
+          upNext.map((task) => renderTask(task))
         )}
+
+        {/* Below today: a repeating task left open yesterday, before its next
+            one replaced it for good. */}
+        {yesterday.length > 0 ? (
+          <>
+            <Text variant="eyebrow" style={styles.sectionLabel}>
+              YESTERDAY · STILL OPEN
+            </Text>
+            {yesterday.map((task) => renderTask(task, "yesterday"))}
+          </>
+        ) : null}
 
         {/* This week — continuity, not a streak (design flow ③). Each day is a
             tall cell: filled ink + check when active, bordered + bottom dot for
