@@ -354,6 +354,23 @@ describe('TasksService', () => {
         });
         expect(completionRepo.create.mock.calls[0][0].createdAt).toEqual(NOW);
       });
+
+      // The event instructions are written for an answer on the day itself.
+      it('tells the mentor when the answer is for an earlier day, and only then', async () => {
+        const answer = { moodScore: 3, personalityId: 'lyra' };
+        await service.complete(SUB, TASK_ID, answer);
+        await service.complete(SUB, TASK_ID, {
+          ...answer,
+          answeredAt: '2026-10-19T21:00:00Z',
+        });
+        const [sameDay, late] = aiGateway.chat.mock.calls.map(
+          ([req]) => req.messages as ChatMessage[],
+        );
+        expect(sameDay).toHaveLength(1);
+        expect(late).toHaveLength(2);
+        expect(late[0].role).toBe('system');
+        expect(late[0].content).toContain('for yesterday, not for today');
+      });
     });
 
     it('maps a unique violation to ConflictException', async () => {
@@ -435,11 +452,11 @@ describe('TasksService', () => {
     );
 
     it.each([
-      [1, `I couldn't do "Run" yesterday.`],
-      [3, `I couldn't do "Run" that day.`],
+      [1, 'yesterday', `I couldn't do "Run" yesterday.`],
+      [3, 'a day before yesterday', `I couldn't do "Run" that day.`],
     ])(
       'does not call an answer from %s day(s) ago today',
-      async (days, line) => {
+      async (days, when, line) => {
         const at = new Date(Date.now() - days * 86_400_000);
         taskRepo.findOne.mockResolvedValue(makeTask({ createdAt: at }));
         await service.explain(SUB, TASK_ID, {
@@ -448,6 +465,10 @@ describe('TasksService', () => {
           answeredAt: at.toISOString(),
         });
         expect(aiGateway.chat.mock.calls[0][0].messages).toEqual([
+          {
+            role: 'system',
+            content: expect.stringContaining(`for ${when}, not for today`),
+          },
           { role: 'user', content: line },
         ]);
       },

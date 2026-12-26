@@ -65,6 +65,15 @@ function answerTime(claimed: string | undefined, task: Task): Date {
     : new Date(now);
 }
 
+/**
+ * Caller system line for an answer about an earlier day; null on the day
+ * itself, which is what every event instruction is written for.
+ */
+const lateLine = (day: string, today: string): string | null =>
+  day === today
+    ? null
+    : `The user is answering for ${day === addDays(today, -1) ? 'yesterday' : 'a day before yesterday'}, not for today. Never say it happened today. What the instructions above say about when the task comes back does not hold here: leave that out.`;
+
 /** What the user said, when they only tapped a reason ("Not today" sheet). */
 const MISS_LINE: Record<
   ExplanationReason,
@@ -326,12 +335,13 @@ export class TasksService {
     if (goal.userId !== user.id) throw new ForbiddenException();
 
     const { answeredAt, ...fields } = dto;
+    const at = answerTime(answeredAt, task);
     // Each occurrence of a repeating task is its own row, so it completes like
     // any other; materializeRecurringTasks creates the next one. Leaving
     // repeating tasks pending meant the scheduler never rolled them forward.
     const completion = await this.recordAnswer(
       this.completionRepo,
-      { taskId, ...fields, createdAt: answerTime(answeredAt, task) },
+      { taskId, ...fields, createdAt: at },
       task,
       [TaskStatus.PENDING, TaskStatus.SKIPPED],
       TaskStatus.COMPLETED,
@@ -342,6 +352,7 @@ export class TasksService {
     await this.attachReaction(result, user.id, dto.personalityId, {
       safetyText: dto.reflection ?? '',
       pushLevel: goal.pushLevel,
+      late: lateLine(localDay(user.timezone, at), localDay(user.timezone)),
       event: 'task.completed',
       context: {
         goalName: goal.title,
@@ -424,6 +435,7 @@ export class TasksService {
     await this.attachReaction(result, user.id, dto.personalityId, {
       safetyText: dto.freeText ?? '',
       pushLevel: goal.pushLevel,
+      late: lateLine(day, today),
       deal: dealLine(goal, (t) => this.safetyService.isCrisisSignal(t)),
       event: `task.failed.${dto.reason}`,
       context: {
@@ -601,6 +613,7 @@ export class TasksService {
     opts: {
       safetyText: string;
       pushLevel: number;
+      late: string | null;
       /** dealLine, for a miss. */
       deal?: string | null;
       event: string;
@@ -628,6 +641,7 @@ export class TasksService {
         messages: [
           // The push line last: it has to stay the last word on tone.
           ...[
+            opts.late,
             opts.deal,
             opts.pushLevel > 0 ? pushHarderLine(opts.pushLevel) : null,
           ].flatMap((content) =>
