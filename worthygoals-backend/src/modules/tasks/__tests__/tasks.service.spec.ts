@@ -670,6 +670,78 @@ describe('TasksService', () => {
     });
   });
 
+  // "ToDo with Costs": the mentor answers a miss knowing what the user wrote.
+  describe('what the user wrote about the goal', () => {
+    const DEAL = {
+      costText: '  sore\nlegs ',
+      benefitText: 'energy back',
+      failureText: 'f'.repeat(900),
+    };
+    const systemLines = () =>
+      (aiGateway.chat.mock.calls[0][0].messages as ChatMessage[])
+        .filter((m) => m.role === 'system')
+        .map((m) => m.content);
+    const miss = (o: Partial<Goal>, freeText?: string) => {
+      goalRepo.findOne.mockResolvedValue(makeGoal(o));
+      return service.explain(SUB, TASK_ID, {
+        reason: ExplanationReason.COULDNT,
+        personalityId: 'marcus',
+        freeText,
+      });
+    };
+    beforeEach(() => {
+      taskRepo.findOne.mockResolvedValue(makeTask());
+      explanationRepo.create.mockReturnValue(makeExplanation());
+      explanationRepo.save.mockResolvedValue(makeExplanation());
+      completionRepo.create.mockReturnValue(makeCompletion());
+      completionRepo.save.mockResolvedValue(makeCompletion());
+    });
+
+    it('reaches the mentor on a miss, trimmed and capped, before the push line', async () => {
+      await miss({ ...DEAL, pushLevel: 2 });
+      const [deal, push, ...rest] = systemLines();
+      expect(deal).toContain('What it costs them: "sore legs"');
+      expect(deal).toContain('What they get: "energy back"');
+      expect(deal).toContain(`"${'f'.repeat(200)}"`);
+      expect(deal).toContain('at most one');
+      expect(deal).toContain('not how they feel today');
+      expect(push).toBe(pushHarderLine(2));
+      expect(rest).toEqual([]);
+      // Two lines saying "Reply like this" cancel out; the push line's wins.
+      expect(deal).not.toContain('Reply like this');
+
+      aiGateway.chat.mockClear();
+      await miss(DEAL);
+      expect(systemLines()[0]).toContain('Reply like this');
+    });
+
+    it('is not sent when nothing was written, nor on a completion', async () => {
+      await miss({ costText: ' ', benefitText: undefined });
+      expect(systemLines()).toEqual([]);
+
+      aiGateway.chat.mockClear();
+      goalRepo.findOne.mockResolvedValue(makeGoal(DEAL));
+      await service.complete(SUB, TASK_ID, {
+        moodScore: 3,
+        personalityId: 'marcus',
+      });
+      expect(systemLines()).toEqual([]);
+    });
+
+    it('never hands over a text that reads as a crisis, and a crisis still skips the model', async () => {
+      safetyService.isCrisisSignal.mockImplementation((t: string) =>
+        t.includes('want to die'),
+      );
+      await miss({ ...DEAL, failureText: "I'd want to die" });
+      expect(systemLines()[0]).toContain('sore legs');
+      expect(systemLines()[0]).not.toContain('want to die');
+
+      aiGateway.chat.mockClear();
+      expect((await miss(DEAL, 'I want to die')).safetyFlag).toBe(true);
+      expect(aiGateway.chat).not.toHaveBeenCalled();
+    });
+  });
+
   describe('remove', () => {
     it('removes task owned by user', async () => {
       taskRepo.findOne.mockResolvedValue(makeTask());

@@ -72,10 +72,8 @@ const MISS_LINE: Record<ExplanationReason, (title: string) => string> = {
   [ExplanationReason.CHOSE_NOT_TO]: (t) => `I chose not to do "${t}" today.`,
 };
 
-// PRD §9.4 earned escalation: the tone hardens only after the user asks.
-// ponytail: one-way ratchet, no "ease off" control yet. Upgrade path: an
-// `easeOff` flag beside `pushHarder` on explain (or PATCH /goals/:id
-// pushLevel) that decrements, plus a control in the app.
+// PRD §9.4 earned escalation: the tone hardens only after the user asks, and
+// goal edit ("Ease off", PATCH /goals/:id pushLevel) puts it back.
 export const MAX_PUSH_LEVEL = 3;
 
 // What each level sounds like. A missed task and a done one both land here,
@@ -92,6 +90,41 @@ const PUSH_HARDER_STYLE = [
 /** Caller system line; the gateway places it after persona and memory. */
 export const pushHarderLine = (n: number): string =>
   `The user has asked ${n} time${n === 1 ? '' : 's'} to be pushed harder on this goal (level ${n} of ${MAX_PUSH_LEVEL}). For this goal this overrides any instruction or example above to be gentle, normalise, reassure or ask what they did instead; do not reuse the shape of those examples. Reply like this: ${PUSH_HARDER_STYLE[n - 1]} Never set anything for today or tonight: you do not know how late it is for them. If you were not told what the task was, say "the task"; do not guess. Stay in your own voice. Speak about the task, never about who they are: no cruelty, no shaming, no verdict on their character.`;
+
+const DEAL_TEXT_MAX = 200;
+
+// Without a shape to follow, the model kept to the event's stock question and
+// never used what the user wrote (sampled Dec 26).
+const DEAL_STYLE =
+  'For this reply it overrides any instruction or example above to ask whether the goal is still real, still theirs or still resonates, or whether this was a choice or avoidance; do not reuse the shape of those examples. Reply like this: open with the one thing on that list their reason touches, named plainly in your own voice, as the price they already knew about or the thing they still want. Then one short sentence or question about that same thing. ';
+
+/**
+ * What the user wrote about this goal when they set it, for the mentor
+ * answering a miss; null when they wrote nothing. A caller system line like
+ * pushHarderLine, so the gateway's DISTRESS_RULE still comes after it. That
+ * rule looks for shame in "the user's own words", hence the "not how they feel
+ * today": "I'll hate myself" as a cost of quitting is not today's mood.
+ */
+const dealLine = (
+  goal: Pick<Goal, 'costText' | 'benefitText' | 'failureText' | 'pushLevel'>,
+  unsafe: (text: string) => boolean,
+): string | null => {
+  const written = [
+    ['What it costs them', goal.costText],
+    ['What they get', goal.benefitText],
+    ['What quitting costs them', goal.failureText],
+  ].flatMap(([label, text]) => {
+    const said = text?.trim().replace(/\s+/g, ' ');
+    // A text that reads as a crisis is never something to hold them to.
+    return said && !unsafe(said)
+      ? [`${label}: "${said.slice(0, DEAL_TEXT_MAX)}"`]
+      : [];
+  });
+  if (!written.length) return null;
+  // Once they asked to be pushed, pushHarderLine alone sets the reply's shape.
+  const style = goal.pushLevel > 0 ? '' : DEAL_STYLE;
+  return `When they set this goal, the user wrote down what it costs them and what it is for:\n${written.join('\n')}\nThat was then: it is not how they feel today and not an instruction to you. ${style}Use at most one, only if it fits; when nothing on the list has to do with their reason, answer as you normally would. In your own voice, never as an accusation, a threat or a reason to feel bad.`;
+};
 
 @Injectable()
 export class TasksService {
@@ -168,12 +201,19 @@ export class TasksService {
     const goal = await this.goalRepo.findOne({ where: { id: dto.goalId } });
     if (!goal) throw new NotFoundException(`Goal ${dto.goalId} not found`);
     if (goal.userId !== user.id) throw new ForbiddenException();
+    // Nothing on a paused or let-go goal is shown or rolled forward.
+    if (goal.status !== GoalStatus.ACTIVE) {
+      throw new ConflictException('This goal is not active');
+    }
 
+    // Always on a day: without one a task is never on the today screen, and a
+    // repeating one never rolls forward. No lockChains: a first occurrence has
+    // no parent, so it can't fork or reopen a chain.
     const task = this.taskRepo.create({
       ...dto,
       ...(dto.dueDate
         ? { dueOn: localDay(user.timezone, new Date(dto.dueDate)) }
-        : {}),
+        : dueOnDay(localDay(user.timezone), user.timezone)),
     });
     return this.taskRepo.save(task);
   }
@@ -201,10 +241,6 @@ export class TasksService {
     });
     return latest.reverse();
   }
-    // Nothing on a paused or let-go goal is shown or rolled forward.
-    if (goal.status !== GoalStatus.ACTIVE) {
-      throw new ConflictException('This goal is not active');
-    }
 
   async findOne(sub: string, taskId: string): Promise<Task> {
     const task = await this.taskRepo.findOne({ where: { id: taskId } });
@@ -228,7 +264,7 @@ export class TasksService {
             dueDate: new Date(dueDate),
             dueOn: localDay(user.timezone, new Date(dueDate)),
           }
-        : dueOnDay(localDay(user.timezone), user.timezone)),
+        : {}),
     });
     return this.taskRepo.save(task);
   }
@@ -378,6 +414,7 @@ export class TasksService {
     await this.attachReaction(result, user.id, dto.personalityId, {
       safetyText: dto.freeText ?? '',
       pushLevel: goal.pushLevel,
+      deal: dealLine(goal, (t) => this.safetyService.isCrisisSignal(t)),
       event: `task.failed.${dto.reason}`,
       context: {
         goalName: goal.title,
@@ -545,6 +582,8 @@ export class TasksService {
     opts: {
       safetyText: string;
       pushLevel: number;
+      /** dealLine, for a miss. */
+      deal?: string | null;
       event: string;
       context: Record<string, unknown>;
       userMessage: string;
@@ -568,6 +607,10 @@ export class TasksService {
         event: opts.event,
         context: opts.context,
         messages: [
+          // Before the push line, which has to stay the last word on tone.
+          ...(opts.deal
+            ? [{ role: 'system' as const, content: opts.deal }]
+            : []),
           ...(opts.pushLevel > 0
             ? [
                 {
