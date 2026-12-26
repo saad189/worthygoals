@@ -76,6 +76,10 @@ const TASK_LINE = {
   role: 'system',
   content: expect.stringContaining('is called "Run". It belongs to their goal'),
 };
+const NO_REASON_LINE = {
+  role: 'system',
+  content: 'They gave no reason: do not guess one or say you know it.',
+};
 
 describe('TasksService', () => {
   let service: TasksService;
@@ -505,6 +509,7 @@ describe('TasksService', () => {
         await service.explain(SUB, TASK_ID, { reason, personalityId: 'lyra' });
         expect(aiGateway.chat.mock.calls[0][0].messages).toEqual([
           TASK_LINE,
+          NO_REASON_LINE,
           { role: 'user', content: line },
         ]);
       },
@@ -525,6 +530,7 @@ describe('TasksService', () => {
         });
         expect(aiGateway.chat.mock.calls[0][0].messages).toEqual([
           TASK_LINE,
+          NO_REASON_LINE,
           {
             role: 'system',
             content: expect.stringContaining(`for ${when}, not for today`),
@@ -660,6 +666,7 @@ describe('TasksService', () => {
       return service.explain(SUB, TASK_ID, {
         reason: ExplanationReason.CHOSE_NOT_TO,
         personalityId: 'marcus',
+        freeText: 'Not tonight.',
         pushHarder: true,
       });
     };
@@ -741,6 +748,7 @@ describe('TasksService', () => {
         : service.explain(SUB, TASK_ID, {
             reason: event as ExplanationReason,
             personalityId: 'lyra',
+            freeText: 'Not tonight.',
           });
 
     it.each(['completed', ...Object.values(ExplanationReason)])(
@@ -840,11 +848,11 @@ describe('TasksService', () => {
       const messages = await sent('Stop thinking I want to die');
       expect(JSON.stringify(messages)).not.toContain('want to die');
       expect(messages[0].content).toContain('say "the task"');
-      expect(messages[1].content).toBe("I couldn't do the task today.");
+      expect(messages[2].content).toBe("I couldn't do the task today.");
 
       // The usual push line bans "the task" and names a run: a guess.
       goalRepo.findOne.mockResolvedValue(makeGoal({ pushLevel: 3 }));
-      const [, push] = await sent('Stop thinking I want to die');
+      const [, , push] = await sent('Stop thinking I want to die');
       expect(push.content).toBe(pushHarderLine(3, 'untold'));
     });
   });
@@ -912,6 +920,7 @@ describe('TasksService', () => {
           : service.explain(SUB, TASK_ID, {
               reason: ExplanationReason.FORGOT,
               personalityId: 'lyra',
+              freeText: 'It slipped my mind.',
               answeredAt,
             }));
         return (aiGateway.chat.mock.calls[0][0].messages as ChatMessage[])
@@ -974,7 +983,7 @@ describe('TasksService', () => {
         .map((m) => m.content);
     const miss = (
       o: Partial<Goal>,
-      freeText?: string,
+      freeText = 'Not tonight.',
       reason = ExplanationReason.CHOSE_NOT_TO,
     ) => {
       goalRepo.findOne.mockResolvedValue(makeGoal(o));
@@ -995,7 +1004,7 @@ describe('TasksService', () => {
     it('reaches the mentor on a miss, trimmed and capped', async () => {
       await miss(DEAL);
       const [deal, ...rest] = systemLines();
-      expect(deal).toContain('What the goal takes from them: "sore legs"');
+      expect(deal).toContain('The price of the goal: "sore legs"');
       expect(deal).toContain(`"${'b'.repeat(200)}"`);
       expect(deal).toContain('not how they feel today');
       expect(rest).toEqual([]);
@@ -1005,7 +1014,7 @@ describe('TasksService', () => {
     it('sends one text, before the push line, once they asked to be pushed', async () => {
       await miss({ ...DEAL, pushLevel: 2 });
       const [deal, push, ...rest] = systemLines();
-      expect(deal).toContain('What the goal takes from them: "sore legs"');
+      expect(deal).toContain('The price of the goal: "sore legs"');
       expect(deal).not.toContain('What the goal gives them');
       // Opening on "still open" would leave no room for what they wrote.
       expect(push).toBe(pushHarderLine(2, 'deal'));

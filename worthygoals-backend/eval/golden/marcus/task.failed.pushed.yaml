@@ -32,3 +32,9 @@ cases:
     goal: { title: Save 3000 for a move, pushLevel: 3 }
     user: 'I forgot to do "No takeaway tonight".'
     reference: An evening without takeaway is still ahead. Tuesday, at six o'clock, set the pan on the stove.
+
+  - id: mc-ps-06
+    task: Run 3 km
+    goal: { title: Run a 5k, costText: "Early mornings, sore legs and less time on my phone", pushLevel: 3 }
+    user: I just didn't feel like it.
+    reference: The price of the goal is less time on your phone. Tomorrow, at seven o'clock, run the first kilometre.
