@@ -108,10 +108,17 @@ const doRefreshAccessToken = async (): Promise<string | null> => {
     await Promise.all([
       Storage.setItem(ACCESS_TOKEN, newAccessToken),
       Storage.setItem(ID_TOKEN, idToken),
-      newRefreshToken
-        ? Storage.setItem(REFRESH_TOKEN, newRefreshToken)
-        : Promise.resolve(),
     ]);
+    // Signed out while they were being written: the next launch would open on
+    // them. The refresh token goes last, because writing it (the server sends
+    // the same one back) would hide that sign-out had just removed it.
+    if (!(await isCurrent())) {
+      await clearTokens();
+      return null;
+    }
+    if (newRefreshToken && newRefreshToken !== refreshToken) {
+      await Storage.setItem(REFRESH_TOKEN, newRefreshToken);
+    }
 
     return newAccessToken;
   } catch (error) {
