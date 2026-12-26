@@ -18,7 +18,6 @@ jest.mock('@/hooks/useWeeklyReview', () => ({
   useWeeklyReview: () => ({
     review: { ...mockWeek, weekNumber: 52, onTrackCount: 0, totalGoals: 0, goals: mockGoals },
     loading: false,
-    refreshing: false,
     error: null,
     refetch: jest.fn(),
   }),

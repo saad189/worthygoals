@@ -1,6 +1,7 @@
 /** Dec 26 QA: things the today screen said that weren't so, and an invitation that couldn't be tapped. */
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { AppState, RefreshControl } from 'react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 import DashboardService, { DashboardData } from '@/services/dashboard.service';
@@ -111,10 +112,44 @@ it('names a mentor only once one was chosen', async () => {
     </QueryClientProvider>,
   );
   expect(screen.getByText('LYRA')).toBeTruthy();
-  // The name is written; the avatar beside it doesn't say it again. The one
   expect(screen.getByText(/A quiet day counts too/)).toBeTruthy();
+  // The name is written; the avatar beside it doesn't say it again. The one
   // other "Lyra" is in the row of three listening.
   expect(screen.getAllByLabelText('Lyra')).toHaveLength(1);
+});
+
+it('spins for a pull, not for a refetch behind the page', async () => {
+  getDashboard.mockResolvedValue(EMPTY_DAY);
+  show();
+  await screen.findByText(/Nothing on today's list/);
+  const control = () => screen.UNSAFE_getByType(RefreshControl).props;
+
+  let done!: (day: DashboardData) => void;
+  getDashboard.mockImplementation(() => new Promise((r) => (done = r)));
+  await act(async () => void client.invalidateQueries({ queryKey: ['dashboard'] }));
+  expect(client.isFetching()).toBe(1);
+  expect(control().refreshing).toBe(false);
+
+  await act(async () => void control().onRefresh());
+  expect(control().refreshing).toBe(true);
+  await act(async () => done(EMPTY_DAY));
+  expect(control().refreshing).toBe(false);
+});
+
+it('shows the new date on the first foreground of a new day', async () => {
+  jest.useFakeTimers({ now: new Date(2026, 11, 26, 22), doNotFake: ['setTimeout', 'setInterval', 'setImmediate'] });
+  try {
+    getDashboard.mockResolvedValue(EMPTY_DAY);
+    show();
+    await screen.findByText(/Nothing on today's list/);
+    expect(screen.getByText(/DEC 26/)).toBeTruthy();
+
+    jest.setSystemTime(new Date(2026, 11, 27, 7));
+    act(() => jest.mocked(AppState.addEventListener).mock.calls.forEach(([, onChange]) => onChange('active')));
+    expect(screen.getByText(/DEC 27/)).toBeTruthy();
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 describe("yesterday's unanswered tasks", () => {

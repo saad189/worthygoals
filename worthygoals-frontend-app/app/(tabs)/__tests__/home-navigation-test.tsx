@@ -16,7 +16,7 @@ jest.mock('@/services/dashboard.service', () => ({
 }));
 jest.mock('@/hooks/useProfile', () => ({ useProfile: () => ({ user: null, mentor: null }) }));
 jest.mock('@/hooks/useWeeklyReview', () => ({
-  useWeeklyReview: () => ({ review: null, loading: false, refreshing: false, error: null, refetch: jest.fn() }),
+  useWeeklyReview: () => ({ review: null, loading: false, error: null, refetch: jest.fn() }),
 }));
 
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });

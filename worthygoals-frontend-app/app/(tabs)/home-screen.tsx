@@ -9,8 +9,8 @@
  *   · this week     — 7-day trend strip ("X of 7", continuity not streak)
  *   · listening      — the roster is here, tap through to the feed
  */
-import React, { useMemo } from "react";
-import { View, StyleSheet, RefreshControl, Pressable } from "react-native";
+import React, { useEffect, useMemo, useState } from "react";
+import { AppState, View, StyleSheet, RefreshControl, Pressable } from "react-native";
 import type { ViewStyle } from "react-native";
 import { router } from "expo-router";
 import Svg, { Path } from "react-native-svg";
@@ -18,9 +18,10 @@ import { Screen, Text, Card, MentorAvatar, UserAvatar, ProgressRing } from "@/co
 import { useAppTheme } from "@/hooks/useAppTheme";
 import useDashboard from "@/hooks/useDashboard";
 import { useProfile } from "@/hooks/useProfile";
+import { usePull } from "@/hooks/usePull";
 import { ROUTE_NAMES } from "@/constants/Routes";
-import type { TaskSummary, GoalSummary } from "@/services/dashboard.service";
 import type { PersonalitySlug } from "@/constants/Personalities";
+import type { TaskSummary, GoalSummary } from "@/services/dashboard.service";
 import type { MentorId } from "@/components/ui";
 
 // weekCompletions is indexed Mon=0 … Sun=6 (backend contract).
@@ -52,9 +53,9 @@ function formatDueTime(iso?: string | null): string | null {
     .toUpperCase();
 }
 
-/**
 type DayLines = { empty: string; done: string; one: string; several: (n: number) => string };
 
+/**
  * The line under the mentor's name, in that mentor's voice (the personas are in
  * the backend's personalities/data). Each speaks of today only: yesterday's
  * tasks can still be open below, and `empty` is also the day whose every task
@@ -98,7 +99,19 @@ function narrationLine(remaining: number, total: number, mentor?: PersonalitySlu
 
 const DashboardScreen = () => {
   const { colors, space } = useAppTheme();
-  const { data, loading, refreshing, refresh, error } = useDashboard();
+  const { data, loading, refresh, error } = useDashboard();
+  const { pulling, pull } = usePull(refresh);
+
+  // The tab stays mounted overnight. The date and today's mark in the week are
+  // read on render, so the first foreground of a new day has to cause one: the
+  // refetch alone doesn't, offline or when the new day's answer is the same.
+  const [, setDay] = useState(() => new Date().toDateString());
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active") setDay(new Date().toDateString());
+    });
+    return () => sub.remove();
+  }, []);
 
   // The mentor pacing the day comes from the global profile (derived from the
   // user's goals), so it's the real matched mentor and survives a reinstall.
@@ -190,8 +203,8 @@ const DashboardScreen = () => {
       edges={["top"]}
       refreshControl={
         <RefreshControl
-          refreshing={refreshing}
-          onRefresh={refresh}
+          refreshing={pulling}
+          onRefresh={pull}
           tintColor={colors.primary}
         />
       }

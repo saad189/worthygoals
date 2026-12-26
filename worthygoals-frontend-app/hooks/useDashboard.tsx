@@ -11,9 +11,8 @@ const EMPTY: DashboardData = {
 interface UseDashboardResult {
   data: DashboardData | null;
   loading: boolean;
-  refreshing: boolean;
   error: string | null;
-  refresh: () => void;
+  refresh: () => Promise<unknown>;
 }
 
 export default function useDashboard(): UseDashboardResult {
@@ -28,8 +27,7 @@ export default function useDashboard(): UseDashboardResult {
     // isLoading is never true with placeholderData (the query is "success"
     // from the first render); "showing the placeholder while fetching" is.
     loading: query.isPlaceholderData && query.isFetching,
-    refreshing: query.isFetching && !query.isPlaceholderData,
     error: query.isError ? 'Could not load dashboard' : null,
-    refresh: () => { query.refetch(); },
+    refresh: () => query.refetch(),
   };
 }

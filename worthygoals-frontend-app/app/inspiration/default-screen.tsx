@@ -14,6 +14,7 @@ import { ParamListBase } from '@react-navigation/native';
 import { Button, Header, Icon, Screen, Text } from '@/components/ui';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import useBoard from '@/hooks/useBoard';
+import { usePull } from '@/hooks/usePull';
 import { BoardItem, MilestoneKind } from '@/models';
 import { ROUTE_NAMES } from '@/constants';
 import { moodFor } from '@/constants/Moods';
@@ -32,7 +33,8 @@ const MILESTONE_LABEL: Record<MilestoneKind, string> = {
 
 const MotivationalBoardScreen: React.FC = () => {
   const { colors, space, radius } = useAppTheme();
-  const { items, loading, refreshing, error, refresh } = useBoard();
+  const { items, loading, error, refresh } = useBoard();
+  const { pulling, pull } = usePull(refresh);
   const navigation = useNavigation<StackNavigationProp<ParamListBase>>();
 
   const renderItem = useCallback(
@@ -208,7 +210,7 @@ const MotivationalBoardScreen: React.FC = () => {
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.listContent}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={refresh} />
+            <RefreshControl refreshing={pulling} onRefresh={pull} />
           }
         />
       )}
