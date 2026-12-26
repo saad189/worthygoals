@@ -149,7 +149,6 @@ function Routes() {
         name={ROUTE_NAMES.JOURNEY.self}
         options={{ headerShown: false, animation: slide('slide_from_right') }}
       />
-      <Stack.Screen name="modal" options={{ presentation: "modal" }} />
       <Stack.Screen
         name={ROUTE_NAMES.CHAT.self}
         options={{ animation: slide('slide_from_right'), headerShown: false }}

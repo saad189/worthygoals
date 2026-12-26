@@ -25,7 +25,7 @@ mentors/        mentor-detail-screen · image-viewer-screen
 inspiration/    default-screen (masonry board) · image-viewer-screen
 status/         compose-screen
 review/         review-screen (weekly review)
-design-system.tsx · modal.tsx · +not-found.tsx · +html.tsx
+design-system.tsx · +not-found.tsx · +html.tsx
 ```
 
 Every `Stack.Screen` sets `headerShown: false`; screens draw the `Header`
