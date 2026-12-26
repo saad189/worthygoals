@@ -119,4 +119,40 @@ describe('useTasks', () => {
       expect(result.current.tasks[0].status).toBe('completed'),
     );
   });
+
+  // Offline, the today screen went on saying "One left".
+  it.each([
+    ["today's, done", 't1', 'completed', { completed: 2, total: 3 }, ['t2'], ['y1']],
+    ["today's, skipped", 't1', 'skipped', { completed: 1, total: 2 }, ['t2'], ['y1']],
+    ["yesterday's", 'y1', 'completed', { completed: 1, total: 3 }, ['t1', 't2'], []],
+  ] as const)('markTaskStatus moves the today screen on: %s', async (_what, id, status, ring, today, yesterday) => {
+    const client = trackedClient(new QueryClient());
+    const row = (taskId: string) => ({ ...TASK, id: taskId });
+    client.setQueryData(['dashboard'], {
+      todaysTasks: [row('t1'), row('t2')],
+      yesterdaysTasks: [row('y1')],
+      todayProgress: { completed: 1, total: 3 },
+    });
+    await markTaskStatus(client, id, status);
+    // Sent twice, it still counts once.
+    await markTaskStatus(client, id, status);
+    const day = client.getQueryData<any>(['dashboard']);
+    expect(day.todayProgress).toEqual(ring);
+    expect(day.todaysTasks.map((t: TaskItem) => t.id)).toEqual(today);
+    expect(day.yesterdaysTasks.map((t: TaskItem) => t.id)).toEqual(yesterday);
+  });
+
+  // Stopped, it is never asked for again when the answer is queued, and the
+  // today screen says "Nothing scheduled".
+  it('markTaskStatus lets the first load of the day finish', async () => {
+    const client = trackedClient(new QueryClient());
+    let load!: (v: object) => void;
+    const day = client.fetchQuery({
+      queryKey: ['dashboard'],
+      queryFn: () => new Promise((r) => (load = r)),
+    });
+    await markTaskStatus(client, 't1', 'completed');
+    load({ todaysTasks: [] });
+    await expect(day).resolves.toEqual({ todaysTasks: [] });
+  });
 });

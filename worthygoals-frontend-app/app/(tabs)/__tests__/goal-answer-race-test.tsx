@@ -122,7 +122,7 @@ describe('Did you do it? — answer race', () => {
       mockAsk.onNotToday?.();
     });
     act(() => {
-      jest.runAllTimers();
+      jest.advanceTimersByTime(300);
     });
 
     expect(mockOpenComplete).toHaveBeenCalledTimes(1);
@@ -159,10 +159,10 @@ describe("an answer for yesterday's task", () => {
     mockTasks = [{ ...mockTask, dueOn: '2026-10-20' }];
     render(<GoalListScreen />);
     fireEvent.press(screen.getByLabelText(`Open goal ${mockGoal.title}`));
-    fireEvent.press(screen.getByLabelText(`Answer for ${mockTask.title}`));
+    fireEvent.press(screen.getByLabelText(`Answer for ${mockTask.title}, yesterday`));
     act(() => mockAsk.onNotToday?.());
     act(() => {
-      jest.runAllTimers();
+      jest.advanceTimersByTime(300);
     });
 
     expect(mockAsk.taskDay).toBe('2026-10-20');
@@ -171,6 +171,33 @@ describe("an answer for yesterday's task", () => {
     expect(mockExplain).toHaveBeenCalledWith('t1', { reason: 'forgot' }, '2026-10-20');
     act(() => mockCompletionProps.onSubmit({ moodScore: 3 }));
     expect(mockComplete).toHaveBeenCalledWith('t1', { moodScore: 3 }, '2026-10-20');
+  });
+});
+
+describe.each(['Yes', 'Not today'])('an answer that comes back late to the "%s" sheet', (which) => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it("leaves the sheet open for the next task, and closes it for its own", () => {
+    mockTasks = [mockTask, { ...mockTask, id: 't2', title: 'Stretch' }];
+    render(<GoalListScreen />);
+    fireEvent.press(screen.getByLabelText(`Open goal ${mockGoal.title}`));
+    const open = (title: string) => {
+      fireEvent.press(screen.getByLabelText(`Answer for ${title}`));
+      act(() => (which === 'Yes' ? mockAsk.onYes : mockAsk.onNotToday)?.());
+      act(() => void jest.advanceTimersByTime(300));
+    };
+    open('5k run');
+    open('Stretch');
+    const close = which === 'Yes' ? mockCloseComplete : mockCloseExplain;
+    const sheet = which === 'Yes' ? mockCompletionProps : mockExplanationProps;
+    close.mockClear();
+
+    act(() => mockAnswered[which]('t1', false));
+    expect(close).not.toHaveBeenCalled();
+    expect(sheet.taskTitle).toBe('Stretch');
+    act(() => mockAnswered[which]('t2', false));
+    expect(close).toHaveBeenCalledTimes(1);
   });
 });
 

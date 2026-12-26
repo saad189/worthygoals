@@ -43,16 +43,24 @@ export function useTimezoneSync() {
 
     sync();
     // The tabs stay mounted overnight and nothing else refetches them, so the
-    // first foreground of a new day has to.
+    // first foreground of a new day has to, or midnight itself when it passes
+    // with the app open.
     let day = new Date().toDateString();
-    const sub = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') return;
-      sync();
+    const checkDay = () => {
       const now = new Date().toDateString();
       if (now !== day) refetchDay();
       day = now;
+    };
+    const timer = setInterval(checkDay, 60_000);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      sync();
+      checkDay();
     });
-    return () => sub.remove();
+    return () => {
+      sub.remove();
+      clearInterval(timer);
+    };
   }, [queryClient]);
 }
 

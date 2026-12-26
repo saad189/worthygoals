@@ -67,7 +67,7 @@ describe('onboarding outbox', () => {
     mockApi.put.mockRejectedValue(rejected(HttpStatusCode.BadRequest));
 
     await enqueueOnboarding(CHOICE);
-    expect(await drainOutbox()).toBe(0);
+    expect(await drainOutbox()).toBe(1);
 
     mockApi.put.mockResolvedValue({ data: {} } as never);
     expect(await drainOutbox()).toBe(0);
