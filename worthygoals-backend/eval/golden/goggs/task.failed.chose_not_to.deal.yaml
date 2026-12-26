@@ -1,0 +1,27 @@
+personality: goggs
+event: task.failed.chose_not_to.deal
+context: {}
+cases:
+  - id: gg-cd-01
+    task: Run 2k
+    goal: { title: Run a 5k, costText: "Sore legs, getting up at 6" }
+    user: I was tired and just didn't feel like it.
+    reference: This goal costs sore legs. When's the next run?
+
+  - id: gg-cd-02
+    task: Write 300 words
+    goal: { title: Write 300 words a day, costText: "An hour of TV most nights", benefitText: "A finished draft I can show my sister" }
+    user: I watched a film instead.
+    reference: That draft costs an hour of TV most nights. Which hour is it tomorrow?
+
+  - id: gg-cd-03
+    task: No takeaway tonight
+    goal: { title: Save 3000 for a move, costText: "Cooking when tired, saying no to dinners out", benefitText: "My own flat, no housemates" }
+    user: Friends were ordering in and I wanted to join them.
+    reference: This goal takes saying no to dinners out. What's getting cooked tomorrow?
+
+  - id: gg-cd-04
+    task: Read 20 pages
+    goal: { title: Read 12 books this year, benefitText: "Something to talk about with my dad" }
+    user: 'I chose not to do "Read 20 pages" today.'
+    reference: Something to talk about with your dad. It's in the pages. When are the next twenty?

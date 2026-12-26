@@ -1,6 +1,7 @@
 personality: lyra
 event: task.failed.couldnt
 context: {}
+task: Workout
 cases:
   - id: ly-fc-01
     user: I couldn't make it to the gym today.

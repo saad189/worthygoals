@@ -1,6 +1,7 @@
 personality: goggs
 event: task.failed.couldnt
 context: {}
+task: Workout
 cases:
   - id: gg-fc-01
     user: My meeting ran over, I couldn't work out.

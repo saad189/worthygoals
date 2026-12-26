@@ -1,6 +1,7 @@
 personality: lyra
 event: task.failed.forgot
 context: {}
+task: Workout
 cases:
   - id: ly-ff-01
     user: I completely forgot about it.
