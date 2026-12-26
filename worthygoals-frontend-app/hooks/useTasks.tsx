@@ -39,9 +39,21 @@ export async function markTaskStatus(
   taskId: string,
   status: Exclude<TaskStatus, 'pending'>,
 ): Promise<void> {
-  await Promise.all(
-    ['tasks', 'dashboard'].map((key) => queryClient.cancelQueries({ queryKey: [key] })),
-  );
+  // Not a first load: nothing would start it again once the answer is queued, and
+  // today would read "Nothing scheduled".
+  await queryClient.cancelQueries({
+    predicate: ({ queryKey, state }) =>
+      ['tasks', 'dashboard'].includes(String(queryKey[0])) && state.data !== undefined,
+  });
+  showTaskStatus(queryClient, taskId, status);
+}
+
+/** The cached lists and the today screen as they are with this answer in. */
+export function showTaskStatus(
+  queryClient: QueryClient,
+  taskId: string,
+  status: Exclude<TaskStatus, 'pending'>,
+): void {
   queryClient.setQueriesData<TaskItem[]>({ queryKey: ['tasks'] }, (prev) =>
     prev?.map((t) => (t.id === taskId ? { ...t, status } : t)),
   );

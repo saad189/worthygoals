@@ -113,6 +113,18 @@ export function enqueueExplain(
 }
 
 /**
+ * What each answer in the queue makes of its task. Not behind the lock: a drain
+ * holds that for as long as the mentors take to reply.
+ */
+export async function queuedAnswers() {
+  return (await readQueue()).flatMap((e) =>
+    e.type === 'onboarding'
+      ? []
+      : [{ taskId: e.taskId, status: e.type === 'complete' ? ('completed' as const) : ('skipped' as const) }],
+  );
+}
+
+/**
  * Queues the onboarding choice for retry when the immediate sync fails.
  *
  * onboarding.service wrote ONBOARDING_COMPLETE before this sync and swallowed

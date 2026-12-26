@@ -141,4 +141,18 @@ describe('useTasks', () => {
     expect(day.todaysTasks.map((t: TaskItem) => t.id)).toEqual(today);
     expect(day.yesterdaysTasks.map((t: TaskItem) => t.id)).toEqual(yesterday);
   });
+
+  // Stopped, it is never asked for again when the answer is queued, and the
+  // today screen says "Nothing scheduled".
+  it('markTaskStatus lets the first load of the day finish', async () => {
+    const client = trackedClient(new QueryClient());
+    let load!: (v: object) => void;
+    const day = client.fetchQuery({
+      queryKey: ['dashboard'],
+      queryFn: () => new Promise((r) => (load = r)),
+    });
+    await markTaskStatus(client, 't1', 'completed');
+    load({ todaysTasks: [] });
+    await expect(day).resolves.toEqual({ todaysTasks: [] });
+  });
 });

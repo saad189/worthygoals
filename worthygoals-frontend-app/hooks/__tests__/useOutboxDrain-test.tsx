@@ -8,7 +8,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { drainOutbox } from '@/helpers/taskOutbox';
 import { useOutboxDrain } from '../useOutboxDrain';
 
-jest.mock('@/helpers/taskOutbox', () => ({ drainOutbox: jest.fn() }));
+jest.mock('@/helpers/taskOutbox', () => ({
+  drainOutbox: jest.fn(),
+  queuedAnswers: jest.fn().mockResolvedValue([]),
+}));
 
 const refreshedAfterDraining = async (synced: number) => {
   (drainOutbox as jest.Mock).mockClear().mockResolvedValue(synced);
