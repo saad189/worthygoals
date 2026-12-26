@@ -36,9 +36,11 @@ export default function useDashboard(): UseDashboardResult {
   // makes the refetch of a new day (useTimezoneSync) redraw the date as it starts.
   const { data, dataUpdatedAt, isFetching, isError, refetch } = useQuery({
     queryKey: ['dashboard'],
-    queryFn: async ({ client }) => {
+    queryFn: async (context) => {
       const day = await DashboardService.getDashboard();
-      prefetchOpenTasks(client, day);
+      // Signed out meanwhile, these are not the next person's goals. Read only
+      // now: a signal that is read earlier also ends the request on unmount.
+      if (!context.signal.aborted) prefetchOpenTasks(context.client, day);
       return day;
     },
     // Saved at 23:58 it is still fresh at 00:01: with nothing fetching it, the

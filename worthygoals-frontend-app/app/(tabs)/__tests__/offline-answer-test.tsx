@@ -113,6 +113,20 @@ it('keeps the lists on the phone, for goals with an open task only', async () =>
   expect(kept).toEqual(expect.arrayContaining([['tasks', 'g1'], ['tasks', 'g2']]));
 });
 
+// Its goals were asked for with the next person's session.
+it('asks for nothing when the day lands after a sign-out', async () => {
+  const day = await DashboardService.getDashboard();
+  let land = (_day: typeof day) => {};
+  jest.mocked(DashboardService.getDashboard).mockReturnValue(new Promise((r) => (land = r)));
+  const today = show(<HomeScreen />);
+  await waitFor(() => expect(DashboardService.getDashboard).toHaveBeenCalledTimes(2));
+  client.clear();
+  today.unmount();
+  land(day);
+  await new Promise(setImmediate);
+  expect(listed()).toEqual([]);
+});
+
 it('asks again for a list only when it is old or lacks the task', async () => {
   client.setQueryData(['tasks', 'g1'], LISTS.g1);
   client.setQueryData(['tasks', 'g2'], [task('older', 'g2')]);
