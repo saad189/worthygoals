@@ -191,7 +191,7 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
         style={s.card}
       >
         <View style={s.mentorRow}>
-          <MentorAvatar mentor={personalityId ?? 'marcus'} size={32} decorative={!showingCrisis} />
+          <MentorAvatar mentor={personalityId ?? undefined} size={32} decorative={!showingCrisis} />
           <Text variant="eyebrow">{showingCrisis ? 'Resources' : mentorName}</Text>
         </View>
         <Text variant="body" style={showingCrisis ? s.crisisText : [voice, s.reactionText]}>
@@ -222,7 +222,7 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
           Do you actually want this?
         </Text>
         <View style={s.mentorRow}>
-          <MentorAvatar mentor={personalityId ?? 'marcus'} size={32} decorative />
+          <MentorAvatar mentor={personalityId ?? undefined} size={32} decorative />
           <Text variant="eyebrow">{mentorName}</Text>
         </View>
         <Text variant="body" style={[voice, s.reactionText]}>

@@ -111,8 +111,8 @@ export default function GoalListScreen() {
   );
 
   // On the WG roster `slug === personalityId`, so the goal's mentor slug is the
-  // personality the completion sheets should react in. Falls back to null →
-  // sheets default to Marcus.
+  // personality the completion sheets should react in. Null when it
+  // isn't known; the sheets then say "your mentor".
   const personalityId = useMemo(() => {
     if (!selectedGoal?.mentorId) return null;
     return mentors.find((m: Mentor) => m.id === selectedGoal.mentorId)?.slug ?? null;

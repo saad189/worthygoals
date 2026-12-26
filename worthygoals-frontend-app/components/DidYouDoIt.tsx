@@ -16,7 +16,7 @@ import { useAppTheme } from '@/hooks/useAppTheme';
 type Props = {
   visible: boolean;
   taskTitle?: string;
-  /** Personality slug of the goal's mentor; falls back to Marcus. */
+  /** Personality slug of the goal's mentor; unknown → "your mentor". */
   personalityId?: string | null;
   /** "Yes" — hands off to the success path (screen 09). */
   onYes: () => void;
@@ -35,7 +35,7 @@ export default function DidYouDoIt({
   onDismiss,
 }: Props) {
   const { space } = useAppTheme();
-  const persona = personaBySlug(personalityId ?? undefined) ?? personaBySlug('marcus')!;
+  const persona = personaBySlug(personalityId ?? undefined);
 
   return (
     <Modal
@@ -69,9 +69,9 @@ export default function DidYouDoIt({
             </Text>
 
             <View style={[styles.kickerRow, { marginTop: space['6'], gap: space['3'] }]}>
-              <MentorAvatar mentor={persona.slug} size={28} decorative />
+              <MentorAvatar mentor={persona?.slug} size={28} decorative />
               <Text variant="muted">
-                {`${persona.name.toLowerCase()} is waiting for the answer.`}
+                {`${persona?.name.toLowerCase() ?? 'your mentor'} is waiting for the answer.`}
               </Text>
             </View>
           </View>

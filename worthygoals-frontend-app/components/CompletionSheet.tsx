@@ -25,7 +25,6 @@ import { personaBySlug } from '@/constants/Personalities';
 import { triggerPersonalityHaptic, triggerSelectionHaptic } from '@/helpers/haptics';
 
 // Hi-Fi screen 09 (SUCCESS → REFLECT): mood + memory pic + in-voice reaction.
-
 const MAX_IMAGE_DIMENSION = 1024;
 
 const CRISIS_RESOURCES =
@@ -231,7 +230,7 @@ const CompletionSheet = forwardRef<CompletionSheetHandle, Props>(
         style={s.reactionCard}
       >
         <View style={s.mentorRow}>
-          <MentorAvatar mentor={personalityId ?? 'marcus'} size={32} decorative={!showingCrisis} />
+          <MentorAvatar mentor={personalityId ?? undefined} size={32} decorative={!showingCrisis} />
           <Text variant="eyebrow">{showingCrisis ? 'Resources' : mentorName}</Text>
         </View>
         <Text variant="body" style={showingCrisis ? s.crisisText : [voice, s.reactionText]}>
