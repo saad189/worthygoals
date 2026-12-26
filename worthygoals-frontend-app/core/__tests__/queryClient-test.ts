@@ -7,11 +7,19 @@
  * The allowlist is the point: a query that is not named is not persisted, so a
  * new one is private by default.
  *
- * Only successful queries are persisted: a failed one carries its AxiosError,
- * and the error's request config held the Bearer access token.
+ * Only what has data is persisted, and never the error: an AxiosError's request
+ * config holds the Bearer access token.
  */
-import { Query } from '@tanstack/react-query';
-import { persistOptions } from '../queryClient';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { AxiosError } from 'axios';
+import { AppState } from 'react-native';
+import { Query, QueryObserver, dehydrate } from '@tanstack/react-query';
+import { asyncStoragePersister, persistOptions, queryClient } from '../queryClient';
+
+const phoneGoes = jest.mocked(AppState.addEventListener).mock.calls[0][1];
+// The app's own client: its 24-hour timers would keep jest alive.
+const { queries } = queryClient.getDefaultOptions();
+queryClient.setDefaultOptions({ queries: { ...queries, gcTime: Infinity } });
 
 const query = (queryKey: readonly unknown[], status = 'success') =>
   ({ queryKey, state: { status } }) as unknown as Query;
@@ -39,9 +47,65 @@ describe('query cache persistence', () => {
   });
 
   it.each(['error', 'pending'])(
-    'never persists an allowlisted query in %s state — its error held the Bearer token',
+    'does not persist an allowlisted query in %s state with nothing in it',
     (status) => {
       expect(shouldPersist(['dashboard'], status)).toBe(false);
     },
   );
+});
+
+// Opened once offline, the day was gone from the phone at the next launch.
+it.each([
+  ['after a refresh that failed', false],
+  ['between two tries', 1],
+])('keeps the data and not the error %s', async (_label, retry) => {
+  const queryKey = ['dashboard'];
+  queryClient.setQueryData(queryKey, { day: 'saved' });
+  const offline = new AxiosError('Network Error', 'ERR_NETWORK', {
+    headers: { Authorization: 'Bearer secret' },
+  } as never);
+  void queryClient
+    .fetchQuery({ queryKey, queryFn: () => Promise.reject(offline), staleTime: 0, retry })
+    .catch(() => undefined);
+  await new Promise(setImmediate);
+  expect(queryClient.getQueryState(queryKey)?.fetchFailureReason).toBe(offline);
+
+  await asyncStoragePersister.persistClient({
+    timestamp: Date.now(),
+    buster: '',
+    clientState: dehydrate(queryClient, persistOptions.dehydrateOptions),
+  });
+  queryClient.clear();
+
+  expect(await AsyncStorage.getItem('WG_QUERY_CACHE')).not.toContain('secret');
+  const [kept] = (await asyncStoragePersister.restoreClient())!.clientState.queries;
+  expect(kept.state).toMatchObject({ data: { day: 'saved' }, status: 'success', error: null });
+});
+
+describe('back from the background', () => {
+  const HOUR_MS = 60 * 60_000;
+
+  it.each([
+    ['fetches again what is old', 'goals', HOUR_MS, 1],
+    ['leaves what is fresh', 'goals', 0, 0],
+    ['leaves the weekly review: it costs an AI reply per goal', 'weekly-review', HOUR_MS, 0],
+  ])('%s', async (_label, key, age, times) => {
+    const queryFn = jest.fn(async () => []);
+    queryClient.mount();
+    queryClient.setQueryData([key], [], { updatedAt: Date.now() - age });
+    const stop = new QueryObserver(queryClient, {
+      queryKey: [key],
+      queryFn,
+      refetchOnMount: false,
+    }).subscribe(() => undefined);
+
+    phoneGoes('background');
+    phoneGoes('active');
+    await new Promise(setImmediate);
+    expect(queryFn).toHaveBeenCalledTimes(times);
+
+    stop();
+    queryClient.unmount();
+    queryClient.clear();
+  });
 });

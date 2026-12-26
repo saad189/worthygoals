@@ -1,4 +1,5 @@
-import { Query, QueryClient, defaultShouldDehydrateQuery } from '@tanstack/react-query';
+import { AppState } from 'react-native';
+import { Query, QueryClient, defaultShouldDehydrateQuery, focusManager } from '@tanstack/react-query';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createAsyncStoragePersister } from '@tanstack/query-async-storage-persister';
 import Constants from 'expo-constants';
@@ -13,9 +14,33 @@ export const queryClient = new QueryClient({
   },
 });
 
+// React Query watches the browser's window, which a phone doesn't have: back from
+// the background, what is on screen stayed as old as it was until a pull. Now
+// what is past its staleTime is fetched again. The forms keep what is typed in
+// their own state, on top of the query, so a refetch can't take it.
+focusManager.setEventListener((setFocused) => {
+  const sub = AppState.addEventListener('change', (state) => setFocused(state === 'active'));
+  return () => sub.remove();
+});
+// Costs an AI reply per goal: only opening it, or a pull, asks for it.
+queryClient.setQueryDefaults(['weekly-review'], { refetchOnWindowFocus: false });
+
 export const asyncStoragePersister = createAsyncStoragePersister({
   storage: AsyncStorage,
   key: 'WG_QUERY_CACHE',
+  // The data without the last failure. An AxiosError carries the Bearer token
+  // in its config, and a query has one between two tries as well.
+  serialize: (client) =>
+    JSON.stringify({
+      ...client,
+      clientState: {
+        ...client.clientState,
+        queries: client.clientState.queries.map((query) => ({
+          ...query,
+          state: { ...query.state, status: 'success', error: null, fetchFailureReason: null },
+        })),
+      },
+    }),
 });
 
 /**
@@ -49,11 +74,11 @@ export const persistOptions = {
   dehydrateOptions: {
     // A custom filter replaces TanStack's default (status === 'success'), so it
     // must be re-applied. Without it error and pending queries were persisted
-    // too: a failed query carries its AxiosError, whose config.headers held the
-    // Bearer access token — in plaintext AsyncStorage. Restored pending queries
-    // also refetched protected endpoints on every cold start while signed out.
+    // too. Restored pending queries refetched protected endpoints on every cold
+    // start while signed out. One whose refresh failed still has good data:
+    // dropped, a day opened once offline was gone at the next launch.
     shouldDehydrateQuery: (query: Query) =>
-      defaultShouldDehydrateQuery(query) &&
+      (defaultShouldDehydrateQuery(query) || query.state.data !== undefined) &&
       PERSISTED_QUERY_KEYS.includes(String(query.queryKey[0])),
   },
 };
