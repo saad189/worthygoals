@@ -1,10 +1,10 @@
 /**
  * Journey ② · Tone test — the forced-choice deck (Hi-Fi screen 02).
  * "Which lands harder when you slip?" A single deck card with two framings of
- * the same slip — quiet (left) or loud (right, in the accent) — over a stack of
+ * the same slip — quiet (top) or loud (below, in the accent) — over a stack of
  * rotated hint cards. Pick one; the tally feeds the personality match (Q3 — the
- * tone preference, soft-by-default). Swipe ← quiet / → loud (the design's
- * "swipe ← or →", S47) with tap-to-choose kept as the accessible path.
+ * tone preference, soft-by-default). Swipe left for quiet, right for loud (S47),
+ * with tap-to-choose kept as the accessible path.
  * Step-dots + counter sit at the top (S44 fidelity pass).
  */
 import React, { useEffect, useRef, useState } from 'react';
@@ -56,8 +56,8 @@ export default function ToneTestScreen() {
   };
 
   // Swipe layer — right = the loud voice (accent), left = the quiet one,
-  // mirroring the LEFT/RIGHT labels on the card. Kept on plain Animated +
-  // PanResponder so taps on either side still work untouched.
+  // as each one's label says. Kept on plain Animated + PanResponder so taps on
+  // either one still work untouched.
   const panX = useRef(new Animated.Value(0)).current;
   // Core Animated ignores the OS reduce-motion setting (Reanimated doesn't).
   const reduceMotion = useReducedMotion();
@@ -84,7 +84,7 @@ export default function ToneTestScreen() {
   const panResponder = useRef(
     PanResponder.create({
       // Only claim clear horizontal drags so simple taps fall through to the
-      // Pressable sides.
+      // Pressable choices.
       onMoveShouldSetPanResponder: (_evt, g) =>
         Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 1.5,
       onPanResponderMove: (_evt, g) => panX.setValue(g.dx),
@@ -146,7 +146,7 @@ export default function ToneTestScreen() {
             accessibilityRole="button"
             accessibilityLabel={`Quiet: ${card.soft}`}
           >
-            <Text variant="mono">← LEFT</Text>
+            <Text variant="mono">SWIPE LEFT</Text>
             <Text variant="display" style={styles.softLine}>
               {`"${card.soft}"`}
             </Text>
@@ -166,7 +166,7 @@ export default function ToneTestScreen() {
             accessibilityLabel={`Loud: ${card.hard}`}
           >
             <Text variant="mono" color="primary">
-              RIGHT →
+              SWIPE RIGHT
             </Text>
             <Text
               style={{
@@ -189,7 +189,7 @@ export default function ToneTestScreen() {
       </View>
 
       <View style={styles.footer}>
-        <Text variant="mono">swipe ← or → · or tap a side</Text>
+        <Text variant="mono">tap one, or swipe left or right</Text>
         <Button
           label="Skip — just pick for me"
           variant="link"

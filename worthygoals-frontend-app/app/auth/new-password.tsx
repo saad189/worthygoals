@@ -71,7 +71,7 @@ export default function NewPasswordScreen() {
     const [formState, dispatch] = useReducer(formReducer, initialState);
 
     const onSubmitPressed = async () => {
-        const codeError = !formState.code.value ? 'Code cannot be empty!' : '';
+        const codeError = !formState.code.value ? 'Enter the code from the email.' : '';
         const passwordError = passwordValidator(formState.newPassword.value);
         const repeatedPasswordError = repeatPasswordValidator(
             formState.newPassword.value,
@@ -98,7 +98,7 @@ export default function NewPasswordScreen() {
             });
 
             if (isPasswordResetSuccessful) {
-                showSuccessMessage('Password updated successfully!');
+                showSuccessMessage('Password updated. Sign in with the new one.');
                 navigation.navigate(ROUTE_NAMES.AUTH.LOGIN, { email });
             }
         } catch (error: any) {
@@ -120,7 +120,7 @@ export default function NewPasswordScreen() {
                     onChangeText={(text: string) => dispatch({ type: 'UPDATE_CODE', payload: text })}
                     errorText={formState.code.error}
                     keyboardType="number-pad"
-                    description={`If the provided email: ${email} is valid, you will have received the code`}
+                    description={`If ${email} has an account, the code is in its inbox.`}
                 />
                 <Field
                     label="New password"

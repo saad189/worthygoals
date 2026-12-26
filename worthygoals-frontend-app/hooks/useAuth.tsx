@@ -29,7 +29,7 @@ interface AuthContextProps {
   isAuthenticated: boolean;
   login: (email: string) => Promise<void>;
   /** `accountDeleted`: the account no longer exists server-side — skip the
-   *  server calls and say so instead of "Logged out!". */
+   *  server calls and say so instead of "Signed out.". */
   logout: (options?: { accountDeleted?: boolean }) => Promise<void>;
   setAuthenticated: (value: boolean) => void;
   userProfile: Partial<UserModel> | null;
@@ -219,7 +219,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     setIsAuthenticated(false);
 
     if (tokensCleared) {
-      showInfoMessage(accountDeleted ? "Your account has been deleted." : "Logged out!");
+      showInfoMessage(accountDeleted ? "Your account has been deleted." : "Signed out.");
     } else {
       showErrorMessage(
         "Signed out, but your saved credentials could not be removed from this device.",

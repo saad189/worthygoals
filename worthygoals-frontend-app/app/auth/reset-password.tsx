@@ -37,7 +37,7 @@ export default function ResetPasswordScreen() {
 
             await authService.sendForgotPasswordCode(email.value);
 
-            showInfoMessage(`Reset Password Code Sent to ${email.value}`);
+            showInfoMessage(`If ${email.value} has an account, a code is on its way.`);
 
             navigation.navigate(ROUTE_NAMES.AUTH.NEW_PASSWORD_SCREEN, { email: email.value });
         } catch (error: any) {
@@ -61,10 +61,10 @@ export default function ResetPasswordScreen() {
                     autoCapitalize="none"
                     textContentType="emailAddress"
                     keyboardType="email-address"
-                    description="You will receive an email with a one-time code for resetting the password."
+                    description="We'll email you a one-time code. You need it to set a new password."
                 />
 
-                <Button label="Send instructions" onPress={sendResetPasswordEmail} loading={isLoading} />
+                <Button label="Send the code" onPress={sendResetPasswordEmail} loading={isLoading} />
             </View>
         </Screen>
     );

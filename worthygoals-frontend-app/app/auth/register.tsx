@@ -93,7 +93,7 @@ export default function RegisterScreen() {
                 repeatedPassword: repeatedPassword.value,
             });
             if (isSignUpSuccessful) {
-                showSuccessMessage('Account created! Please Verify your email');
+                showSuccessMessage('Account created. We sent a code to your email.');
                 navigation.navigate(ROUTE_NAMES.AUTH.self, {
                     screen: ROUTE_NAMES.AUTH.VERIFY_EMAIL_SCREEN,
                     params: { email: email.value },

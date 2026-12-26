@@ -16,7 +16,7 @@ import onboardingService from '@/services/onboarding.service';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useGoals } from '@/hooks/useGoals';
 
-// In-voice "will confirm" lines (Hi-Fi: picking a personality feels like signing).
+// In-voice confirmation lines (Hi-Fi: picking a personality feels like signing).
 // No day or clock time: the first task can be due today, or there may be none yet.
 const CONFIRM_LINE: Record<PersonalitySlug, string> = {
   marcus: "I've got it. You say it, I hold you to it. Don't make me come looking.",
@@ -90,7 +90,7 @@ export default function ConfirmScreen() {
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
         <MentorAvatar mentor={slug} size={88} decorative />
         <Text variant="eyebrow" color="primary" style={{ marginTop: space['6'] }}>
-          {`${displayName.toUpperCase()} · WILL CONFIRM`}
+          {displayName}
         </Text>
         <Text
           variant="display"

@@ -1,5 +1,5 @@
 export const formatErrorMessage = (error: any): string => {
-    let errorMessage = 'Something went wrong!';
+    let errorMessage = 'Something went wrong. Try again.';
 
     if (error.response && error.response.data) {
         const message = error.response.data.message;

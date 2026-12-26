@@ -54,7 +54,7 @@ export default function VerifyEmailScreen() {
 
     const onSubmitPressed = async () => {
         if (!formState.code.value) {
-            dispatch({ type: 'SET_ERROR', payload: 'Code cannot be empty!' });
+            dispatch({ type: 'SET_ERROR', payload: 'Enter the code from the email.' });
             return;
         }
 
@@ -64,7 +64,7 @@ export default function VerifyEmailScreen() {
 
             await authService.verifyEmail({ email, code: formState.code.value });
 
-            showSuccessMessage('Email Verified!');
+            showSuccessMessage('Email confirmed. Now sign in.');
             navigation.navigate(ROUTE_NAMES.AUTH.LOGIN, { email });
         } catch (error: any) {
             showErrorMessage(error.message);
@@ -101,7 +101,7 @@ export default function VerifyEmailScreen() {
                     onSubmitEditing={onSubmitPressed}
                     errorText={formState.code.error}
                     keyboardType="number-pad"
-                    description={`Please enter the code received on ${email}`}
+                    description={`Enter the code we sent to ${email}.`}
                 />
 
                 <Button

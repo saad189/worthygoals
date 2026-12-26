@@ -11,7 +11,7 @@ export const validateEmail = (email: string) => {
 
 export const emailValidator = (email: string) => {
     if (!email) return "Email can't be empty."
-    if (!validateEmail(email)) return 'Ooops! We need a valid email address.'
+    if (!validateEmail(email)) return "That doesn't look like an email address."
     return ''
 }
 

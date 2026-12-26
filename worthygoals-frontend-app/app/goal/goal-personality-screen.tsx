@@ -184,9 +184,6 @@ export default function GoalPersonalityScreen() {
           <Text variant="eyebrow" style={{ color: accent }}>
             {selectedPersona.name}
           </Text>
-          <Text variant="eyebrow" style={{ marginLeft: 'auto' }}>
-            WILL CONFIRM
-          </Text>
         </View>
         <Text variant="display" style={{ fontSize: 18, lineHeight: 24, color: accent }}>
           {`“${selectedPersona.sampleLine}”`}

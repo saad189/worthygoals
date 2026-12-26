@@ -64,7 +64,7 @@ export default function LoginScreen() {
   const onLoginPressed = () => {
     const emailError = emailValidator(email.value);
     const passwordError = !password.value
-      ? "Password field cannot be empty"
+      ? "Password can't be empty."
       : "";
 
     if (emailError || passwordError) {

@@ -66,7 +66,7 @@ it('goes from login to the code screen, offers a new code, and back with the ema
   type('Password', PASSWORD);
   await press('Sign in');
   expect(app.getPathname()).toBe('/auth/verify-email');
-  expect(screen.getByText(`Please enter the code received on ${EMAIL}`)).toBeTruthy();
+  expect(screen.getByText(`Enter the code we sent to ${EMAIL}.`)).toBeTruthy();
 
   await press('Resend code');
   expect(post).toHaveBeenLastCalledWith('/auth/confirmation-code', { email: EMAIL });
@@ -82,7 +82,7 @@ it('takes the typed email along to the password reset', async () => {
   type('Email', EMAIL);
   await press('Forgot your password?');
   expect(app.getPathname()).toBe('/auth/reset-password');
-  await press('Send instructions');
+  await press('Send the code');
   expect(post).toHaveBeenLastCalledWith('/auth/forgot-password-code', { email: EMAIL });
   expect(app.getPathname()).toBe('/auth/new-password');
 });
