@@ -90,6 +90,15 @@ const dayWords = (task: TaskItem, today: string): string | null => {
   );
 };
 
+/** "Tue and Thu", for a task that comes back on chosen weekdays. */
+const weekdayWords = ({ repeatDays }: TaskItem): string | null => {
+  if (!repeatDays?.length) return null;
+  // January 1, 2024 was a Monday, day 1.
+  const names = repeatDays.map((d) => format(new Date(2024, 0, d), 'EEE'));
+  const last = names.pop();
+  return names.length ? `${names.join(', ')} and ${last}` : `${last}`;
+};
+
 // ponytail: cut by characters, not measured lines, so whether there is more to
 // read never depends on the text size. A text of many short lines runs taller.
 const DEAL_PREVIEW = 140;
@@ -124,7 +133,8 @@ function Deal({ goal }: { goal: ApiGoal }) {
       {stake ? (
         <View style={{ gap: space['1'] }}>
           <Text variant="eyebrow">ON THE LINE</Text>
-          <Text>{`You forfeit ${stake} if you quit`}</Text>
+          <Text>{`You forfeit ${Number(stake).toLocaleString()} if you quit`}</Text>
+          <Text variant="muted">A promise to yourself. No money moves.</Text>
         </View>
       ) : null}
       {long ? (
@@ -385,7 +395,7 @@ export default function GoalListScreen() {
       justifyContent: 'center',
       padding: space['6'],
     },
-    list: { padding: space['4'], flexGrow: 1 },
+    list: { paddingHorizontal: space['5'], paddingVertical: space['4'], flexGrow: 1 },
     card: {
       backgroundColor: colors.surface,
       borderRadius: radius.lg,
@@ -496,8 +506,11 @@ export default function GoalListScreen() {
   // ── Task card (drilled-in level) ──
   const renderTask = useCallback(({ item }: { item: TaskItem }) => {
     const answerable = canAnswer(item);
-    // A paused goal's next day isn't one until it's resumed.
-    const day = isLater(item, today) && !goalInPlay ? null : dayWords(item, today);
+    // On a paused or let-go goal nothing is waiting, today or any other day.
+    const idle = item.status === 'pending' && !goalInPlay;
+    const day = idle ? null : dayWords(item, today);
+    // Not on the ones already answered: there it says nothing about that day.
+    const weekdays = item.status === 'pending' ? weekdayWords(item) : null;
     // Yesterday's is still open on the today screen, and a one-off nobody
     // answered moves to today.
     const missed =
@@ -513,39 +526,62 @@ export default function GoalListScreen() {
         : colors.canvas;
 
     // An answerable task opens the screen-08 "Did you do it?" moment — the binary
-    // lives there, not on inline row buttons (flow ④ interception).
+    // lives there, not on inline row buttons (flow ④ interception). Any other is
+    // only read: as a disabled button VoiceOver called it dimmed.
+    const spoken = [
+      answerable ? `Answer for ${item.title}` : item.title,
+      spokenState,
+      day,
+      weekdays,
+    ]
+      .filter(Boolean)
+      .join(', ');
+    const body = (
+      <>
+        <Text variant="title">{item.title}</Text>
+        {item.description ? (
+          <Text variant="muted" style={{ marginTop: space['1'] }}>
+            {item.description}
+          </Text>
+        ) : null}
+
+        {weekdays ? (
+          <Text variant="muted" style={{ marginTop: space['1'] }}>
+            {weekdays}
+          </Text>
+        ) : null}
+
+        {idle ? null : (
+          <>
+            <View style={[s.statusBadge, { backgroundColor: badgeColor }]}>
+              <Text variant="eyebrow" color="text">
+                {missed ? 'missed' : item.status}
+              </Text>
+            </View>
+
+            <Text variant="eyebrow" color="textMuted">
+              {[day, answerable && 'tap to answer ›'].filter(Boolean).join(' · ')}
+            </Text>
+          </>
+        )}
+      </>
+    );
     return (
       <View style={[s.card, s.taskCard]}>
-        <TouchableOpacity
-          style={s.taskBody}
-          disabled={!answerable}
-          onPress={() => setAskTask(item)}
-          accessibilityRole="button"
-          accessibilityLabel={[
-            answerable ? `Answer for ${item.title}` : item.title,
-            spokenState,
-            day,
-          ]
-            .filter(Boolean)
-            .join(', ')}
-        >
-          <Text variant="title">{item.title}</Text>
-          {item.description ? (
-            <Text variant="muted" style={{ marginTop: space['1'] }}>
-              {item.description}
-            </Text>
-          ) : null}
-
-          <View style={[s.statusBadge, { backgroundColor: badgeColor }]}>
-            <Text variant="eyebrow" color="text">
-              {missed ? 'missed' : item.status}
-            </Text>
+        {answerable ? (
+          <TouchableOpacity
+            style={s.taskBody}
+            onPress={() => setAskTask(item)}
+            accessibilityRole="button"
+            accessibilityLabel={spoken}
+          >
+            {body}
+          </TouchableOpacity>
+        ) : (
+          <View style={s.taskBody} accessible accessibilityLabel={spoken}>
+            {body}
           </View>
-
-          <Text variant="eyebrow" color="textMuted">
-            {[day, answerable && 'tap to answer ›'].filter(Boolean).join(' · ')}
-          </Text>
-        </TouchableOpacity>
+        )}
         {/* Beside the row's button, not in it: VoiceOver reads a button as one
             thing and never reached this. */}
         <TouchableOpacity
@@ -631,7 +667,6 @@ export default function GoalListScreen() {
                     </Text>
                   </TouchableOpacity>
                 }
-                style={{ paddingHorizontal: space['1'] }}
               />
               {away ? (
                 <View style={s.awayBanner} accessibilityRole="summary">
