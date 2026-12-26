@@ -145,7 +145,8 @@ export default function MeScreen() {
     );
 
   return (
-    <Screen scroll>
+    // The tab bar already covers the bottom safe area.
+    <Screen scroll edges={["top"]} contentStyle={{ paddingBottom: space["6"] }}>
       <Header eyebrow={`${APP_NAME} · V1`} title="me." />
 
       <Card>

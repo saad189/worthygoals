@@ -111,7 +111,9 @@ const DashboardScreen = () => {
   const renderTask = (task: TaskSummary, day?: "yesterday") => {
     const due = formatDueTime(task.dueDate);
     const goalTitle = goalTitleById.get(task.goalId);
-    const meta = [due, goalTitle].filter(Boolean).join(" · ");
+    // A task is often named like its goal; the second line then says nothing.
+    const sameTitle = goalTitle?.trim().toLowerCase() === task.title.trim().toLowerCase();
+    const meta = [due, sameTitle ? null : goalTitle].filter(Boolean).join(" · ");
     return (
       <Card
         key={task.id}
@@ -151,6 +153,8 @@ const DashboardScreen = () => {
     <Screen
       scroll
       padded={false}
+      // The tab bar already covers the bottom safe area.
+      edges={["top"]}
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
@@ -160,9 +164,8 @@ const DashboardScreen = () => {
       }
     >
       <View style={{ paddingHorizontal: space["5"] }}>
-        {/* App-bar — date + title on the left, bell + avatar on the right
-            (Hi-Fi screen 07). The avatar drills into the profile/settings tab;
-            the bell is the notifications affordance (surface not yet built). */}
+        {/* App-bar — date + title on the left, avatar on the right (Hi-Fi
+            screen 07). The avatar drills into the profile/settings tab. */}
         <View style={styles.header}>
           <View style={styles.headerText}>
             <Text variant="eyebrow">{formatDateEyebrow()}</Text>
@@ -170,31 +173,14 @@ const DashboardScreen = () => {
               today
             </Text>
           </View>
-          <View style={styles.appBarControls}>
-            <View
-              style={[styles.bellButton, { borderColor: colors.border }]}
-              accessibilityElementsHidden
-              importantForAccessibility="no-hide-descendants"
-            >
-              <Svg width={15} height={15} viewBox="0 0 14 14">
-                <Path
-                  d="M7 1.5a4 4 0 014 4v3l1.5 2H1.5L3 8.5v-3a4 4 0 014-4z"
-                  stroke={colors.text}
-                  strokeWidth={1.2}
-                  fill="none"
-                  strokeLinejoin="round"
-                />
-              </Svg>
-            </View>
-            <Pressable
-              onPress={() => router.navigate(`/${ROUTE_NAMES.TABS.self}/${ROUTE_NAMES.TABS.ME_SCREEN}` as never)}
-              accessibilityRole="button"
-              accessibilityLabel="Open your profile"
-              style={({ pressed }) => pressed && { opacity: 0.7 }}
-            >
-              <UserAvatar name={userName} size={32} />
-            </Pressable>
-          </View>
+          <Pressable
+            onPress={() => router.navigate(`/${ROUTE_NAMES.TABS.self}/${ROUTE_NAMES.TABS.ME_SCREEN}` as never)}
+            accessibilityRole="button"
+            accessibilityLabel="Open your profile"
+            style={({ pressed }) => pressed && { opacity: 0.7 }}
+          >
+            <UserAvatar name={userName} size={32} />
+          </Pressable>
         </View>
 
         {/* Narration + progress ring */}
@@ -362,15 +348,6 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   headerText: { flex: 1, minWidth: 0 },
-  appBarControls: { flexDirection: "row", alignItems: "center", gap: 8 },
-  bellButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    borderWidth: StyleSheet.hairlineWidth,
-    alignItems: "center",
-    justifyContent: "center",
-  },
   narrationCard: { marginBottom: 24 },
   narrationTop: { flexDirection: "row", alignItems: "center", marginBottom: 12 },
   narrationBody: { flexDirection: "row", alignItems: "center" },

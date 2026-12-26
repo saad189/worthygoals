@@ -71,6 +71,15 @@ it('keeps the time of a task that has one', async () => {
   expect(await screen.findByText(/6:30.*Run a 5k/)).toBeTruthy();
 });
 
+it('does not repeat a goal named like its task', async () => {
+  const day = dayWith(new Date(2026, 11, 26));
+  day.goals[0].title = 'run ';
+  day.yesterdaysTasks = [{ id: 't0', title: 'Run', goalId: 'g1', status: 'pending' }];
+  getDashboard.mockResolvedValue(day);
+  show();
+  expect(await screen.findAllByText(/^run\s*$/i)).toHaveLength(2); // today's and yesterday's title
+});
+
 it('says only that the day could not load when offline with nothing saved', async () => {
   getDashboard.mockRejectedValue(new Error('offline'));
   show();
