@@ -4,6 +4,7 @@ import { Alert, Text } from 'react-native';
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { router, Stack } from 'expo-router';
 import { renderRouter } from 'expo-router/testing-library';
+import { ScreenStackItem } from 'react-native-screens';
 
 import GoalCreateScreen from '../goal-create-screen';
 import GoalPersonalityScreen from '../goal-personality-screen';
@@ -49,6 +50,10 @@ const onStep2 = async (query = '') => {
   expect(app.getPathname()).toBe('/goal/goal-propose-screen');
   return app;
 };
+
+// Whether the edge swipe is on for each open page, in both stacks.
+const swipes = () =>
+  screen.UNSAFE_getAllByType(ScreenStackItem).map((page) => page.props.gestureEnabled !== false);
 
 beforeEach(() => alert.mockClear());
 
@@ -104,10 +109,13 @@ it.each([
   expect(screen.getByDisplayValue(RAW)).toBeTruthy();
 
   await link('Looks right →');
+  expect(swipes()).toEqual([true, true, true, true, true]);
   let signed!: () => void;
   mockCreateGoal.mockReturnValue(new Promise<void>((r) => (signed = r)));
   await link('Sign me up');
   expect(screen.getByRole('button', { name: 'Go back', disabled: true })).toBeTruthy();
+  // Off for this page and for the wizard as a whole.
+  expect(swipes()).toEqual([true, false, true, true, false]);
   await act(async () => router.back()); // what a swipe or Android's back does
   expect(app.getPathname()).toBe('/goal/goal-personality-screen');
 
