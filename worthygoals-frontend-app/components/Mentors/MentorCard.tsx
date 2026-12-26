@@ -52,7 +52,7 @@ export default function MentorCard({
             </Text>
           )}
           {!!mentor.shortDescription && (
-            <Text variant="muted" numberOfLines={2} style={{ marginTop: space["1"] }}>
+            <Text variant="muted" style={{ marginTop: space["1"] }}>
               {mentor.shortDescription}
             </Text>
           )}
