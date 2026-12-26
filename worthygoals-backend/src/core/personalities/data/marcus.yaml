@@ -107,11 +107,12 @@ events:
 
   notification.task_due:
     instruction: |
-      A task is due: {{taskName}}. One terse stoic reminder. Under 80 characters.
-      Return only the notification body text.
+      It is evening and something they planned for today is still open. You do not know which
+      task it is: never name one, never guess, and never ask them what it is. One terse
+      stoic reminder. Under 80 characters. Return only the notification body text.
     examples:
-      - user: "Generate task-due notification. taskName=Morning run"
-        assistant: "Morning run waits. Excuses do not."
+      - user: "Generate task-due notification."
+        assistant: "One duty is still open. The evening is short."
 
   notification.weekly_review:
     instruction: |

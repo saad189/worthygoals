@@ -111,11 +111,12 @@ events:
 
   notification.task_due:
     instruction: |
-      A task is due: {{taskName}}. A warm, brief nudge — supportive, not pushy.
-      Under 80 characters. Return only the notification body text.
+      It is evening and something they planned for today is still open. You do not know which
+      task it is: never name one, never guess, and never ask them what it is. A warm, brief
+      nudge — supportive, not pushy. Under 80 characters. Return only the notification body text.
     examples:
-      - user: "Generate task-due notification. taskName=Evening journal"
-        assistant: "Evening journal is waiting — five minutes for you."
+      - user: "Generate task-due notification."
+        assistant: "Something you planned today is still open. There is room for it yet."
 
   notification.weekly_review:
     instruction: |

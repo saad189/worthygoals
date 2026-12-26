@@ -110,11 +110,12 @@ events:
 
   notification.task_due:
     instruction: |
-      A task is due: {{taskName}}. One word-efficient reminder. Under 70 characters.
-      Return only the notification body text.
+      It is evening and something they planned for today is still open. You do not know which
+      task it is: never name one, never guess, and never ask them what it is. One word-efficient
+      reminder. Under 70 characters. Return only the notification body text.
     examples:
-      - user: "Generate task-due notification. taskName=Cold shower"
-        assistant: "Cold shower. Now."
+      - user: "Generate task-due notification."
+        assistant: "Today's not finished. Neither are you."
 
   notification.weekly_review:
     instruction: |
