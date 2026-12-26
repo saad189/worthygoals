@@ -39,7 +39,9 @@ interface Props {
 
 export interface AnswerSheetHandle {
   open: () => void;
-  close: () => void;
+  /** `answered`: only because the answer went through, so not from under the
+   *  resources somebody asked for with "I'm not okay". */
+  close: (answered?: boolean) => void;
 }
 
 type ScrollEvent = Parameters<

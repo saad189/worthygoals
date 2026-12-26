@@ -281,7 +281,7 @@ export default function GoalListScreen() {
     clearReaction: clearCompletionReaction,
   } = useCompleteTask((taskId, hasReaction) => {
     if (!hasReaction && !inCrisis.current.complete && isActing(taskId)) {
-      completionRef.current?.close();
+      completionRef.current?.close(true);
     }
     // If hasReaction: sheet stays open to show reaction; user taps Done to close
   });
@@ -298,7 +298,7 @@ export default function GoalListScreen() {
     // The seriousness check comes without a reaction too (the daily AI limit).
     const asking = recorded && asks.current;
     if (!hasReaction && !asking && !inCrisis.current.explain && isActing(taskId)) {
-      explanationRef.current?.close();
+      explanationRef.current?.close(true);
     }
   });
 

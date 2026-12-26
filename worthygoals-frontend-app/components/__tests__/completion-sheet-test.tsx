@@ -1,14 +1,15 @@
 /** Dec 26 QA on the "Done." sheet: mood boxes, "LOGGED" before saving, an unnamed field. */
 import React from 'react';
-import { configure, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, configure, fireEvent, render, screen } from '@testing-library/react-native';
 
-import CompletionSheet from '../CompletionSheet';
+import CompletionSheet, { CompletionSheetHandle } from '../CompletionSheet';
 
 // Drawn without being opened: a closed sheet is hidden from VoiceOver.
 configure({ defaultIncludeHiddenElements: true });
 
 // The sheet's animations outlive a test; only what's drawn inside it matters here.
 const mockExpand = jest.fn();
+const mockClose = jest.fn();
 const mockScrollToEnd = jest.fn();
 jest.mock('@gorhom/bottom-sheet', () => {
   const R = require('react');
@@ -16,7 +17,7 @@ jest.mock('@gorhom/bottom-sheet', () => {
   return {
     __esModule: true,
     default: R.forwardRef(({ children }: { children: unknown }, ref: unknown) => {
-      R.useImperativeHandle(ref, () => ({ expand: mockExpand, close: jest.fn() }));
+      R.useImperativeHandle(ref, () => ({ expand: mockExpand, close: mockClose }));
       return children;
     }),
     BottomSheetScrollView: R.forwardRef((props: object, ref: unknown) => {
@@ -81,6 +82,19 @@ it('starts the next form at its top', () => {
   mockScrollToEnd.mockClear();
   fireEvent(screen.getByTestId('scroll'), 'contentSizeChange', 390, 900);
   expect(mockScrollToEnd).not.toHaveBeenCalled();
+});
+
+// An answer with no reaction closes the sheet, and took the resources with it.
+it('keeps the resources they asked for when the answer goes through', () => {
+  const ref = React.createRef<CompletionSheetHandle>();
+  render(<CompletionSheet ref={ref} submitting onSubmit={jest.fn()} onClose={jest.fn()} />);
+  fireEvent.press(screen.getByText("I'm not okay"));
+  mockClose.mockClear();
+  act(() => ref.current?.close(true));
+  expect(mockClose).not.toHaveBeenCalled();
+  expect(screen.getByText(/Call or text 988/)).toBeTruthy();
+  act(() => ref.current?.close());
+  expect(mockClose).toHaveBeenCalledTimes(1);
 });
 
 it('comes back up with the resources when it was swiped away before the answer', () => {

@@ -8,6 +8,7 @@ import ExplanationSheet, { ExplanationSheetHandle } from '../ExplanationSheet';
 configure({ defaultIncludeHiddenElements: true });
 
 const mockExpand = jest.fn();
+const mockClose = jest.fn();
 const mockScrollToEnd = jest.fn();
 jest.mock('@gorhom/bottom-sheet', () => {
   const R = require('react');
@@ -15,7 +16,7 @@ jest.mock('@gorhom/bottom-sheet', () => {
   return {
     __esModule: true,
     default: R.forwardRef(({ children }: { children: unknown }, ref: unknown) => {
-      R.useImperativeHandle(ref, () => ({ expand: mockExpand, close: jest.fn() }));
+      R.useImperativeHandle(ref, () => ({ expand: mockExpand, close: mockClose }));
       return children;
     }),
     BottomSheetScrollView: R.forwardRef((props: object, ref: unknown) => {
@@ -31,6 +32,7 @@ type Props = React.ComponentProps<typeof ExplanationSheet>;
 const show = (props: Partial<Props> = {}) => {
   const ref = React.createRef<ExplanationSheetHandle>();
   const onSubmit = jest.fn();
+  const onClose = jest.fn();
   const sheet = (more: Partial<Props> = {}) => (
     <ExplanationSheet
       ref={ref}
@@ -38,13 +40,13 @@ const show = (props: Partial<Props> = {}) => {
       personalityId="marcus"
       submitting={false}
       onSubmit={onSubmit}
-      onClose={jest.fn()}
+      onClose={onClose}
       {...props}
       {...more}
     />
   );
   const { rerender } = render(sheet());
-  return { ref, onSubmit, update: (more: Partial<Props>) => rerender(sheet(more)) };
+  return { ref, onSubmit, onClose, update: (more: Partial<Props>) => rerender(sheet(more)) };
 };
 const pick = (reason: string) => fireEvent.press(screen.getByRole('button', { name: reason }));
 const note = () => screen.queryByLabelText('Tell me why, optional');
@@ -115,6 +117,47 @@ it('starts the next question at its top', () => {
   update({ taskTitle: 'Stretch' });
   fireEvent(screen.getByTestId('scroll'), 'contentSizeChange', 390, 900);
   expect(mockScrollToEnd).not.toHaveBeenCalled();
+});
+
+describe('"I\'m not okay"', () => {
+  it('shows the resources, sends nothing and gives the half-written answer back', () => {
+    const { onSubmit, onClose } = show();
+    pick('Forgot');
+    write('Phone died.');
+    tap("I'm not okay");
+    expect(screen.getByText(/Call or text 988/)).toBeTruthy();
+    expect(screen.queryByText('Which one is it?')).toBeNull();
+
+    tap('Back');
+    expect(note()?.props.value).toBe('Phone died.');
+    expect(screen.getByRole('button', { name: 'Forgot' }).props.accessibilityState.selected).toBe(true);
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  // The answer is on its way: there is nothing to go back to, and neither its
+  // arrival nor the seriousness check may take the resources down.
+  it('stays up while an answer already sent comes back', () => {
+    const { ref, onClose, update } = show();
+    pick('Chose not to');
+    tap("That's the truth");
+    update({ submitting: true });
+    tap("I'm not okay");
+    update({ recorded: true, mentorReaction: 'Tomorrow, then.' });
+    act(() => ref.current?.close(true));
+    expect(mockClose).not.toHaveBeenCalled();
+    expect(screen.getByText(/Call or text 988/)).toBeTruthy();
+    expect(screen.queryByText(/Do you actually want this|Tomorrow, then/)).toBeNull();
+    tap('Close');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('is gone the next time the sheet opens', () => {
+    const { ref } = show();
+    tap("I'm not okay");
+    act(() => ref.current?.open());
+    expect(screen.getByText('Which one is it?')).toBeTruthy();
+  });
 });
 
 // It can be swiped away before the server has read the note.
