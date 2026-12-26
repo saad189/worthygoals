@@ -43,7 +43,7 @@ const FALLBACK: Record<string, Record<WeekTrend | 'none', string>> = {
   goggs: {
     none: 'ZERO THIS WEEK. ONE REP CHANGES THAT.',
     up: 'MORE REPS. KEEP STACKING.',
-    flat: 'SAME AS LAST WEEK. NEXT WEEK, ONE MORE.',
+    flat: 'SAME AS LAST WEEK. BUILD ON IT.',
     down: 'FEWER THAN LAST WEEK. THE NEXT REP COUNTS.',
   },
 };
