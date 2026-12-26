@@ -222,6 +222,11 @@ const DashboardScreen = () => {
               <Text variant="muted">Couldn't load your day. Tap to retry.</Text>
             </Pressable>
           </Card>
+        ) : todayProgress.total === 0 && goals.length > 0 ? (
+          // Goals on chosen weekdays leave days free: none is missing.
+          <Card style={styles.taskCard}>
+            <Text variant="muted">Nothing to do today.</Text>
+          </Card>
         ) : upNext.length === 0 ? (
           <Card
             style={styles.taskCard}

@@ -140,3 +140,12 @@ describe("yesterday's unanswered tasks", () => {
     expect(screen.queryByText(/YESTERDAY/)).toBeNull();
   });
 });
+
+// A goal signed on Saturday for Tuesdays and Thursdays read as if it was never saved.
+it('does not ask for a goal on a day between two of its days', async () => {
+  const { goals } = dayWith(new Date());
+  getDashboard.mockResolvedValue({ ...EMPTY_DAY, goals: [{ ...goals[0], todayTaskCount: 0 }] });
+  show();
+  expect(await screen.findByText('Nothing to do today.')).toBeTruthy();
+  expect(screen.queryByText(/Add a goal/)).toBeNull();
+});
