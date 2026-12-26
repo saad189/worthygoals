@@ -12,6 +12,7 @@ import ApiService from '@/services/api.service';
 import AuthLayout from '../_layout';
 import Login from '../login';
 import NewPassword from '../new-password';
+import ResetPassword from '../reset-password';
 import VerifyEmail from '../verify-email';
 
 jest.mock('@/services/api.service', () => ({
@@ -40,6 +41,7 @@ const open = async (path: string) => {
       'auth/login': Login,
       'auth/verify-email': VerifyEmail,
       'auth/new-password': NewPassword,
+      'auth/reset-password': ResetPassword,
     },
     { initialUrl: '/auth/login' },
   );
@@ -73,6 +75,16 @@ it('goes from login to the code screen, offers a new code, and back with the ema
   await press('Verify');
   expect(app.getPathname()).toBe('/auth/login');
   expect(screen.getByLabelText('Email').props.value).toBe(EMAIL);
+});
+
+it('takes the typed email along to the password reset', async () => {
+  const app = await open('/auth/login');
+  type('Email', EMAIL);
+  await press('Forgot your password?');
+  expect(app.getPathname()).toBe('/auth/reset-password');
+  await press('Send instructions');
+  expect(post).toHaveBeenLastCalledWith('/auth/forgot-password-code', { email: EMAIL });
+  expect(app.getPathname()).toBe('/auth/new-password');
 });
 
 it('fills in the email after a password reset', async () => {
