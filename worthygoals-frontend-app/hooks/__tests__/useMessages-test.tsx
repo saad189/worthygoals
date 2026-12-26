@@ -279,14 +279,22 @@ describe('reconnect', () => {
   });
 });
 
-it('does not call the chat loaded when its history failed to load', async () => {
-  mockList.mockRejectedValueOnce(new Error('offline'));
-  const { result, unmount } = await openChat();
-  // Connecting cleared the error, so nothing else says the load failed.
-  expect(result.current).toMatchObject({ loading: false, error: null, loaded: false });
-  unmount();
+it('loads the history again on connecting when the first load failed', async () => {
+  // Connecting clears the error, so without a second try the chat stayed blank.
+  mockList.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce([message('m1')]);
+  const first = await openChat();
+  expect(first.result.current).toMatchObject({ loaded: true, error: null });
+  expect(first.result.current.messages.map((m) => m.id)).toEqual(['m1']);
+  first.unmount();
 
+  mockList.mockClear().mockRejectedValue(new Error('offline'));
   const second = await openChat();
-  expect(second.result.current.loaded).toBe(true);
+  expect(second.result.current).toMatchObject({ loading: false, loaded: false, error: 'offline' });
   second.unmount();
+
+  mockList.mockClear().mockResolvedValue([]);
+  const third = await openChat();
+  expect(third.result.current.loaded).toBe(true);
+  expect(mockList).toHaveBeenCalledTimes(1);
+  third.unmount();
 });

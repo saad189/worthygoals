@@ -33,6 +33,7 @@ export function useMessages(conversationId?: string) {
   const [isMentorTyping, setIsMentorTyping] = useState(false);
 
   const socketRef = useRef<Socket | null>(null);
+  const loadFailedRef = useRef(false);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingSendRef = useRef(
     new Map<
@@ -69,6 +70,7 @@ export function useMessages(conversationId?: string) {
 
     setLoading(true);
     setError(null);
+    loadFailedRef.current = false;
     const typing = typingTimeoutRef.current;
     try {
       const data = await messagesService.list({ conversationId });
@@ -94,6 +96,7 @@ export function useMessages(conversationId?: string) {
       );
       setLoaded(true);
     } catch (e: any) {
+      loadFailedRef.current = true;
       setError(e?.message ?? "Failed to load messages");
     } finally {
       setLoading(false);
@@ -198,7 +201,7 @@ export function useMessages(conversationId?: string) {
             onConnect: () => {
               if (cancelled) return;
               setError(null);
-              if (missedMessages) refresh();
+              if (missedMessages || loadFailedRef.current) refresh();
               missedMessages = true;
             },
             onResend: (payload) => {
