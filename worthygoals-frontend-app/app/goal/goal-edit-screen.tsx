@@ -150,9 +150,12 @@ export default function GoalEditScreen() {
 
   // After a swipe back in the meantime, back would close the page they are on now.
   const done = () => (navigation.isFocused() ? router.back() : setBusy(false));
-  // And a line on this page would not be seen.
-  const failed = (message: string) =>
-    navigation.isFocused() ? setError(message) : showErrorMessage(`${title}: ${message}`);
+  // And the line on this page is not seen there. No goal's name in the toast: it
+  // can come up on the sign-in page.
+  const failed = (action: string, e: any) => {
+    setError(reason(e, `Couldn't ${action}. Try again.`));
+    if (!navigation.isFocused()) showErrorMessage(`Couldn't ${action} your ${noun}. Try again.`);
+  };
 
   const save = async () => {
     setError('');
@@ -196,7 +199,7 @@ export default function GoalEditScreen() {
       await refreshEverywhere();
       done();
     } catch (e: any) {
-      failed(reason(e, "Couldn't save. Try again."));
+      failed('save', e);
       // It may be there all the same: show it to someone who goes back instead.
       if (adding) {
         for (const key of ['tasks', 'dashboard']) {
@@ -217,7 +220,7 @@ export default function GoalEditScreen() {
       await refreshEverywhere();
       done();
     } catch (e: any) {
-      failed(reason(e, "Couldn't delete. Try again."));
+      failed('delete', e);
       setBusy(false);
     }
   };

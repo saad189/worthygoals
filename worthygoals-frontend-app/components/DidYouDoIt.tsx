@@ -7,7 +7,7 @@
  */
 import React, { useRef } from 'react';
 import { Modal, StyleSheet, Pressable, View } from 'react-native';
-import { initialWindowMetrics, SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { Button, MentorAvatar, Screen, Text } from '@/components/ui';
 import { personaBySlug } from '@/constants/Personalities';
@@ -54,9 +54,8 @@ export default function DidYouDoIt({
     >
       {/* A Modal is its own native root: the app's SafeAreaProvider doesn't
           reach it, so Screen got zero insets and "not now" drew under the iOS
-          status bar, where taps never land — the only ways out were the answers.
-          Its first sizes are given, or Yes is laid out lower and then moves up. */}
-      <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+          status bar, where taps never land — the only ways out were the answers. */}
+      <SafeAreaProvider>
         <Screen>
           <View style={styles.cancelRow}>
             <Pressable

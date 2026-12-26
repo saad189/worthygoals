@@ -158,7 +158,7 @@ it('says so on the page they are on now when a slow save fails', async () => {
   await act(async () => void fireEvent.press(screen.getByRole('button', { name: 'Save' })));
   await act(async () => router.back());
   await act(async () => fail());
-  expect(mockToast).toHaveBeenCalledWith("Run a 5k: Couldn't save. Try again.");
+  expect(mockToast).toHaveBeenCalledWith("Couldn't save your goal. Try again.");
 });
 
 it('leaves by itself after Delete', async () => {

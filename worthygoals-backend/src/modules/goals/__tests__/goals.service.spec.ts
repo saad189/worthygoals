@@ -263,15 +263,27 @@ describe('GoalsService', () => {
 
     it('takes out a currency the user did not write, and keeps one they did', async () => {
       gateway.chat.mockResolvedValue({
-        text: JSON.stringify({ title: 'Save $10,000', costText: '€ 5 a day' }),
+        text: JSON.stringify({
+          title: 'Save $10,000',
+          costText: '€ 5 a day',
+          benefitText: 'US$10,000 put by',
+          failureText: '10 000 € short',
+        }),
       });
       const draft = (raw: string) => service.propose(USER_SUB, { raw });
 
       expect(await draft('save ten thousand')).toMatchObject({
         title: 'Save 10,000',
         costText: '5 a day',
+        benefitText: '10,000 put by',
+        failureText: '10 000 short',
       });
-      for (const raw of ['save $10000', 'save 10000 dollars']) {
+      for (const raw of [
+        'save $10000',
+        'save 10000 dollars',
+        'save 10000usd',
+        'save Rs5000',
+      ]) {
         expect((await draft(raw)).title).toBe('Save $10,000');
       }
     });

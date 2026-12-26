@@ -77,9 +77,12 @@ const monthEnds = (today: string): string =>
   ).join(', ');
 
 // ponytail: the common names only. A currency not listed here loses its sign in
-// the draft and keeps its number; add its name when someone misses it.
+// the draft and keeps its number; add its name when someone misses it. Letters
+// bound a name, not \b: "10000usd" and "Rs5000" have none beside the digits.
 const CURRENCY =
-  /\p{Sc}|\b(dollars?|bucks?|euros?|pounds?|quid|rupees?|rs|yen|usd|eur|gbp|inr|pkr)\b/iu;
+  /\p{Sc}|(?<!\p{L})(dollars?|bucks?|euros?|pounds?|quid|rupees?|rs|yen|usd|eur|gbp|inr|pkr)(?!\p{L})/iu;
+// "$10,000", "US$ 10,000" and "10 000 €".
+const ADDED_SIGN = /(?<!\p{L})\p{Lu}{0,2}\p{Sc}\s?(?=\d)|(?<=\d)\s?\p{Sc}/gu;
 
 const buildProposalPrompt = (today: string) =>
   `You are a goal-structuring assistant. Today is ${WEEKDAYS[isoWeekday(today) - 1]}, ${today}. The user gives you a free-form ambition. Return a JSON object with exactly these fields — omit a field only if you genuinely cannot infer it:
@@ -208,7 +211,7 @@ export class GoalsService {
     // Told never to add a currency, the model still does about once in ten.
     const text = CURRENCY.test(dto.raw)
       ? response.text
-      : response.text.replace(/\p{Sc}\s?(?=\d)/gu, '');
+      : response.text.replace(ADDED_SIGN, '');
 
     let raw: unknown;
     try {
