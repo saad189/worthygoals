@@ -180,14 +180,15 @@ export default function RegisterProfileScreen() {
       setUserProfile(createdProfile);
       showInfoMessage("Profile Completed!");
 
+      // A profile that already existed may have a mentor, and then there is
+      // nothing left to set up. dismissTo: the tabs may already be underneath.
+      if (createdProfile.personalityId) {
+        router.dismissTo(`/${ROUTE_NAMES.TABS.self}/${ROUTE_NAMES.TABS.HOME_SCREEN}` as never);
+        return;
+      }
       // New user → run the personality-match funnel (U4). Replaced, not pushed:
-      // a submitted form must not be one swipe back. A profile that already
-      // existed may have a mentor, and then there is nothing left to set up.
-      router.replace(
-        (createdProfile.personalityId
-          ? `/${ROUTE_NAMES.TABS.self}/${ROUTE_NAMES.TABS.HOME_SCREEN}`
-          : `/${ROUTE_NAMES.JOURNEY.self}/${ROUTE_NAMES.JOURNEY.INTRO_SCREEN}`) as never
-      );
+      // a submitted form must not be one swipe back.
+      router.replace(`/${ROUTE_NAMES.JOURNEY.self}/${ROUTE_NAMES.JOURNEY.INTRO_SCREEN}` as never);
     } catch (error: any) {
       showErrorMessage(error.message);
     } finally {

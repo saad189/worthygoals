@@ -163,3 +163,12 @@ it('the profile form sends someone who already has a mentor to today', async () 
   expect(app.getPathname()).toBe('/home-screen');
   expect(stack()).toEqual(['(tabs)']);
 });
+
+it('the profile form reopened over the tabs does not stack a second copy of them', async () => {
+  mockProfile = { id: 1, personalityId: 'lyra' };
+  const { app, stack } = await launch(TODAY);
+  await act(async () => router.push(REGISTER as never));
+  await submitProfile();
+  expect(app.getPathname()).toBe('/home-screen');
+  expect(stack()).toEqual(['(tabs)']);
+});
