@@ -80,5 +80,9 @@ export const persistOptions = {
     shouldDehydrateQuery: (query: Query) =>
       (defaultShouldDehydrateQuery(query) || query.state.data !== undefined) &&
       PERSISTED_QUERY_KEYS.includes(String(query.queryKey[0])),
+    // TanStack keeps a paused one, and in the background a change waits for its
+    // next try: its last error went to the phone with the Bearer token in it.
+    // Answers that have to survive are in the outbox.
+    shouldDehydrateMutation: () => false,
   },
 };

@@ -13,7 +13,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AxiosError } from 'axios';
 import { AppState } from 'react-native';
-import { Query, QueryObserver, dehydrate } from '@tanstack/react-query';
+import { MutationObserver, Query, QueryObserver, dehydrate } from '@tanstack/react-query';
 import { asyncStoragePersister, persistOptions, queryClient } from '../queryClient';
 
 const phoneGoes = jest.mocked(AppState.addEventListener).mock.calls[0][1];
@@ -80,6 +80,28 @@ it.each([
   expect(await AsyncStorage.getItem('WG_QUERY_CACHE')).not.toContain('secret');
   const [kept] = (await asyncStoragePersister.restoreClient())!.clientState.queries;
   expect(kept.state).toMatchObject({ data: { day: 'saved' }, status: 'success', error: null });
+});
+
+// In the background a change that failed once waits, paused, for its next try.
+it('does not save a change that is waiting to be tried again', async () => {
+  const offline = new AxiosError('Network Error', 'ERR_NETWORK', {
+    headers: { Authorization: 'Bearer secret' },
+  } as never);
+  const change = new MutationObserver(queryClient, {
+    mutationFn: () => Promise.reject(offline),
+    retry: 1,
+    retryDelay: 0,
+    gcTime: Infinity,
+  });
+  phoneGoes('background');
+  void change.mutate().catch(() => undefined);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(queryClient.getMutationCache().getAll()[0].state.isPaused).toBe(true);
+
+  const saved = dehydrate(queryClient, persistOptions.dehydrateOptions);
+  phoneGoes('active');
+  queryClient.clear();
+  expect(saved.mutations).toEqual([]);
 });
 
 describe('back from the background', () => {
