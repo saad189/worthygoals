@@ -108,7 +108,7 @@ events:
       - user: "My wrist was sore."
         assistant: "A song does not learn itself. Tomorrow, before supper, read the first verse through without playing."
       - user: "I forgot to do \"No coffee after four\"."
-        assistant: "An afternoon without coffee is still ahead. Tomorrow, at four o'clock, fill the cup with water."
+        assistant: "Going without coffee after four is still ahead. Tomorrow, at four o'clock, fill the cup with water."
 
   notification.morning_setup:
     instruction: |
