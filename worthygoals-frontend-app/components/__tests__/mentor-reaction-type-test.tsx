@@ -5,11 +5,25 @@
  */
 import React from 'react';
 import { StyleSheet } from 'react-native';
-import { render, screen } from '@testing-library/react-native';
+import { configure, render, screen } from '@testing-library/react-native';
 
 import CompletionSheet from '../CompletionSheet';
 import ExplanationSheet from '../ExplanationSheet';
 import { FontFamily } from '@/constants/tokens';
+
+// Drawn without being opened: a closed sheet is hidden from VoiceOver.
+configure({ defaultIncludeHiddenElements: true });
+
+// The real sheet's animations outlive a test and could bring the whole run down.
+jest.mock('@gorhom/bottom-sheet', () => {
+  const Open = ({ children }: { children: unknown }) => children;
+  return {
+    __esModule: true,
+    default: Open,
+    BottomSheetScrollView: Open,
+    BottomSheetTextInput: require('react-native').TextInput,
+  };
+});
 
 const LINE = 'Logged. Same time tomorrow.';
 const noop = () => {};

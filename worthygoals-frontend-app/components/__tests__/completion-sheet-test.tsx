@@ -1,8 +1,11 @@
 /** Dec 26 QA on the "Done." sheet: mood boxes, "LOGGED" before saving, an unnamed field. */
 import React from 'react';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { configure, fireEvent, render, screen } from '@testing-library/react-native';
 
 import CompletionSheet from '../CompletionSheet';
+
+// Drawn without being opened: a closed sheet is hidden from VoiceOver.
+configure({ defaultIncludeHiddenElements: true });
 
 // The sheet's animations outlive a test; only what's drawn inside it matters here.
 const mockExpand = jest.fn();

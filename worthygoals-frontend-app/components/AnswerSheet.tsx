@@ -3,13 +3,23 @@
  * "Which one is it?". What they show is their own; how the sheet scrolls, clears
  * the tab bar, meets the keyboard and comes back for a crisis is the same.
  */
-import React, { forwardRef, ReactNode, useCallback, useEffect, useMemo, useRef } from 'react';
-import { Keyboard } from 'react-native';
+import React, {
+  forwardRef,
+  ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { Keyboard, StyleSheet, View } from 'react-native';
 import BottomSheet, {
   BottomSheetBackdrop,
   BottomSheetBackdropProps,
   BottomSheetScrollView,
   BottomSheetScrollViewMethods,
+  ScrollEventsHandlersHookType,
+  useScrollEventsHandlersDefault,
 } from '@gorhom/bottom-sheet';
 import { initialWindowMetrics } from 'react-native-safe-area-context';
 import { useAppTheme } from '@/hooks/useAppTheme';
@@ -34,11 +44,45 @@ export interface AnswerSheetHandle {
   close: () => void;
 }
 
+type ScrollEvent = Parameters<
+  NonNullable<ReturnType<ScrollEventsHandlersHookType>['handleOnScroll']>
+>[0];
+
+/** Runs `handler`, but not again from inside itself. */
+export const once = (handler?: (event: ScrollEvent, context: never) => void) =>
+  handler &&
+  ((event: ScrollEvent, context: { running?: boolean }) => {
+    'worklet';
+    if (context.running) return;
+    context.running = true;
+    handler(event, context as never);
+    context.running = false;
+  });
+
+// While the sheet is dragged, gorhom answers each scroll event by scrolling the
+// content back to where it was. Once the keyboard is gone that place can be past
+// the end; iOS then stops short of it and sends another scroll event from inside
+// the call, which was answered the same way until the app ran out of stack.
+const useScrollHandlers: ScrollEventsHandlersHookType = (ref, offsetY) => {
+  const { handleOnScroll, handleOnBeginDrag, handleOnEndDrag, handleOnMomentumEnd } =
+    useScrollEventsHandlersDefault(ref, offsetY);
+  return useMemo(
+    () => ({
+      handleOnScroll: once(handleOnScroll),
+      handleOnBeginDrag,
+      handleOnEndDrag: once(handleOnEndDrag),
+      handleOnMomentumEnd: once(handleOnMomentumEnd),
+    }),
+    [handleOnScroll, handleOnBeginDrag, handleOnEndDrag, handleOnMomentumEnd],
+  );
+};
+
 const AnswerSheet = forwardRef<AnswerSheetHandle, Props>(
   ({ height, view, keepEnd, safetyFlag, bottomInset = 0, onClose, children }, ref) => {
     const { colors } = useAppTheme();
     const sheetRef = useRef<BottomSheet>(null);
     const scrollRef = useRef<BottomSheetScrollViewMethods>(null);
+    const [isOpen, setIsOpen] = useState(false);
     const snapPoints = useMemo(() => [height], [height]);
 
     React.useImperativeHandle(ref, () => ({
@@ -49,9 +93,9 @@ const AnswerSheet = forwardRef<AnswerSheetHandle, Props>(
       close: () => sheetRef.current?.close(),
     }));
 
-    // The sheet can be closed before the answer is back: Pause and Let it go do
-    // that, and it can be swiped away. When the user's words read as a crisis
-    // the resources still have to be seen, so it comes back up with them.
+    // The sheet can be swiped away before the answer is back. When the user's
+    // words read as a crisis the resources still have to be seen, so it comes
+    // back up with them.
     useEffect(() => {
       if (safetyFlag) sheetRef.current?.expand();
     }, [safetyFlag]);
@@ -70,47 +114,61 @@ const AnswerSheet = forwardRef<AnswerSheetHandle, Props>(
     );
 
     return (
-      <BottomSheet
-        ref={sheetRef}
-        index={-1}
-        snapPoints={snapPoints}
-        // v5 defaults enableDynamicSizing to true, which adds a content-height
-        // detent and measures the content. This sheet sizes from its snap point
-        // and its content is flex: 1 — keep the v4 behaviour.
-        enableDynamicSizing={false}
-        enablePanDownToClose
-        // The keyboard can push the sheet to full height: stop below the clock.
-        topInset={initialWindowMetrics?.insets.top ?? 0}
-        // gorhom defaults the sheet to one accessible element ("Bottom Sheet"),
-        // which hid every option from VoiceOver (and from the E2E flows).
-        accessible={false}
-        backdropComponent={renderBackdrop}
-        onClose={onClose}
-        // However it closes, the keyboard goes with it.
-        onAnimate={(_from, to) => {
-          if (to === -1) Keyboard.dismiss();
-        }}
-        keyboardBlurBehavior="restore"
-        handleIndicatorStyle={{ backgroundColor: colors.border }}
-        backgroundStyle={{ backgroundColor: colors.surface }}
+      // VoiceOver stays in an open sheet, and finds nothing of a closed one,
+      // which is still drawn below the screen.
+      <View
+        style={StyleSheet.absoluteFill}
+        pointerEvents="box-none"
+        collapsable={false}
+        accessibilityViewIsModal={isOpen}
+        accessibilityElementsHidden={!isOpen}
+        importantForAccessibility={isOpen ? 'auto' : 'no-hide-descendants'}
+        onAccessibilityEscape={() => sheetRef.current?.close()}
       >
-        {/* The sheet's container is the whole window, so on a tab screen its
-            bottom strip sits under the tab bar: pad the content clear of it.
-            gorhom's scroll view, because its plain BottomSheetView takes the
-            content's full height and a ScrollView inside that never scrolls.
-            Keyed, so each view starts at its top. */}
-        <BottomSheetScrollView
-          key={view}
-          ref={scrollRef}
-          style={{ flex: 1, backgroundColor: colors.surface }}
-          contentContainerStyle={{ paddingBottom: bottomInset }}
-          keyboardShouldPersistTaps="handled"
-          onContentSizeChange={revealEnd}
-          onLayout={revealEnd}
+        <BottomSheet
+          ref={sheetRef}
+          index={-1}
+          snapPoints={snapPoints}
+          // v5 defaults enableDynamicSizing to true, which adds a content-height
+          // detent and measures the content. This sheet sizes from its snap point
+          // and its content is flex: 1 — keep the v4 behaviour.
+          enableDynamicSizing={false}
+          enablePanDownToClose
+          // The keyboard can push the sheet to full height: stop below the clock.
+          topInset={initialWindowMetrics?.insets.top ?? 0}
+          // gorhom defaults the sheet to one accessible element ("Bottom Sheet"),
+          // which hid every option from VoiceOver (and from the E2E flows).
+          accessible={false}
+          backdropComponent={renderBackdrop}
+          onClose={onClose}
+          // However it closes, the keyboard goes with it.
+          onAnimate={(_from, to) => {
+            setIsOpen(to !== -1);
+            if (to === -1) Keyboard.dismiss();
+          }}
+          keyboardBlurBehavior="restore"
+          handleIndicatorStyle={{ backgroundColor: colors.border }}
+          backgroundStyle={{ backgroundColor: colors.surface }}
         >
-          {children}
-        </BottomSheetScrollView>
-      </BottomSheet>
+          {/* The sheet's container is the whole window, so on a tab screen its
+              bottom strip sits under the tab bar: pad the content clear of it.
+              gorhom's scroll view, because its plain BottomSheetView takes the
+              content's full height and a ScrollView inside that never scrolls.
+              Keyed, so each view starts at its top. */}
+          <BottomSheetScrollView
+            key={view}
+            ref={scrollRef}
+            scrollEventsHandlersHook={useScrollHandlers}
+            style={{ flex: 1, backgroundColor: colors.surface }}
+            contentContainerStyle={{ paddingBottom: bottomInset }}
+            keyboardShouldPersistTaps="handled"
+            onContentSizeChange={revealEnd}
+            onLayout={revealEnd}
+          >
+            {children}
+          </BottomSheetScrollView>
+        </BottomSheet>
+      </View>
     );
   },
 );
