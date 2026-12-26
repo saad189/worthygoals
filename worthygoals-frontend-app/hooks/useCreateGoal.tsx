@@ -21,6 +21,8 @@ export function useCreateGoal({ onboarding = false }: { onboarding?: boolean } =
       });
       queryClient.invalidateQueries({ queryKey: ['goals'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      // one row per active goal
+      queryClient.invalidateQueries({ queryKey: ['weekly-review'] });
     },
   });
 

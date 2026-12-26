@@ -33,10 +33,16 @@ type Category = (typeof CATEGORIES)[number];
 
 type FieldKey = 'title' | 'description' | 'costText' | 'benefitText' | 'failureText' | 'deadline';
 
+// CreateGoalDto's limits: longer text is a 400 the wizard can't recover from.
+const TITLE_MAX = 255;
+const DESCRIPTION_MAX = 2000;
+const TEXT_MAX = 1000;
+
 function EditableField({
   label,
   value,
   onChange,
+  maxLength,
   placeholder,
   accent = false,
   multiline = true,
@@ -44,6 +50,7 @@ function EditableField({
   label: string;
   value: string;
   onChange: (v: string) => void;
+  maxLength: number;
   placeholder?: string;
   accent?: boolean;
   multiline?: boolean;
@@ -57,6 +64,7 @@ function EditableField({
       <TextInput
         value={value}
         onChangeText={onChange}
+        maxLength={maxLength}
         multiline={multiline}
         placeholder={placeholder}
         placeholderTextColor={colors.textMuted}
@@ -237,8 +245,9 @@ export default function GoalProposeScreen() {
   const isSkip = skip === 'true';
   const [fields, setFields] = useState<Record<FieldKey, string>>({
     // Skipping the AI draft still keeps what was typed on step 1.
-    title: isSkip ? raw ?? '' : '',
-    description: '',
+    // Too long for a title: the whole of it stays in the detail.
+    title: isSkip ? (raw ?? '').slice(0, TITLE_MAX) : '',
+    description: isSkip && raw && raw.length > TITLE_MAX ? raw.slice(0, DESCRIPTION_MAX) : '',
     costText: '',
     benefitText: '',
     failureText: '',
@@ -256,13 +265,16 @@ export default function GoalProposeScreen() {
 
   useEffect(() => {
     if (proposal) {
+      // Only a day the field can show: "June 14, 2027" is a 400 at signing.
+      const due = parseYmd((proposal.deadline ?? '').slice(0, 10));
+      // maxLength only limits typing, not text set from here.
       setFields({
-        title: proposal.title ?? '',
-        description: proposal.description ?? '',
-        costText: proposal.costText ?? '',
-        benefitText: proposal.benefitText ?? '',
-        failureText: proposal.failureText ?? '',
-        deadline: proposal.deadline ?? '',
+        title: (proposal.title ?? '').slice(0, TITLE_MAX),
+        description: (proposal.description ?? '').slice(0, DESCRIPTION_MAX),
+        costText: (proposal.costText ?? '').slice(0, TEXT_MAX),
+        benefitText: (proposal.benefitText ?? '').slice(0, TEXT_MAX),
+        failureText: (proposal.failureText ?? '').slice(0, TEXT_MAX),
+        deadline: due ? toYmd(due) : '',
       });
       setCategory(optCategory(proposal.category));
     }
@@ -329,6 +341,7 @@ export default function GoalProposeScreen() {
               label="THE GOAL"
               value={fields.title}
               onChange={set('title')}
+              maxLength={TITLE_MAX}
               placeholder="Run 5k 3×/week by June 14"
               multiline={false}
             />
@@ -336,24 +349,28 @@ export default function GoalProposeScreen() {
               label="DETAIL"
               value={fields.description}
               onChange={set('description')}
+              maxLength={DESCRIPTION_MAX}
               placeholder="Anything that makes it concrete"
             />
             <EditableField
               label="COST · WHAT IT TAKES"
               value={fields.costText}
               onChange={set('costText')}
+              maxLength={TEXT_MAX}
               placeholder="shoes · 90 min/wk · sore legs"
             />
             <EditableField
               label="BENEFIT · WHY IT MATTERS"
               value={fields.benefitText}
               onChange={set('benefitText')}
+              maxLength={TEXT_MAX}
               placeholder="energy back · wedding photos"
             />
             <EditableField
               label="FAILURE · WHAT'S LOST"
               value={fields.failureText}
               onChange={set('failureText')}
+              maxLength={TEXT_MAX}
               placeholder="another summer of the same loop"
               accent
             />
@@ -391,6 +408,7 @@ export default function GoalProposeScreen() {
               <TextInput
                 value={stake}
                 onChangeText={setStake}
+                maxLength={8} // the column is numeric(10,2)
                 keyboardType="number-pad"
                 placeholder="Amount you forfeit if you quit (e.g. 50)"
                 placeholderTextColor={colors.textMuted}

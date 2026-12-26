@@ -29,3 +29,8 @@ it('onboarding entry: goal_wizard_started fires once, Skip keeps the onboarding 
     expect.objectContaining({ skip: 'true', mentor: 'goggs', onboarding: 'true' }),
   );
 });
+
+it('stops at the 1000 characters the draft endpoint accepts', () => {
+  render(<GoalCreateScreen />);
+  expect(screen.getByLabelText('Describe your goal').props.maxLength).toBe(1000);
+});
