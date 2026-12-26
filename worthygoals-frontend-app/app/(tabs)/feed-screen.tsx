@@ -22,6 +22,7 @@ import { StackNavigationProp } from '@react-navigation/stack';
 import { ParamListBase } from '@react-navigation/native';
 
 import { Button, Header, Screen, Text } from '@/components/ui';
+import CrisisResources from '@/components/CrisisResources';
 import StatusReactionCard from '@/components/StatusReactionCard';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useMentors } from '@/hooks/useMentors';
@@ -86,9 +87,13 @@ const PostItem = memo(function PostItem({
         ) : null}
       </View>
 
-      <Text variant="eyebrow">
-        {post.reactions.length} {post.reactions.length === 1 ? 'reply' : 'replies'}
-      </Text>
+      {post.safetyFlag ? <CrisisResources text={post.crisisResponse} /> : null}
+
+      {post.reactions.length > 0 && (
+        <Text variant="eyebrow">
+          {post.reactions.length} {post.reactions.length === 1 ? 'reply' : 'replies'}
+        </Text>
+      )}
 
       {post.reactions.map((r) => (
         <StatusReactionCard

@@ -15,6 +15,7 @@ import { router } from 'expo-router';
 
 
 import userService from '@/services/UserService';
+import { authEmitter } from '@/core';
 import { clearTokens } from '@/helpers';
 import { unregisterPushToken } from '@/services/push.service';
 import { queryClient } from '@/core/queryClient';
@@ -52,8 +53,12 @@ jest.mock('@/helpers/SecureStorageUtil', () => ({
   __esModule: true,
   default: { getItem: jest.fn(), setItem: jest.fn(), removeItem: jest.fn() },
 }));
+const mockShowInfo = jest.fn();
 jest.mock('./../useToastNotification', () => ({
-  useToast: () => ({ showInfoMessage: jest.fn(), showErrorMessage: jest.fn() }),
+  useToast: () => ({
+    showInfoMessage: (message: string) => mockShowInfo(message),
+    showErrorMessage: jest.fn(),
+  }),
 }));
 jest.mock('@/core/queryClient', () => ({ queryClient: { clear: jest.fn() } }));
 
@@ -215,6 +220,29 @@ describe('useAuth.logout', () => {
     expect(mockClearTokens).toHaveBeenCalled();
     expect(mockQueryClear).toHaveBeenCalled();
     expect(result.current.isAuthenticated).toBe(false);
+  });
+
+  it('says the session ended when it ended by itself', async () => {
+    const result = await signedInHook();
+
+    await act(async () => void authEmitter.emit('logout'));
+
+    expect(result.current.isAuthenticated).toBe(false);
+    expect(mockShowInfo.mock.calls).toEqual([['Your session ended. Sign in again.']]);
+  });
+
+  it.each([
+    ['Signed out.', undefined],
+    ['Your account has been deleted.', { accountDeleted: true }],
+  ])('keeps "%s" when a late logout event arrives during it', async (message, options) => {
+    const result = await signedInHook();
+    mockClearTokens.mockImplementationOnce(async () => void authEmitter.emit('logout'));
+
+    await act(async () => {
+      await result.current.logout(options);
+    });
+
+    expect(mockShowInfo.mock.calls).toEqual([[message]]);
   });
 
   it('identifies analytics by the numeric id on login and resets it on logout', async () => {

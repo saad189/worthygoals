@@ -98,14 +98,7 @@ export class StatusService {
       },
     );
 
-    const result = await this.toDto(post, reactions);
-    return crisis
-      ? {
-          ...result,
-          safetyFlag: true,
-          crisisResponse: this.safetyService.getCrisisResponse(),
-        }
-      : result;
+    return this.toDto(post, reactions);
   }
 
   async findAllForUser(
@@ -199,6 +192,12 @@ export class StatusService {
         mentorName: r.mentorName,
         text: r.text,
       })),
+      // Read from the text each time: the feed has to say it too, and the
+      // patterns may have learned the words since the post was made.
+      ...(this.safetyService.isCrisisSignal(post.text) && {
+        safetyFlag: true,
+        crisisResponse: this.safetyService.getCrisisResponse(),
+      }),
     };
   }
 }

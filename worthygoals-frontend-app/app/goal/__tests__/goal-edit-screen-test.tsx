@@ -215,7 +215,7 @@ describe('GoalEditScreen', () => {
 
     // The wizard asked for it, the goal page showed it, and nothing changed it.
     describe('the stake', () => {
-      const field = () => screen.queryByLabelText('Stake amount');
+      const field = () => screen.queryByLabelText('Amount you forfeit if you quit');
       const toggle = () => fireEvent.press(screen.getByText('Put something on the line'));
       const staked = (more = {}) => {
         mockGoals = [{ ...DEAL, stakeAmount: 50, ...more }];

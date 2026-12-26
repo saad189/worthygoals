@@ -103,7 +103,7 @@ describe('GoalProposeScreen length limits', () => {
     expect(limitOf('COST · WHAT IT TAKES')).toBe(1000);
     expect(limitOf('BENEFIT · WHY IT MATTERS')).toBe(1000);
     expect(limitOf("FAILURE · WHAT'S LOST")).toBe(1000);
-    expect(limitOf('Stake amount')).toBe(8);
+    expect(limitOf('Amount you forfeit if you quit')).toBe(8);
   });
 
   it('cuts an AI draft down to what the server accepts', () => {

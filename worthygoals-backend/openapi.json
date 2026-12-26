@@ -3970,7 +3970,7 @@
           },
           "safetyFlag": {
             "type": "boolean",
-            "description": "Set when the status tripped the crisis gate: no mentor reactions were generated."
+            "description": "Set when the text reads as a crisis. Mentors do not react to such a post."
           },
           "crisisResponse": {
             "type": "string",

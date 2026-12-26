@@ -4,6 +4,7 @@ import { Goal, Task, TaskCompletion } from 'src/database/models';
 import { BoardService } from '../board.service';
 import { UsersService } from '../../users/users.service';
 import { MediaService } from '../../media/media.service';
+import { SafetyService } from 'src/core/safety/safety.service';
 
 /** ECC-1 H4: milestones come from SQL day rows, not hydrated task graphs. */
 describe('BoardService milestones', () => {
@@ -33,6 +34,7 @@ describe('BoardService milestones', () => {
     const module = await Test.createTestingModule({
       providers: [
         BoardService,
+        SafetyService,
         { provide: getRepositoryToken(Goal), useValue: goalRepo },
         { provide: getRepositoryToken(Task), useValue: {} },
         {
@@ -96,5 +98,28 @@ describe('BoardService milestones', () => {
     expect(items).toEqual([
       expect.objectContaining({ milestoneKind: 'goal_completed' }),
     ]);
+  });
+
+  it('never shows words of distress as a win, whatever the mood', async () => {
+    goalRepo.find.mockResolvedValue([]);
+    goalRepo.manager.query.mockResolvedValue([]);
+    const win = (c_id: string, c_reflection: string | null) => ({
+      c_id,
+      c_reflection,
+      c_moodScore: 4,
+      c_createdAt: new Date(),
+    });
+    winQb.getRawMany.mockResolvedValueOnce([
+      win('good', 'Ran the whole way.'),
+      win(
+        'distress',
+        "I feel worthless and I don't see the point of anything anymore",
+      ),
+      win('silent', null),
+    ]);
+
+    const items = await service.getBoard('sub');
+
+    expect(items.map((i) => i.id).sort()).toEqual(['good', 'silent']);
   });
 });

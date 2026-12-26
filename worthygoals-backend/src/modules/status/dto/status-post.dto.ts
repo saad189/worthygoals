@@ -34,7 +34,7 @@ export class StatusPostDto {
   @ApiProperty({
     required: false,
     description:
-      'Set when the status tripped the crisis gate: no mentor reactions were generated.',
+      'Set when the text reads as a crisis. Mentors do not react to such a post.',
   })
   safetyFlag?: boolean;
 

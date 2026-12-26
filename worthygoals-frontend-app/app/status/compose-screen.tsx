@@ -92,11 +92,15 @@ export default function StatusComposeScreen() {
   return (
     // This page is an iOS sheet that starts below the status bar, and Screen
     // measures from the page's own top: it ends that much under the keyboard.
-    // The padding keeps Send reachable.
+    // The bottom padding keeps Send reachable. The sheet has no top inset
+    // either: the top padding keeps the title off its edge and round corners.
     <Screen
       scroll
       avoidKeyboard
-      contentStyle={{ paddingBottom: (initialWindowMetrics?.insets.top ?? 0) + space['3'] }}
+      contentStyle={{
+        paddingTop: space['6'],
+        paddingBottom: (initialWindowMetrics?.insets.top ?? 0) + space['3'],
+      }}
     >
       <View style={styles.topRow}>
         <Header eyebrow="STATUS" title="tell the team." style={styles.noMargin} />

@@ -28,12 +28,18 @@ import { identifyUser, resetAnalyticsUser } from "@/services/observability";
 /** Sign-out waits this long for the server at most: both calls, a refresh included. */
 const SIGN_OUT_LIMIT_MS = 3_000;
 
+interface LogoutOptions {
+  accountDeleted?: boolean;
+  sessionEnded?: boolean;
+}
+
 interface AuthContextProps {
   isAuthenticated: boolean;
   login: (email: string) => Promise<void>;
   /** `accountDeleted`: the account no longer exists server-side — skip the
-   *  server calls and say so instead of "Signed out.". */
-  logout: (options?: { accountDeleted?: boolean }) => Promise<void>;
+   *  server calls and say so instead of "Signed out.".
+   *  `sessionEnded`: the server refused the session; the user didn't ask. */
+  logout: (options?: LogoutOptions) => Promise<void>;
   setAuthenticated: (value: boolean) => void;
   userProfile: Partial<UserModel> | null;
   userLocation?: LocationCoordinates;
@@ -74,10 +80,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   useEffect(() => {
-    const logoutHandler = () => {
-      logout();
-      console.log("Log out event by Token outdate!");
-    };
+    const logoutHandler = () => void logout({ sessionEnded: true });
     authEmitter.on("logout", logoutHandler);
     return () => {
       authEmitter.off("logout", logoutHandler);
@@ -143,19 +146,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
    * A failure to clear tokens is reported rather than swallowed: leaving
    * credentials on the device is exactly what sign-out is for.
    */
-  const logout = async (options?: { accountDeleted?: boolean }): Promise<void> => {
+  const logout = async (options: LogoutOptions = {}): Promise<void> => {
     // unregisterPushToken below makes a request; if its refresh fails that
     // emits "logout" again, which re-entered here and cleared twice.
     if (loggingOut.current) return;
     loggingOut.current = true;
     try {
-      await doLogout(!!options?.accountDeleted);
+      await doLogout(options);
     } finally {
       loggingOut.current = false;
     }
   };
 
-  const doLogout = async (accountDeleted: boolean): Promise<void> => {
+  const doLogout = async ({ accountDeleted, sessionEnded }: LogoutOptions): Promise<void> => {
     // Deactivate the token server-side while we still hold a valid access
     // token. Never blocking: the server-side row going stale is recoverable,
     // a user stuck signed in is not. A deleted account's tokens rows are
@@ -225,7 +228,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     setIsAuthenticated(false);
 
     if (tokensCleared) {
-      showInfoMessage(accountDeleted ? "Your account has been deleted." : "Signed out.");
+      if (accountDeleted) showInfoMessage("Your account has been deleted.");
+      else if (sessionEnded) showInfoMessage("Your session ended. Sign in again.");
+      else showInfoMessage("Signed out.");
     } else {
       showErrorMessage(
         "Signed out, but your saved credentials could not be removed from this device.",

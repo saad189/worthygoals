@@ -46,4 +46,14 @@ describe.each([
     renderFor('goggs');
     expect(styleOf()).toMatchObject({ fontFamily: FontFamily.mono, textTransform: 'uppercase' });
   });
+
+  it('is not signed by the mentor when it is the crisis resources', () => {
+    render(
+      <Sheet personalityId="goggs" submitting={false} safetyFlag onSubmit={noop} onClose={noop} />,
+    );
+    expect(screen.getByText('Resources')).toBeTruthy();
+    expect(screen.getByLabelText(/Call or text 9 8 8 .* HOME to 7 4 1 7 4 1 /)).toBeTruthy();
+    // The avatar's letter: no mentor stands beside them.
+    expect(screen.queryByText('G', { includeHiddenElements: true })).toBeNull();
+  });
 });

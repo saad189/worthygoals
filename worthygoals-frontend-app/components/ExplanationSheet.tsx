@@ -4,6 +4,7 @@ import { BottomSheetTextInput } from '@gorhom/bottom-sheet';
 import { MotiView } from 'moti';
 import { parseISO, startOfWeek } from 'date-fns';
 import AnswerSheet, { AnswerSheetHandle } from '@/components/AnswerSheet';
+import CrisisResources from '@/components/CrisisResources';
 import { Button, MentorAvatar, Text } from '@/components/ui';
 import { MAX_SCALE } from '@/components/ui/Text';
 import { useAppTheme } from '@/hooks/useAppTheme';
@@ -211,7 +212,7 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
         marginBottom: space['3'],
       },
       hint: { textAlign: 'center', marginTop: space['1'] },
-      // ── In-voice mentor card (reaction · crisis · seriousness) ──
+      // ── Card (reaction · crisis · seriousness) ──
       card: {
         margin: space['5'],
         padding: space['4'],
@@ -223,7 +224,7 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
       mentorRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: space['3'] },
       // Paragraph in the mentor's own type (`voice`), not the serif display headline.
       reactionText: { fontSize: 18, lineHeight: 27, marginBottom: space['4'] },
-      crisisText: { lineHeight: 22, marginBottom: space['4'] },
+      resources: { marginBottom: space['4'] },
       seriousQ: { marginBottom: space['3'] },
       outStack: { gap: space['2'], marginTop: space['1'] },
     });
@@ -235,15 +236,19 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
         transition={{ type: 'timing', duration: 350 }}
         style={s.card}
       >
-        <View style={s.mentorRow}>
-          <MentorAvatar mentor={personalityId ?? undefined} size={32} decorative={!showingCrisis} />
-          <Text variant="eyebrow">{showingCrisis ? 'Resources' : mentorName}</Text>
-        </View>
-        <Text variant="body" style={showingCrisis ? s.crisisText : [voice, s.reactionText]}>
-          {showingCrisis
-            ? "Your wellbeing matters far more than any goal.\n\nIf you're in crisis:\n• Call or text 988\n• Text HOME to 741741\n• findahelpline.com"
-            : mentorReaction}
-        </Text>
+        {showingCrisis ? (
+          <CrisisResources style={s.resources} />
+        ) : (
+          <>
+            <View style={s.mentorRow}>
+              <MentorAvatar mentor={personalityId ?? undefined} size={32} decorative />
+              <Text variant="eyebrow">{mentorName}</Text>
+            </View>
+            <Text variant="body" style={[voice, s.reactionText]}>
+              {mentorReaction}
+            </Text>
+          </>
+        )}
         <Button label="Close" onPress={onClose} />
       </MotiView>
     );
