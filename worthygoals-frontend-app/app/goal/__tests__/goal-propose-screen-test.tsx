@@ -3,8 +3,10 @@
  * chosen value is what goes on to goal creation.
  */
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
+import { MAX_SCALE } from '@/components/ui/Text';
 import GoalProposeScreen from '../goal-propose-screen';
 
 const mockNavigate = jest.fn();
@@ -51,6 +53,27 @@ describe('GoalProposeScreen category', () => {
 
     expect(screen.queryByRole('button', { selected: true })).toBeNull();
     expect(sentCategory()).toBeUndefined();
+  });
+});
+
+// Dec 26 QA, largest text size: "Knowle/dge", and inputs grew without a limit.
+describe('GoalProposeScreen at the largest text size', () => {
+  it('wraps the category cards instead of squeezing them below their word', () => {
+    mockProposal = { title: 'Read 12 books' };
+    render(<GoalProposeScreen />);
+
+    const card = screen.getByRole('button', { name: 'knowledge' });
+    expect(StyleSheet.flatten(card.props.style).flex).toBeUndefined();
+    let row = card.parent;
+    while (row && StyleSheet.flatten(row.props.style)?.flexDirection !== 'row') row = row.parent;
+    expect(StyleSheet.flatten(row?.props.style).flexWrap).toBe('wrap');
+  });
+
+  it('limits how far the fields grow, as ui/Text does', () => {
+    render(<GoalProposeScreen />);
+    const input = screen.getByLabelText('THE GOAL');
+    expect(input.props.maxFontSizeMultiplier).toBe(MAX_SCALE.body);
+    expect(input.props.allowFontScaling).not.toBe(false);
   });
 });
 

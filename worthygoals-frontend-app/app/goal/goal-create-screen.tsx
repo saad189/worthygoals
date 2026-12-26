@@ -9,7 +9,7 @@ import {
   KeyboardAvoidingView,
   Platform,
   StyleSheet,
-  TextInput,
+  TextInput as RNTextInput,
   View,
 } from 'react-native';
 import { useLocalSearchParams, useNavigation } from 'expo-router';
@@ -17,7 +17,7 @@ import { StackNavigationProp } from '@react-navigation/stack';
 import { ParamListBase } from '@react-navigation/native';
 import Svg, { Path } from 'react-native-svg';
 
-import { Button, Header, Screen, StepDots, Text } from '@/components/ui';
+import { Button, Header, Screen, StepDots, Text, TextInput } from '@/components/ui';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { ROUTE_NAMES } from '@/constants/Routes';
 import { track } from '@/services/observability';
@@ -25,7 +25,7 @@ import { track } from '@/services/observability';
 export default function GoalCreateScreen() {
   const { colors, space, radius, fonts, fontSizes } = useAppTheme();
   const navigation = useNavigation<StackNavigationProp<ParamListBase>>();
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<RNTextInput>(null);
   const [raw, setRaw] = useState('');
   const { mentor, onboarding } = useLocalSearchParams<{ mentor?: string; onboarding?: string }>();
   useEffect(
