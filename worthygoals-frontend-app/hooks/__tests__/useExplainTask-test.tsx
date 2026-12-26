@@ -65,15 +65,23 @@ describe('useExplainTask', () => {
   });
 
   it('on error: queues the explanation in the offline outbox', async () => {
-    mockedTasks.explain.mockRejectedValue(new AxiosError('Network Error', 'ERR_NETWORK'));
+    // The request hangs for a minute, past midnight, before it gives up.
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(1_000);
+    mockedTasks.explain.mockImplementation(async () => {
+      clock.mockReturnValue(61_000);
+      throw new AxiosError('Network Error', 'ERR_NETWORK');
+    });
     const onSuccess = jest.fn();
 
     const { result } = renderHook(() => useExplainTask(onSuccess), { wrapper });
     act(() => result.current.explain('t1', { reason: 'forgot' } as any));
 
     await waitFor(() =>
-      expect(enqueueExplain).toHaveBeenCalledWith('t1', { reason: 'forgot' }),
+      expect(enqueueExplain).toHaveBeenCalledWith('t1', { reason: 'forgot' }, 1_000),
     );
+    clock.mockRestore();
+    // A live request leaves the time to the server's clock.
+    expect(mockedTasks.explain).toHaveBeenCalledWith('t1', { reason: 'forgot' });
     expect(onSuccess).toHaveBeenCalledWith('t1', false);
   });
 
