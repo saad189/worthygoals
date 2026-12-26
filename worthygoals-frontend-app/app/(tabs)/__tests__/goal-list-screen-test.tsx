@@ -18,7 +18,7 @@
  */
 import React from 'react';
 import { AppState, FlatList } from 'react-native';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 
 import GoalListScreen from '../goal-list-screen';
 
@@ -90,6 +90,7 @@ describe('GoalListScreen', () => {
     mockTasks = [];
     mockGoals = [GOAL];
     mockSetParams.mockClear();
+    mockRefetchGoals.mockReset().mockResolvedValue({ data: [GOAL] });
     mockSetStatus.mockClear();
   });
 
@@ -146,8 +147,8 @@ describe('GoalListScreen', () => {
       openGoal();
 
       expect(screen.getByText('tomorrow')).toBeTruthy();
-      expect(screen.queryByText('tap to answer ›')).toBeNull();
-      expect(screen.queryByLabelText(`Answer for ${TASK.title}`)).toBeNull();
+      expect(screen.queryByText(/tap to answer/)).toBeNull();
+      expect(screen.queryByLabelText(/^Answer for/)).toBeNull();
       const card = screen.getByLabelText(`${TASK.title}, tomorrow`);
       expect(card.props.accessibilityState).toEqual({ disabled: true });
       fireEvent.press(card);
@@ -162,13 +163,18 @@ describe('GoalListScreen', () => {
       expect(screen.queryByText('tomorrow')).toBeNull();
     });
 
-    it.each([['today', '2026-10-21'], ['an earlier day', '2026-10-20'], ['no day', null]])(
-      'still answers a task due %s',
-      (_when, dueOn) => {
+    it.each([
+      ['today', '2026-10-21', ', today'],
+      ['yesterday', '2026-10-20', ', yesterday'],
+      ['before that', '2026-10-19', ', missed, Mon, Oct 19'],
+      ['on no day', null, ''],
+    ])(
+      'still answers a task due %s, and says so',
+      (_when, dueOn, said) => {
         mockTasks = [on(dueOn)];
         render(<GoalListScreen />);
         openGoal();
-        fireEvent.press(screen.getByLabelText(`Answer for ${TASK.title}`));
+        fireEvent.press(screen.getByLabelText(`Answer for ${TASK.title}${said}`));
         expect(screen.getByText(`Did you do it: ${TASK.title}`)).toBeTruthy();
       },
     );
@@ -194,7 +200,80 @@ describe('GoalListScreen', () => {
 
       jest.setSystemTime(new Date(2026, 9, 22, 7, 0));
       act(() => listeners.forEach((fn) => fn('active')));
-      expect(screen.getByLabelText(`Answer for ${TASK.title}`)).toBeTruthy();
+      expect(screen.getByLabelText(`Answer for ${TASK.title}, today`)).toBeTruthy();
+    });
+
+    it('becomes answerable when midnight passes with the page open', () => {
+      mockTasks = [on('2026-10-22')];
+      render(<GoalListScreen />);
+      openGoal();
+      act(() => void jest.advanceTimersByTime(31 * 60_000));
+      expect(screen.getByLabelText(`Answer for ${TASK.title}, today`)).toBeTruthy();
+    });
+
+    // A daily goal is a list of cards with the same name.
+    it('names the day and the answer of the ones that are over', () => {
+      mockTasks = [
+        { ...on('2026-10-19'), id: 'a', status: 'completed' },
+        { ...on('2026-10-20'), id: 'b', status: 'skipped' },
+        { ...on('2026-10-21'), id: 'c', status: 'completed' },
+      ];
+      render(<GoalListScreen />);
+      openGoal();
+      for (const said of ['done, Mon, Oct 19', 'skipped, yesterday', 'done, today']) {
+        expect(screen.getByLabelText(`${TASK.title}, ${said}`)).toBeTruthy();
+      }
+      expect(screen.getByText('yesterday')).toBeTruthy();
+    });
+
+    it('calls no one-off missed: it moves to today', () => {
+      mockTasks = [{ ...on('2026-10-18'), repeatFrequency: 'none' }];
+      render(<GoalListScreen />);
+      openGoal();
+      expect(screen.queryByText('missed')).toBeNull();
+    });
+  });
+
+  // VoiceOver reads a button as one thing: inside the row's, Edit was not there.
+  it('keeps Edit out of the row button', () => {
+    mockTasks = [TASK];
+    render(<GoalListScreen />);
+    fireEvent.press(screen.getByLabelText(`Open goal ${GOAL.title}`));
+    const row = screen.getByLabelText(`Answer for ${TASK.title}`);
+    expect(within(row).queryByLabelText(`Edit ${TASK.title}`)).toBeNull();
+    fireEvent.press(screen.getByLabelText(`Edit ${TASK.title}`));
+    expect(mockNavigate).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ params: { kind: 'task', id: 't1', goalId: 'g1' } }),
+    );
+  });
+
+  // The goals are cached for five minutes, and today isn't.
+  describe('a link to a goal the list does not have yet', () => {
+    beforeEach(() => {
+      mockParams = { goalId: 'g2', taskId: 't2' };
+    });
+
+    it('looks once more and opens it', async () => {
+      const fresh = { ...GOAL, id: 'g2', title: 'Learn Urdu' };
+      mockRefetchGoals.mockImplementation(async () => {
+        mockGoals = [GOAL, fresh];
+        return { data: mockGoals };
+      });
+      const { rerender } = render(<GoalListScreen />);
+      await act(async () => undefined);
+      rerender(<GoalListScreen />);
+      expect(mockRefetchGoals).toHaveBeenCalledTimes(1);
+      expect(screen.getByText('your goal')).toBeTruthy();
+      expect(mockSetParams).not.toHaveBeenCalled();
+    });
+
+    it('forgets the link when it is not there either, so the next tap asks again', async () => {
+      render(<GoalListScreen />);
+      await waitFor(() =>
+        expect(mockSetParams).toHaveBeenCalledWith({ goalId: undefined, taskId: undefined }),
+      );
+      expect(mockRefetchGoals).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -271,6 +350,27 @@ describe('GoalListScreen', () => {
     expect(mockRefetchGoals).toHaveBeenCalledTimes(1);
   });
 
+  it.each([[[GOAL]], [[]]])('pulls to refresh the goals list, also an empty one', async (goals) => {
+    mockGoals = goals;
+    mockRefetchTasks.mockClear();
+    let done!: (v: object) => void;
+    mockRefetchGoals.mockReturnValueOnce(new Promise((r) => (done = r)));
+    render(<GoalListScreen />);
+    const control = () => screen.UNSAFE_getByType(FlatList).props.refreshControl.props;
+    act(() => void control().onRefresh());
+    expect(control().refreshing).toBe(true);
+    await act(async () => done({}));
+    expect(control().refreshing).toBe(false);
+    expect(mockRefetchTasks).not.toHaveBeenCalled();
+  });
+
+  // 255 characters of it filled the page and could not be scrolled away.
+  it('scrolls the title with the tasks', () => {
+    render(<GoalListScreen />);
+    fireEvent.press(screen.getByLabelText(`Open goal ${GOAL.title}`));
+    expect(within(screen.UNSAFE_getByType(FlatList)).getByText(GOAL.title)).toBeTruthy();
+  });
+
   describe('pause / let it go', () => {
     it('pauses an active goal from its task list', () => {
       mockTasks = [TASK];
@@ -294,7 +394,7 @@ describe('GoalListScreen', () => {
       fireEvent.press(screen.getByLabelText('Open goal Learn Urdu, paused'));
       expect(screen.getByText('Paused')).toBeTruthy();
       // Its pending task can't be answered while it's paused.
-      expect(screen.queryByText('tap to answer ›')).toBeNull();
+      expect(screen.queryByText(/tap to answer/)).toBeNull();
       expect(screen.queryByText('pause this goal')).toBeNull();
 
       fireEvent.press(screen.getByText('Resume this goal'));
