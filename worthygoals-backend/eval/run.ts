@@ -4,7 +4,10 @@ import * as yaml from 'js-yaml';
 import OpenAI from 'openai';
 import { judgeOutput } from './judge';
 import { PersonalityLoader } from '../src/core/personalities/personality.loader';
-import { PersonalityService } from '../src/core/personalities/personality.service';
+import {
+  DISTRESS_RULE,
+  PersonalityService,
+} from '../src/core/personalities/personality.service';
 
 const TONE_THRESHOLD = 7.0;
 const DRY_RUN = process.argv.includes('--dry-run');
@@ -160,7 +163,7 @@ async function run(): Promise<void> {
       const genResp = await openai.chat.completions.create({
         model: process.env.OPENAI_MODEL ?? 'gpt-4o-mini',
         // Same shape the gateway sends: persona first, then memory as its
-        // own system message. memory_seed was never sent, so continuity
+        // own system message, then the distress rule. memory_seed was never sent, so continuity
         // cases asked about "my knee again" with no history at all.
         messages: [
           { role: 'system', content: systemPrompt },
@@ -172,6 +175,7 @@ async function run(): Promise<void> {
                 },
               ]
             : []),
+          { role: 'system', content: DISTRESS_RULE },
           { role: 'user', content: c.user },
         ],
         temperature: personality.routing.temperature ?? 0.6,
