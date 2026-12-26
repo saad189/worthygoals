@@ -4,11 +4,22 @@ import { render } from '@testing-library/react-native';
 
 import TabLayout from '../_layout';
 
-const mockOptions: { href?: null; title?: string; tabBarAccessibilityLabel?: string }[] = [];
+type MockOptions = {
+  href?: null;
+  title?: string;
+  tabBarAccessibilityLabel?: string;
+  tabBarLabelStyle?: unknown;
+};
+const mockOptions: MockOptions[] = [];
+let mockOpenTab = 'home-screen';
+beforeEach(() => {
+  mockOptions.length = 0;
+});
 jest.mock('expo-router', () => {
   const Tabs = ({ children }: { children: unknown }) => children;
-  Tabs.Screen = ({ options }: { options: (typeof mockOptions)[number] }) => {
-    mockOptions.push(options);
+  Tabs.Screen = ({ options }: { options: MockOptions | ((p: object) => MockOptions) }) => {
+    const navigation = { getState: () => ({ index: 0, routes: [{ name: mockOpenTab }] }) };
+    mockOptions.push(typeof options === 'function' ? options({ navigation }) : options);
     return null;
   };
   return { Tabs };
@@ -22,4 +33,15 @@ it('counts the tabs that are on the bar', () => {
   expect(visible.map((o) => o.tabBarAccessibilityLabel)).toEqual(
     visible.map((o, i) => `${o.title}, tab, ${i + 1} of ${visible.length}`),
   );
+});
+
+// Messages have no tab of their own, and with none lit nothing said where you were.
+it.each([
+  ['chat-list-screen', true],
+  ['home-screen', false],
+])('on %s, team is lit: %p', (openTab, isLit) => {
+  mockOpenTab = openTab;
+  render(<TabLayout />);
+  const lit = mockOptions.filter((o) => o.tabBarLabelStyle).map((o) => o.title);
+  expect(lit).toEqual(isLit ? ['team'] : []);
 });

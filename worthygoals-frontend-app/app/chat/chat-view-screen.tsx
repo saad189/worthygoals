@@ -322,9 +322,7 @@ export default function ChatViewScreen() {
           <MentorAvatar mentor={persona.slug} size={38} style={{ marginHorizontal: 8 }} />
           <View>
             <UIText variant="label">{chatDetail.name}</UIText>
-            <UIText variant="eyebrow" style={{ color: accent }}>
-              {persona.role}
-            </UIText>
+            <UIText variant="eyebrow">{persona.role}</UIText>
           </View>
         </TouchableOpacity>
 
