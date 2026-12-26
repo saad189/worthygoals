@@ -58,7 +58,7 @@ const apiClient = axios.create({
 // cascades into spurious logouts on a cold foreground (F4).
 let refreshInFlight: Promise<string | null> | null = null;
 
-const refreshAccessToken = (): Promise<string | null> => {
+export const refreshAccessToken = (): Promise<string | null> => {
   if (!refreshInFlight) {
     refreshInFlight = doRefreshAccessToken().finally(() => {
       refreshInFlight = null;

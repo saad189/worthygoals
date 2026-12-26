@@ -52,6 +52,16 @@ export function useMessages(conversationId?: string) {
 
   const canRun = useMemo(() => Boolean(conversationId), [conversationId]);
 
+  // The server has this message: the send it answers is done.
+  const settleSend = useCallback((msg: ApiMessage) => {
+    if (msg.role !== "user" || !msg.clientMessageId) return;
+    const pending = pendingSendRef.current.get(msg.clientMessageId);
+    if (!pending) return;
+    clearTimeout(pending.timeoutId);
+    pendingSendRef.current.delete(msg.clientMessageId);
+    pending.resolve(msg);
+  }, []);
+
   const refresh = useCallback(async () => {
     if (!conversationId) return;
 
@@ -59,13 +69,28 @@ export function useMessages(conversationId?: string) {
     setError(null);
     try {
       const data = await messagesService.list({ conversationId });
-      setMessages(data);
+      data.forEach(settleSend);
+      // The reply came while we were away; its messageCreated never will.
+      if (data[data.length - 1]?.role === "mentor") {
+        clearTypingTimeout();
+        setIsMentorTyping(false);
+      }
+      // Merged, not replaced: a live message can land while this loads, and
+      // the list is only the latest page.
+      setMessages((prev) =>
+        data
+          .reduce(
+            upsertById,
+            prev.filter((m) => m.conversationId === conversationId)
+          )
+          .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
+      );
     } catch (e: any) {
       setError(e?.message ?? "Failed to load messages");
     } finally {
       setLoading(false);
     }
-  }, [conversationId]);
+  }, [conversationId, settleSend, clearTypingTimeout]);
 
   const sendText = useCallback(
     async (text: string, clientMessageId?: string) => {
@@ -121,6 +146,9 @@ export function useMessages(conversationId?: string) {
 
   useEffect(() => {
     let cancelled = false;
+    // Set once a connection has existed or failed: whatever was said between
+    // then and the next one never reached this socket.
+    let missedMessages = false;
 
     async function connect() {
       if (!conversationId) return;
@@ -141,15 +169,7 @@ export function useMessages(conversationId?: string) {
 
               setMessages((prev) => upsertById(prev, msg));
 
-              // Resolve pending send if this is the echoed user message.
-              if (msg.role === "user" && msg.clientMessageId) {
-                const pending = pendingSendRef.current.get(msg.clientMessageId);
-                if (pending) {
-                  clearTimeout(pending.timeoutId);
-                  pendingSendRef.current.delete(msg.clientMessageId);
-                  pending.resolve(msg);
-                }
-              }
+              settleSend(msg);
             },
             onMentorTyping: (cid) => {
               if (cancelled || cid !== conversationId) return;
@@ -162,6 +182,7 @@ export function useMessages(conversationId?: string) {
             },
             onConnectError: () => {
               if (cancelled) return;
+              missedMessages = true;
               // REST still saves messages, but only the socket path generates
               // the mentor's reply — so say so rather than go quiet.
               setError("Reconnecting to your mentor…");
@@ -169,6 +190,18 @@ export function useMessages(conversationId?: string) {
             onConnect: () => {
               if (cancelled) return;
               setError(null);
+              if (missedMessages) refresh();
+              missedMessages = true;
+            },
+            onResend: (payload) => {
+              // Timed out meanwhile: the text is back in the input, and the
+              // user may already have sent it again.
+              if (
+                socketRef.current &&
+                pendingSendRef.current.has(payload.clientMessageId ?? "")
+              ) {
+                emitSendMessage(socketRef.current, payload);
+              }
             },
             onServerException: (message) => {
               if (cancelled) return;
@@ -221,7 +254,7 @@ export function useMessages(conversationId?: string) {
         disconnectMessagesSocket(socket, conversationId);
       }
     };
-  }, [conversationId, clearTypingTimeout]);
+  }, [conversationId, clearTypingTimeout, refresh, settleSend]);
 
   return {
     messages,
