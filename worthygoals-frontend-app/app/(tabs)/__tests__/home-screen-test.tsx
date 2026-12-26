@@ -211,3 +211,13 @@ it('does not ask for a goal on a day between two of its days', async () => {
   expect(await screen.findByText('Nothing to do today.')).toBeTruthy();
   expect(screen.queryByText(/Add a goal/)).toBeNull();
 });
+
+it('keeps a free day it has when the refresh fails', async () => {
+  const { goals } = dayWith(new Date());
+  client.setQueryData(['dashboard'], { ...EMPTY_DAY, goals });
+  getDashboard.mockRejectedValue(new Error('offline'));
+  show();
+  await waitFor(() => expect(client.getQueryState(['dashboard'])?.status).toBe('error'));
+  expect(screen.getByText('Nothing to do today.')).toBeTruthy();
+  expect(screen.queryByText(/Couldn't load your day/)).toBeNull();
+});
