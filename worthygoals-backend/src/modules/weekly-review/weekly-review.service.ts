@@ -54,6 +54,13 @@ const REASON_WORDS: Record<ExplanationReason, string> = {
   [ExplanationReason.CHOSE_NOT_TO]: 'chose not to',
 };
 
+/**
+ * Caller system line: what the counts count. "Read Ten Pages of History Daily"
+ * with 2 completions was told "Two pages read. Aim for ten next week."
+ */
+const COUNTS_LINE =
+  'Each time counted is one day on which the user did the whole task the goal names. A number in the goal is the size of that task, not a count for the week. "Drink 8 glasses of water", done 3 times, is three days of eight glasses: never three glasses, and never short of eight. Speak of days or times, and never turn the goal\'s number into a target for next week.';
+
 /** Caller system line, sent only when there are reasons to answer. */
 const REASONS_LINE =
   'The summary ends with the reasons the user gave for the skips. Let your reply answer that pattern, in plain words and without blame: "couldn\'t" means something got in their way, not a lack of will; "forgot" means it slipped their mind; "chose not to" means they decided it.';
@@ -207,8 +214,8 @@ export class WeeklyReviewService {
       .join(', ');
 
     const summary =
-      `Goal: ${goalTitle}. This week: ${thisWeekCount} completion(s), ` +
-      `${skipsThisWeek} skip(s); last week: ${lastWeekCount}. Trend: ${trend}.` +
+      `Goal: ${goalTitle}. This week: whole task done ${thisWeekCount} time(s), ` +
+      `skipped ${skipsThisWeek} time(s); last week: done ${lastWeekCount} time(s). Trend: ${trend}.` +
       (reasons ? ` Reasons given for the skips: ${reasons}.` : '');
 
     try {
@@ -218,6 +225,7 @@ export class WeeklyReviewService {
         personalityId,
         event: 'weekly.review',
         messages: [
+          { role: 'system', content: COUNTS_LINE },
           ...(reasons
             ? [{ role: 'system' as const, content: REASONS_LINE }]
             : []),

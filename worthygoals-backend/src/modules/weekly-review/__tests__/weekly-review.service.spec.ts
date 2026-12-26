@@ -210,6 +210,7 @@ describe('WeeklyReviewService', () => {
       goalRepo.find.mockResolvedValue([withSkips()]);
       await service.getReview(USER_SUB);
       expect(gateway.chat.mock.calls[0][0].messages).toEqual([
+        { role: 'system', content: expect.stringContaining('is one day') },
         { role: 'user', content: expect.stringMatching(/Trend: up\.$/) },
       ]);
     });
@@ -231,8 +232,8 @@ describe('WeeklyReviewService', () => {
     it('tells the model about the skips', async () => {
       goalRepo.find.mockResolvedValue([skippedTwice()]);
       await service.getReview(USER_SUB);
-      expect(gateway.chat.mock.calls[0][0].messages[0].content).toContain(
-        'This week: 0 completion(s), 2 skip(s); last week: 0. Trend: flat.',
+      expect(gateway.chat.mock.calls[0][0].messages.at(-1).content).toContain(
+        'This week: whole task done 0 time(s), skipped 2 time(s); last week: done 0 time(s). Trend: flat.',
       );
     });
 

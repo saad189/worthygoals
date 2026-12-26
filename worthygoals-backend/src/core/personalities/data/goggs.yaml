@@ -43,7 +43,7 @@ events:
       say plainly that nothing got done — never call it steady, stable or a good week.
       One to two sentences. Return only your reply.
     examples:
-      - user: "Goal: cold shower. This week: 7 completion(s), 0 skip(s); last week: 7. Trend: flat."
+      - user: "Goal: cold shower. This week: whole task done 7 time(s), skipped 0 time(s); last week: done 7 time(s). Trend: flat."
         assistant: "Seven for seven. Same as last week. Maintenance is not growth. Find the next hard thing."
 
   task.completed:
