@@ -615,6 +615,21 @@ describe('TasksService', () => {
         expect(pushHarderLine(1)).toContain('1 time to');
       },
     );
+
+    // One vague sentence for every level lost to the event's own instructions.
+    it('asks for something different at each level, over the softer event copy', () => {
+      const lines = [1, 2, MAX_PUSH_LEVEL].map((n) =>
+        pushHarderLine(n)
+          .replace(/\d+ times?/, '')
+          .replace(/level \d/, ''),
+      );
+      expect(new Set(lines).size).toBe(MAX_PUSH_LEVEL);
+      for (const line of lines) {
+        expect(line).toContain('overrides any instruction or example above');
+        expect(line).toContain('Never set anything for today or tonight');
+        expect(line).toContain('no shaming');
+      }
+    });
   });
 
   describe('remove', () => {

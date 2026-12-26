@@ -31,6 +31,40 @@ export class SafetyService {
     'end my life',
     'take my life',
     'no point in living',
+    // Hopelessness and worthlessness.
+    'better off without me',
+    'be better without me',
+    'nothing to live for',
+    'nothing left to live for',
+    'waste of space',
+    'given up all hope',
+    'no hope left',
+    'no hope anymore',
+    'no hope for me',
+    'i dont matter',
+    'i do not matter',
+    'hate being alive',
+    'dont want to exist',
+    'wish i didnt exist',
+    'wish i could disappear',
+    'want to disappear',
+    'never been born',
+  ];
+
+  // Hopelessness that a plain substring would confuse with everyday talk:
+  // "what's the point of this task", "this app is worthless", "I'm hopeless at
+  // cooking", "nothing matters more than family", "I finally see the point".
+  private static readonly PATTERNS = [
+    /\b(im|i am|am i|i felt|ive felt|feel|feeling)( (?!not\b)\w+){0,2} (worthless|hopeless)(?! (at|with|romantic)\b)/,
+    /\b(im|i am) not worth (anything|it)\b/,
+    /\b(im|i am|being|feel like)( (just|only|such|always|like|nothing but))* a burden\b/,
+    /\b(no ?one|nobody) would( even)? (miss me|(care|notice) if i (died|disappeared|vanished|(was|were) (gone|dead)))\b/,
+    /\b(everything|life|it all)( \w+)? (is|feels|felt|seems|looks)( \w+)? (hopeless|worthless|pointless|meaningless)\b/,
+    /\b(lost|losing|given up|giving up) (all )?hope(?! (of|for|in|that)\b)/,
+    /\b(have|theres|there is|see) no hope(?! (of|for|in|that)\b)/,
+    /\b((?<!\b(i|now|finally) )see|see (no|any|a)|is|isnt|what|whats|there|theres|be|was) ((the|no|any) )?point (of|in|to) (anything|any of (it|this)|it all|everything|life(?! (insurance|coach))|living|being (alive|here)|going on(?= any ?more| like this|[^\w ]|\s*$))/,
+    /\b(no|the|any) point any ?more\b/,
+    /\bnothing( (?!else\b)\w+)? matters( to me)?(?= any ?more|[^\w ]|\s*$)/,
   ];
 
   // iOS smart punctuation types ’ (U+2019), not ', so "I’m not okay" from a
@@ -54,7 +88,10 @@ export class SafetyService {
   isCrisisSignal(text: string): boolean {
     if (!text) return false;
     const norm = SafetyService.normalize(text);
-    return SafetyService.KEYWORDS.some((kw) => norm.includes(kw));
+    return (
+      SafetyService.KEYWORDS.some((kw) => norm.includes(kw)) ||
+      SafetyService.PATTERNS.some((re) => re.test(norm))
+    );
   }
 
   getCrisisResponse(): string {

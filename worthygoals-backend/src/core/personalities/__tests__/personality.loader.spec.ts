@@ -35,6 +35,25 @@ describe('PersonalityLoader', () => {
     }
   });
 
+  // task_due asked for {{taskName}}, which nothing supplies, so the push asked
+  // the user "What task?". Only re_engage's job carries a payload.
+  it('notification templates only use values their job supplies', () => {
+    const loader = new PersonalityLoader();
+    loader.onModuleInit();
+
+    for (const p of loader.getAll()) {
+      for (const [event, def] of Object.entries(p.events)) {
+        if (!event.startsWith('notification.')) continue;
+        const used = JSON.stringify(def).match(/\{\{\w+\}\}|\w+=/g) ?? [];
+        const supplied =
+          event === 'notification.re_engage'
+            ? ['{{daysSince}}', 'daysSince=']
+            : [];
+        expect({ event, used }).toEqual({ event, used: supplied });
+      }
+    }
+  });
+
   it('throws on boot if an event still uses the old system_prompt key', () => {
     const loader = new PersonalityLoader();
     const legacy = (event: string) => `  ${event}:\n    instruction: "ok"\n`;

@@ -78,9 +78,20 @@ const MISS_LINE: Record<ExplanationReason, (title: string) => string> = {
 // pushLevel) that decrements, plus a control in the app.
 export const MAX_PUSH_LEVEL = 3;
 
+// What each level sounds like. A missed task and a done one both land here,
+// so every level says what to do with either.
+const PUSH_HARDER_STYLE = [
+  // 1
+  'Skip the comfort and the small talk. Say plainly what was missed (or done), then ask one question and no other: what one specific thing will they do tomorrow?',
+  // 2
+  'Open with the gap: what they said they would do and did not (or, if it is done, how far it still is from the goal). No reassurance, no thanks, no joke. Then tell them one specific thing to do tomorrow. Statements only: a reply with a question mark in it is wrong.',
+  // 3
+  'Open with the gap in one blunt sentence. No comfort, no praise, no thanks, no excuse accepted. Then make one concrete demand for tomorrow with a clock time (if the task is done, one small step up from today). Statements only: a reply with a question mark in it is wrong.',
+];
+
 /** Caller system line; the gateway places it after persona and memory. */
 export const pushHarderLine = (n: number): string =>
-  `The user has asked ${n} time${n === 1 ? '' : 's'} to be pushed harder on this goal: be more direct and cushion less. Never cruel, never shaming.`;
+  `The user has asked ${n} time${n === 1 ? '' : 's'} to be pushed harder on this goal (level ${n} of ${MAX_PUSH_LEVEL}). For this goal this overrides any instruction or example above to be gentle, normalise, reassure or ask what they did instead; do not reuse the shape of those examples. Reply like this: ${PUSH_HARDER_STYLE[n - 1]} Never set anything for today or tonight: you do not know how late it is for them. If you were not told what the task was, say "the task"; do not guess. Stay in your own voice. Speak about the task, never about who they are: no cruelty, no shaming, no verdict on their character.`;
 
 @Injectable()
 export class TasksService {
