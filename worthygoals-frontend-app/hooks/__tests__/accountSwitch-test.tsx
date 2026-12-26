@@ -57,7 +57,7 @@ const mountTabs = async () => {
 
 let auth: { current: ReturnType<typeof useAuth> };
 const signIn = () => act(() => auth.current.login('a@example.com'));
-const signOut = (options?: { accountDeleted?: boolean }) =>
+const signOut = (options?: { accountDeleted?: boolean; sessionEnded?: boolean }) =>
   act(() => auth.current.logout(options));
 
 beforeEach(async () => {
@@ -71,7 +71,7 @@ beforeEach(async () => {
   jest.clearAllMocks();
 });
 
-it.each([undefined, { accountDeleted: true }])(
+it.each([undefined, { accountDeleted: true }, { sessionEnded: true }])(
   'registers push and sends the zone again for the next account (%p)',
   async (options) => {
     await signIn();
@@ -95,7 +95,7 @@ it('makes no push call for a deleted account', async () => {
   expect(post).not.toHaveBeenCalled();
 });
 
-it.each([undefined, { accountDeleted: true }])(
+it.each([undefined, { accountDeleted: true }, { sessionEnded: true }])(
   'ignores answers that arrive after the account they were for has left (%p)',
   async (options) => {
     const late: (() => void)[] = [];

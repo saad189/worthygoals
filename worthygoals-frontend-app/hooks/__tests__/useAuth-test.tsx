@@ -12,7 +12,7 @@
 import React from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
-
+import { CanceledError } from 'axios';
 
 import userService from '@/services/UserService';
 import { authEmitter } from '@/core';
@@ -127,6 +127,20 @@ describe('useAuth.login', () => {
     });
 
     expect(result.current.isAuthenticated).toBe(false);
+  });
+
+  // The API client cancels the request when the refresh token is refused. It has
+  // no response, like an offline one, and today was drawn for a second.
+  it('does not open the app on a session the server has ended', async () => {
+    mockUserService.getProfile.mockRejectedValue(new CanceledError('Session expired, please log in again.'));
+
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await act(async () => {
+      await result.current.login('user@example.com').catch(() => undefined);
+    });
+
+    expect(result.current.isAuthenticated).toBe(false);
+    expect(mockReplace).not.toHaveBeenCalled();
   });
 
   it('routes a user with no profile to the profile step, still authenticated', async () => {

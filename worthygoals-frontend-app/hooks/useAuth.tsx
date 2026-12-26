@@ -6,6 +6,7 @@ import React, {
   useContext,
   useRef,
 } from "react";
+import { isCancel } from "axios";
 import Storage from "@/helpers/SecureStorageUtil";
 import { ID_TOKEN, ROUTE_NAMES, USER_LOCATION } from "@/constants";
 import { clearTokens, decodeJwtToken } from "@/helpers";
@@ -38,7 +39,8 @@ interface AuthContextProps {
   login: (email: string) => Promise<void>;
   /** `accountDeleted`: the account no longer exists server-side — skip the
    *  server calls and say so instead of "Signed out.".
-   *  `sessionEnded`: the server refused the session; the user didn't ask. */
+   *  `sessionEnded`: the server refused the session; the user didn't ask. It
+   *  would refuse the server calls too, so they are skipped. */
   logout: (options?: LogoutOptions) => Promise<void>;
   setAuthenticated: (value: boolean) => void;
   userProfile: Partial<UserModel> | null;
@@ -107,7 +109,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
       // session is fine. Treating it as fatal bounced signed-in users to the
       // sign-in screen whenever the API or its database had a bad moment.
       const status: number | undefined = error?.response?.status;
-      const serverDown = !error?.response || (status !== undefined && status >= 500);
+      // A cancelled request has no response either, but the API client cancels
+      // only when there is no session left: that opened today for a moment.
+      const serverDown =
+        !isCancel(error) && (!error?.response || (status !== undefined && status >= 500));
       if (!error?.isAxiosError || !serverDown) throw error;
       profile = (await getUserInStorage().catch(() => null)) ?? { email };
     }
@@ -163,8 +168,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     // token. Never blocking: the server-side row going stale is recoverable,
     // a user stuck signed in is not. A deleted account's tokens rows are
     // already gone with it, and its refresh token is revoked — the call could
-    // only fail.
-    if (accountDeleted) {
+    // only fail. So it could for a session the server has ended, and today
+    // stayed on screen while it was tried.
+    if (accountDeleted || sessionEnded) {
       forgetPushToken();
     } else {
       // One after the other: ending the session kills the refresh token the
