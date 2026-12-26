@@ -137,6 +137,56 @@ describe('WeeklyReviewService', () => {
       );
   });
 
+  // A goal made at noon was red the same afternoon. Days are the user's: in
+  // Karachi (UTC+5) Sunday Oct 4 ends at 19:00 UTC.
+  describe("a task on the user's today", () => {
+    const at = async (now: string, ...tasks: object[]) => {
+      usersService.findByAccountSub.mockResolvedValue({
+        id: USER_ID,
+        timezone: 'Asia/Karachi',
+      });
+      goalRepo.find.mockResolvedValue([{ id: 'g1', title: 'Swim', tasks }]);
+      jest.useFakeTimers({ now: new Date(now) });
+      const review = await service.getReview(USER_SUB);
+      jest.useRealTimers();
+      return review;
+    };
+    const open = (dueOn: string) => ({ dueOn, status: 'pending' });
+
+    it.each([
+      ['Sunday evening', '2026-10-04T18:59:00Z', ['2026-10-04']],
+      [
+        'Monday, with Sunday missed',
+        '2026-10-04T19:01:00Z',
+        ['2026-10-04', '2026-10-05'],
+      ],
+    ])('is not held against them while open: %s', async (_, now, days) => {
+      const review = await at(now, ...days.map(open));
+      expect(review.onTrackCount).toBe(1);
+      expect(review.goals[0]).toMatchObject({
+        danger: false,
+        commentary: 'Nothing to count yet. Today is still open.',
+      });
+      expect(gateway.chat).not.toHaveBeenCalled();
+    });
+
+    it('counts as missed from their midnight', async () => {
+      const day = await at('2026-10-06T18:59:00Z', open('2026-10-06'));
+      const night = await at('2026-10-06T19:01:00Z', open('2026-10-06'));
+      expect([day, night].map((r) => r.goals[0].danger)).toEqual([false, true]);
+    });
+
+    it('counts once it is answered', async () => {
+      const now = '2026-10-06T10:00:00Z';
+      const review = await at(now, {
+        dueOn: '2026-10-06',
+        status: 'skipped',
+        explanations: [{ createdAt: new Date(now), reason: 'forgot' }],
+      });
+      expect(review.goals[0].danger).toBe(true);
+    });
+  });
+
   it("resolves the goal's mentor and falls back to marcus when none is set", async () => {
     goalRepo.find.mockResolvedValue([
       goal('g3', 'lift', [completionAt(0)], {
@@ -180,7 +230,10 @@ describe('WeeklyReviewService', () => {
       ({
         id: 'g7',
         title: 'run',
-        tasks: [{ completions: [completionAt(0)], explanations }],
+        tasks: [
+          { status: 'completed', completions: [completionAt(0)] },
+          { status: 'skipped', explanations },
+        ],
       }) as any;
 
     it("counts this week's reasons, for the app and the mentor, never the words", async () => {
@@ -206,6 +259,18 @@ describe('WeeklyReviewService', () => {
       expect(JSON.stringify([review, request])).not.toContain('private');
     });
 
+    // The row read "1 skip: chose not to." for a task that was done after all.
+    it('forgets the skip of a task done after all', async () => {
+      const week = withSkips(skip('chose_not_to'));
+      week.tasks[1].status = 'completed';
+      goalRepo.find.mockResolvedValue([week]);
+      const review = await service.getReview(USER_SUB);
+      expect(review.goals[0].skipReasons?.chose_not_to).toBe(0);
+      expect(gateway.chat.mock.calls[0][0].messages.at(-1).content).toContain(
+        'skipped 0 time(s)',
+      );
+    });
+
     it('says nothing about reasons in a week without skips', async () => {
       goalRepo.find.mockResolvedValue([withSkips()]);
       await service.getReview(USER_SUB);
@@ -225,7 +290,10 @@ describe('WeeklyReviewService', () => {
         title: 'journal',
         mentor: { personalityId: 'lyra', name: 'Lyra' },
         tasks: [
-          { completions: [], explanations: [completionAt(0), completionAt(0)] },
+          {
+            status: 'skipped',
+            explanations: [completionAt(0), completionAt(0)],
+          },
         ],
       }) as any;
 

@@ -2,7 +2,11 @@ import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Goal } from 'src/database/models';
-import { ExplanationReason, GoalStatus } from 'src/common/constants';
+import {
+  ExplanationReason,
+  GoalStatus,
+  TaskStatus,
+} from 'src/common/constants';
 import { AiGatewayService } from 'src/core/ai/gateway/ai-gateway.service';
 import { UsersService } from '../users/users.service';
 import {
@@ -103,9 +107,8 @@ export class WeeklyReviewService {
           weekStart,
           weekEnd,
           lastWeekStart,
-          (goal.tasks ?? []).every(
-            (t) => t.dueOn && (t.dueOn < monday || t.dueOn > today),
-          ),
+          monday,
+          today,
         ),
       ),
     );
@@ -130,9 +133,11 @@ export class WeeklyReviewService {
     weekStart: Date,
     weekEnd: Date,
     lastWeekStart: Date,
-    noneDue: boolean,
+    monday: string,
+    today: string,
   ): Promise<GoalWeekRowDto> {
-    const completionDates = (goal.tasks ?? []).flatMap((t) =>
+    const tasks = goal.tasks ?? [];
+    const completionDates = tasks.flatMap((t) =>
       (t.completions ?? []).map((c) => new Date(c.createdAt)),
     );
 
@@ -145,7 +150,9 @@ export class WeeklyReviewService {
     ).length;
 
     // Explanations are the "Not today" answers — the misses the user owned up to.
-    const skips = (goal.tasks ?? [])
+    // A task done after all keeps its explanation, but is no longer a miss.
+    const skips = tasks
+      .filter((t) => t.status === TaskStatus.SKIPPED)
       .flatMap((t) => t.explanations ?? [])
       .filter((e) => inRange(new Date(e.createdAt), weekStart, weekEnd));
     const skipReasons: SkipReasonsDto = {
@@ -158,15 +165,29 @@ export class WeeklyReviewService {
     const delta = thisWeekCount - lastWeekCount;
     const trend: WeekTrend = delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat';
     // A goal whose days are still to come, or a monthly one: nothing was missed,
-    // and the personas are told to say that nothing got done.
+    // and the personas are told to say that nothing got done. An open task can
+    // still be done until its day is over: a goal made at noon was red by one.
+    // ponytail: an open one-off is moved to today every night (carryOverOneOffs)
+    // and its first day isn't kept, so it is never red until it is answered.
+    const openToday = tasks.filter(
+      (t) => t.dueOn === today && t.status === TaskStatus.PENDING,
+    );
+    const noneDue = tasks.every(
+      (t) =>
+        openToday.includes(t) ||
+        (t.dueOn && (t.dueOn < monday || t.dueOn > today)),
+    );
     const nothingDue = thisWeekCount === 0 && !skips.length && noneDue;
     const danger = thisWeekCount === 0 && !nothingDue;
 
     const personalityId = goal.mentor?.personalityId ?? DEFAULT_PERSONALITY;
     const mentorName = goal.mentor?.name ?? DEFAULT_MENTOR_NAME;
 
+    const nothingDueLine = openToday.length
+      ? 'Nothing to count yet. Today is still open.'
+      : 'Nothing has been due so far this week.';
     const commentary = nothingDue
-      ? 'Nothing has been due so far this week.'
+      ? nothingDueLine
       : await this.generateCommentary(
           userId,
           personalityId,
