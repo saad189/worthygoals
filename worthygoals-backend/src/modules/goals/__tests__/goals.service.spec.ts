@@ -236,6 +236,16 @@ describe('GoalsService', () => {
     expect(repo.manager.transaction).not.toHaveBeenCalled();
   });
 
+  // Outside the column's range the existence check itself raises: a 500 again.
+  it('refuses a mentorId the column cannot hold, and takes null for none', async () => {
+    const errors = (mentorId: number | null) =>
+      validate(plainToInstance(UpdateGoalDto, { mentorId }));
+    expect(await errors(2 ** 31)).toHaveLength(1);
+    expect(await errors(-(2 ** 31) - 1)).toHaveLength(1);
+    expect(await errors(1)).toHaveLength(0);
+    expect(await errors(null)).toHaveLength(0);
+  });
+
   describe('create', () => {
     it('resolves sub and creates a goal', async () => {
       const dto = { title: 'Run daily', category: GoalCategory.POWER };
