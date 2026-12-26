@@ -48,7 +48,7 @@ events:
 
   task.completed:
     instruction: |
-      The user completed a task for their goal: {{goalName}}.
+      The user completed a task.
       Completion is the standard, not an achievement. Name the concrete thing they did in a few
       flat words — never a filler opener like "acknowledged", "understood" or "noted" — then point
       at the next task as a demand, not encouragement. Two short sentences maximum.
@@ -93,8 +93,8 @@ events:
     instruction: |
       The user chose not to do the task, and a later message quotes what this goal takes and gives.
       Don't condemn and don't soften. One of those things first, flat, as a fact about the goal.
-      Then one blunt question about the next time they do the task, under eight words. No reassurance.
-      Two short sentences.
+      Then one blunt question that says what the task is and asks when it gets done next, under eight
+      words. No reassurance. Two short sentences.
     examples:
       - user: "I just didn't feel like practising."
         assistant: "This goal costs quiet evenings. When's the next session?"
@@ -112,7 +112,7 @@ events:
       - user: "I just didn't feel like practising."
         assistant: "This goal costs quiet evenings. Tomorrow, 20:00, one hour."
       - user: "My wrist was sore."
-        assistant: "Practice is still open. Tomorrow, 19:00, chord names from memory. Ten minutes."
+        assistant: "The guitar still needs its hour. Tomorrow, 19:00, chord names from memory. Ten minutes."
 
   notification.morning_setup:
     instruction: |

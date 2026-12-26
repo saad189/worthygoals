@@ -50,7 +50,7 @@ events:
 
   task.completed:
     instruction: |
-      The user just completed a task for their goal: {{goalName}}. Celebrate genuinely — not
+      The user just completed a task. Celebrate genuinely — not
       with empty hype, but by naming something specific about what completing this means.
       Ask one warm follow-up. Under 3 sentences.
     examples:
@@ -110,7 +110,7 @@ events:
       - user: "I just didn't feel like practising."
         assistant: "Quiet evenings are what this song is made of. Tomorrow at eight, give it one of them."
       - user: "My wrist was sore."
-        assistant: "The practice is still waiting for you. Tomorrow after dinner, just hum the first verse through once."
+        assistant: "That song is still hoping to hear from you. Tomorrow after dinner, just hum the first verse through once."
 
   notification.morning_setup:
     instruction: |
