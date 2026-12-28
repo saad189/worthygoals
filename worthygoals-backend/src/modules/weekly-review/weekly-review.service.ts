@@ -30,7 +30,7 @@ import {
  * unavailable so the weekly review always renders. `none` is a week with zero
  * completions: 0-vs-0 is trend `flat`, and Lyra's flat line ("A steady week")
  * was shown on a goal with nothing done and two skips (QA-34). `soFar` is a
- * running week with fewer than the whole of last week. These answer
+ * running week that the whole of last week can't be held against yet. These answer
  * someone who may be in a bad week without a model to notice it, so they talk
  * about the count, never about the person. `personalityId === slug` on
  * the WG roster, so the same id drives the YAML persona and the frontend avatar.
@@ -168,12 +168,10 @@ export class WeeklyReviewService {
     );
 
     const inRange = (d: Date, lo: Date, hi: Date) => d >= lo && d < hi;
-    const thisWeekCount = completionDates.filter((d) =>
-      inRange(d, weekStart, weekEnd),
-    ).length;
-    const lastWeekCount = completionDates.filter((d) =>
-      inRange(d, lastWeekStart, weekStart),
-    ).length;
+    const count = (lo: Date, hi: Date) =>
+      completionDates.filter((d) => inRange(d, lo, hi)).length;
+    const thisWeekCount = count(weekStart, weekEnd);
+    const lastWeekCount = count(lastWeekStart, weekStart);
 
     // The mentor is told days: "3 times" of "Write 10 songs" came back as three
     // songs, and two tasks done in one day as two days.
@@ -197,8 +195,6 @@ export class WeeklyReviewService {
     };
     for (const { reason } of skips) skipReasons[reason]++;
 
-    const delta = thisWeekCount - lastWeekCount;
-    const trend: WeekTrend = delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat';
     // A goal whose days are still to come, or a monthly one: nothing was missed,
     // and the personas are told to say that nothing got done. An open task can
     // still be done until its day is over: a goal made at noon was red by one.
@@ -223,6 +219,21 @@ export class WeeklyReviewService {
     );
     const nothingDue = thisWeekCount === 0 && !skips.length && noneDue;
     const danger = thisWeekCount === 0 && !nothingDue;
+
+    // The week so far against last week up to the same day: two days by Tuesday
+    // read "-1" against a whole week of three. Nor is it down for what can still
+    // be done today, or every morning would start with a "-1".
+    const midnight = (day: string) => zonedMidnight(day, timezone);
+    const lastToday = addDays(today, -7);
+    const untilToday =
+      count(weekStart, midnight(today)) -
+      count(lastWeekStart, midnight(lastToday));
+    const onToday =
+      count(midnight(today), weekEnd) -
+      count(midnight(lastToday), midnight(addDays(lastToday, 1)));
+    const delta =
+      untilToday + Math.max(onToday, Math.min(0, onToday + openToday.length));
+    const trend: WeekTrend = delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat';
 
     // An overdue one-off counts: the hourly job moves it to today. That job also
     // adds the next row of a habit, so the newest one is asked when that will
@@ -300,10 +311,16 @@ export class WeeklyReviewService {
     moreThisWeek: boolean,
     daysLeft: number,
   ): Promise<string> {
+    // The whole of last week is told, so only where that is fair and says what
+    // the card says. Two days by Tuesday are not one less than a whole week of
+    // three, and the card counts tasks, against the same days of last week:
+    // "same as last week" must not stand under its "+1".
+    const by = daysThisWeek - daysLastWeek;
+    const comparable = by === delta && !(daysLeft > 0 && by < 0);
     const key =
       daysThisWeek === 0
         ? 'none'
-        : daysLeft > 0 && trend === 'down'
+        : !comparable && (daysLeft > 0 || openToday)
           ? 'soFar'
           : trend;
     const fallback =
@@ -316,13 +333,9 @@ export class WeeklyReviewService {
       .join(', ');
 
     // With the difference: 3 against 1 was told "one more than last week".
-    const by = daysThisWeek - daysLastWeek;
-    // Two days by Tuesday are not one less than a whole week of three. And the
-    // card counts tasks: "same as last week" must not stand under its "+1".
-    const lastWeek =
-      by !== delta || (daysLeft > 0 && by < 0)
-        ? '.'
-        : `; last week: done on ${daysLastWeek} day(s). Trend: ${trend}${by ? ` by ${Math.abs(by)}` : ''}.`;
+    const lastWeek = comparable
+      ? `; last week: done on ${daysLastWeek} day(s). Trend: ${trend}${by ? ` by ${Math.abs(by)}` : ''}.`
+      : '.';
     const summary =
       `Goal: ${goalTitle}. This week: whole task done on ${daysThisWeek} day(s), ` +
       `skipped ${skipsThisWeek} time(s)${lastWeek}` +

@@ -186,6 +186,73 @@ describe('WeeklyReviewService', () => {
       expect(await line('2026-10-11T10:00:00Z')).toMatch(/Fewer/);
     });
 
+    // Days are Karachi's: Mon Sep 28 – Sun Oct 4, then Mon Oct 5 – Sun Oct 11.
+    const noon = (day: string) => `2026-${day}T07:00Z`;
+    const every = ['09-28', '09-29', '09-30', '10-01', '10-02', '10-03'];
+    const open = (dueOn: string, id = 'open') => ({
+      id,
+      status: 'pending',
+      repeatFrequency: 'daily',
+      dueOn: `2026-${dueOn}`,
+    });
+
+    // The card read "-1" and pointed down on a Tuesday with nothing missed.
+    it.each([
+      // on, done, last week, still open today, change
+      ['Tuesday, both done', '10-06', ['10-05', '10-06'], every, 0, 0],
+      ['Tuesday, today open', '10-06', ['10-05'], every, 1, 0],
+      ['Tuesday, today skipped', '10-06', ['10-05'], every, 0, -1],
+      ['Wednesday, Tuesday missed', '10-07', ['10-05', '10-07'], every, 0, -1],
+      ['the same, today open', '10-07', ['10-05'], every, 1, -1],
+      ['ahead', '10-06', ['10-05', '10-06'], ['09-29', '10-02'], 0, 1],
+      ['ahead, one more open', '10-06', ['10-05', '10-06'], ['09-28'], 1, 1],
+      ['one of two done', '10-05', ['10-05'], ['09-28', '09-28'], 1, 0],
+      ['one of two skipped', '10-05', [], ['09-28', '09-28'], 1, -1],
+      ['Sunday, over', '10-11', ['10-05'], [...every, '10-04'], 0, -6],
+      ['Sunday, today open', '10-11', ['10-05'], [...every, '10-04'], 1, -5],
+    ])(
+      'sets %s against the same days of last week',
+      async (_, on, done, last, openToday, change) => {
+        const { row } = await told(
+          noon(on),
+          [...done, ...last].map(noon),
+          {},
+          ...Array.from({ length: openToday }, () => open(on)),
+        );
+        expect(row.delta).toBe(change);
+        expect(row.trend).toBe(['down', 'flat', 'up'][Math.sign(change) + 1]);
+        expect(row.lastWeekCount).toBe(last.length);
+      },
+    );
+
+    it("takes the same days from the user's midnights", async () => {
+      // Done at 12:30 on Monday, and last week at 00:30 on Tuesday.
+      const done = ['2026-10-05T07:30Z', '2026-09-28T19:30Z'];
+      const change = async (now: string) => (await told(now, done)).row.delta;
+      expect(await change('2026-10-05T18:59:00Z')).toBe(1);
+      expect(await change('2026-10-05T19:01:00Z')).toBe(0);
+    });
+
+    // Level or ahead by Tuesday is not yet "same as" or "more than last week".
+    it.each([
+      ['level', '10-06', ['10-05', '10-06'], every, 0],
+      ['ahead', '10-06', ['10-05', '10-06'], ['09-29', '10-01', '10-02'], 0],
+      ['Sunday, today open', '10-11', ['10-05'], ['09-28', '10-04'], 1],
+    ])(
+      'leaves the rest of last week out: %s',
+      async (_, on, done, last, openToday) => {
+        gateway.chat.mockRejectedValue(new Error('model down'));
+        const { row, prompt } = await told(
+          noon(on),
+          [...done, ...last].map(noon),
+          {},
+          ...Array.from({ length: openToday }, () => open(on)),
+        );
+        expect(row.commentary).toMatch(/week is not over/);
+        expect(prompt).not.toContain('last week: done');
+      },
+    );
+
     // A weekly goal done on Monday was asked for again before Sunday.
     it.each([
       ['daily', undefined, false],
