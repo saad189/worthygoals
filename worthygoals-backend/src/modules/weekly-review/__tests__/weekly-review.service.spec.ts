@@ -119,34 +119,97 @@ describe('WeeklyReviewService', () => {
     expect(more).toMatch(/done on 1 day\(s\), skipped 0 time\(s\)\.$/);
   });
 
-  // On a Tuesday, 2 days of 2 against 3 last week: "One less than last week.
-  // Hit four days next week." Karachi is UTC+5, so Sunday starts at 19:00Z.
-  it.each([
-    ['Tuesday', '2026-10-06T10:00:00Z', '5 day(s) of it are left', false],
-    ['Saturday', '2026-10-10T18:59:00Z', '1 day(s) of it are left', false],
-    ['Sunday', '2026-10-10T19:01:00Z', null, true],
-  ])('knows on %s whether the week is over', async (_, now, left, down) => {
-    jest.useFakeTimers({ now: new Date(now) });
-    usersService.findByAccountSub.mockResolvedValue({
-      id: USER_ID,
-      timezone: 'Asia/Karachi',
+  describe('before Sunday', () => {
+    // Karachi is UTC+5: Tuesday Oct 6 runs from 19:00Z to 19:00Z.
+    const told = async (now: string, doneAt: string[], task: object = {}) => {
+      jest.useFakeTimers({ now: new Date(now) });
+      usersService.findByAccountSub.mockResolvedValue({
+        id: USER_ID,
+        timezone: 'Asia/Karachi',
+      });
+      goalRepo.find.mockResolvedValue([
+        {
+          id: 'g1',
+          title: 'Walk',
+          tasks: [
+            {
+              status: 'completed',
+              repeatFrequency: 'daily',
+              dueOn: '2026-10-05',
+              completions: doneAt.map((d) => ({ createdAt: new Date(d) })),
+              ...task,
+            },
+          ],
+        },
+      ]);
+      const [row] = (await service.getReview(USER_SUB)).goals;
+      jest.useRealTimers();
+      return {
+        row,
+        prompt: JSON.stringify(gateway.chat.mock.lastCall[0].messages),
+      };
+    };
+    const threeThenOne = [
+      '2026-09-29T10:00Z',
+      '2026-09-30T10:00Z',
+      '2026-10-01T10:00Z',
+      '2026-10-05T10:00Z',
+    ];
+
+    // On a Tuesday, 2 days of 2 against 3 last week: "One less than last week.
+    // Hit four days next week."
+    it.each([
+      ['Tuesday', '2026-10-06T10:00:00Z', '5 day(s) of it are left', false],
+      ['Saturday', '2026-10-10T18:59:00Z', '1 day(s) of it are left', false],
+      ['Sunday', '2026-10-10T19:01:00Z', null, true],
+    ])('knows on %s whether the week is over', async (_, now, left, down) => {
+      const { prompt } = await told(now, threeThenOne);
+      expect(prompt.includes('This week is not over')).toBe(left !== null);
+      if (left) expect(prompt).toContain(left);
+      expect(
+        prompt.includes('last week: done on 3 day(s). Trend: down by 2.'),
+      ).toBe(down);
     });
-    const done = ['2026-09-29', '2026-09-30', '2026-10-01', '2026-10-05'];
-    goalRepo.find.mockResolvedValue([
-      goal(
-        'g1',
-        'Walk',
-        done.map((d) => ({ createdAt: new Date(`${d}T10:00:00Z`) })),
-      ),
-    ]);
-    await service.getReview(USER_SUB);
-    jest.useRealTimers();
-    const messages = JSON.stringify(gateway.chat.mock.calls[0][0].messages);
-    expect(messages.includes('This week is not over')).toBe(left !== null);
-    if (left) expect(messages).toContain(left);
-    expect(
-      messages.includes('last week: done on 3 day(s). Trend: down by 2.'),
-    ).toBe(down);
+
+    it('has no line about fewer than last week when the model is down', async () => {
+      gateway.chat.mockRejectedValue(new Error('model down'));
+      const line = async (now: string) =>
+        (await told(now, threeThenOne)).row.commentary;
+      expect(await line('2026-10-06T10:00:00Z')).toMatch(/week is not over/);
+      expect(await line('2026-10-11T10:00:00Z')).toMatch(/Fewer/);
+    });
+
+    // A weekly goal done on Monday was asked for again before Sunday.
+    it.each([
+      ['daily', undefined, false],
+      ['weekly', undefined, true],
+      ['weekly', [1, 2], true],
+      ['weekly', [1, 5], false],
+      ['monthly', undefined, true],
+      ['none', undefined, true],
+    ])(
+      'knows when a %s task (%p) done on Monday is done for the week',
+      async (repeatFrequency, repeatDays, doneForNow) => {
+        const { prompt } = await told(
+          '2026-10-07T10:00:00Z',
+          ['2026-10-05T10:00Z'],
+          { repeatFrequency, repeatDays },
+        );
+        expect(prompt.includes('nothing more of this goal is due')).toBe(
+          doneForNow,
+        );
+        expect(prompt.includes('to the rest of this week')).toBe(!doneForNow);
+      },
+    );
+
+    it("counts the user's days, not UTC's", async () => {
+      // 00:30 and 10:30 on the same Tuesday in Karachi.
+      const { prompt } = await told('2026-10-06T10:00:00Z', [
+        '2026-10-05T19:30Z',
+        '2026-10-06T05:30Z',
+      ]);
+      expect(prompt).toContain('done on 1 day(s)');
+    });
   });
 
   it('answers a title that reads as a crisis with the help lines, not a mentor', async () => {

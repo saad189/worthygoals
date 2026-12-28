@@ -10,6 +10,7 @@ import {
 } from 'src/common/constants';
 import { AiGatewayService } from 'src/core/ai/gateway/ai-gateway.service';
 import { SafetyService } from 'src/core/safety/safety.service';
+import { nextDueOn } from '../tasks/task-chain';
 import { UsersService } from '../users/users.service';
 import {
   addDays,
@@ -28,29 +29,33 @@ import {
  * Per-mentor fallback commentary, keyed by trend, used when the AI path is
  * unavailable so the weekly review always renders. `none` is a week with zero
  * completions: 0-vs-0 is trend `flat`, and Lyra's flat line ("A steady week")
- * was shown on a goal with nothing done and two skips (QA-34). These answer
+ * was shown on a goal with nothing done and two skips (QA-34). `soFar` is a
+ * running week with fewer than the whole of last week. These answer
  * someone who may be in a bad week without a model to notice it, so they talk
  * about the count, never about the person. `personalityId === slug` on
  * the WG roster, so the same id drives the YAML persona and the frontend avatar.
  */
-const FALLBACK: Record<string, Record<WeekTrend | 'none', string>> = {
+const FALLBACK: Record<string, Record<WeekTrend | 'none' | 'soFar', string>> = {
   marcus: {
     none: 'Nothing done this week. Begin small.',
     up: 'More than last week. Hold the line.',
     flat: 'Steady. Steadiness is its own discipline.',
     down: 'Fewer than last week. Begin with the next one.',
+    soFar: 'Some of it is done, and the week is not over.',
   },
   lyra: {
     none: "This one hasn't had a day this week. No verdict — just pick one small start.",
     up: 'You showed up more this week — feel that.',
     flat: 'A steady week. That counts too.',
     down: 'A quieter week. Be gentle, then begin again.',
+    soFar: 'You showed up, and the week is still open.',
   },
   goggs: {
     none: 'ZERO THIS WEEK. ONE REP CHANGES THAT.',
     up: 'MORE REPS. KEEP STACKING.',
     flat: 'SAME AS LAST WEEK. BUILD ON IT.',
     down: 'FEWER THAN LAST WEEK. THE NEXT REP COUNTS.',
+    soFar: "REPS ON THE BOARD. WEEK ISN'T OVER.",
   },
 };
 
@@ -73,11 +78,15 @@ const OPEN_LINE =
   'A task of this goal is still open today and can still be done. Say that nothing got done so far, and point them to today, not to next week.';
 
 /**
- * Caller system line before Sunday: the personas review "at week's end", and
- * told someone on a Tuesday to hit four days next week.
+ * Caller system lines before Sunday: the personas review "at week's end", and
+ * told someone on a Tuesday to hit four days next week. A weekly goal done on
+ * Monday has nothing more to give, though: "complete the task before the week
+ * is done."
  */
 const weekLine = (daysLeft: number) =>
   `This week is not over: ${daysLeft} day(s) of it are left after today. Speak of the week "so far", and point them to the rest of this week, not to next week.`;
+const DONE_FOR_NOW_LINE =
+  'This week is not over, but nothing more of this goal is due in it. Do not ask for more this week, never say that it is still to be done or not enough, and look ahead only to the next time it comes round.';
 
 /** Caller system line, sent only when there are reasons to answer. */
 const REASONS_LINE =
@@ -215,6 +224,18 @@ export class WeeklyReviewService {
     const nothingDue = thisWeekCount === 0 && !skips.length && noneDue;
     const danger = thisWeekCount === 0 && !nothingDue;
 
+    // Its next row may not be there yet: the hourly job adds it.
+    const sunday = addDays(monday, 6);
+    const moreThisWeek = tasks.some(
+      (t) =>
+        t.dueOn &&
+        ((t.status === TaskStatus.PENDING &&
+          t.dueOn >= today &&
+          t.dueOn <= sunday) ||
+          (t.repeatFrequency !== TaskRepeatFrequency.NONE &&
+            nextDueOn(t.dueOn, t, addDays(today, 1)) <= sunday)),
+    );
+
     const personalityId = goal.mentor?.personalityId ?? DEFAULT_PERSONALITY;
     const mentorName = goal.mentor?.name ?? DEFAULT_MENTOR_NAME;
 
@@ -237,8 +258,10 @@ export class WeeklyReviewService {
             skips.length,
             skipReasons,
             trend,
+            delta,
             openToday.length > 0,
-            (Date.parse(addDays(monday, 6)) - Date.parse(today)) / 86_400_000,
+            moreThisWeek,
+            (Date.parse(sunday) - Date.parse(today)) / 86_400_000,
           );
 
     return {
@@ -266,10 +289,17 @@ export class WeeklyReviewService {
     skipsThisWeek: number,
     skipReasons: SkipReasonsDto,
     trend: WeekTrend,
+    delta: number,
     openToday: boolean,
+    moreThisWeek: boolean,
     daysLeft: number,
   ): Promise<string> {
-    const key = daysThisWeek === 0 ? 'none' : trend;
+    const key =
+      daysThisWeek === 0
+        ? 'none'
+        : daysLeft > 0 && trend === 'down'
+          ? 'soFar'
+          : trend;
     const fallback =
       FALLBACK[personalityId]?.[key] ?? FALLBACK[DEFAULT_PERSONALITY][key];
 
@@ -281,11 +311,10 @@ export class WeeklyReviewService {
 
     // With the difference: 3 against 1 was told "one more than last week".
     const by = daysThisWeek - daysLastWeek;
-    const direction = by > 0 ? 'up' : by < 0 ? 'down' : 'flat';
     // Two days by Tuesday are not one less than a whole week of three. And the
     // card counts tasks: "same as last week" must not stand under its "+1".
     const lastWeek =
-      direction !== trend || (daysLeft > 0 && by < 0)
+      by !== delta || (daysLeft > 0 && by < 0)
         ? '.'
         : `; last week: done on ${daysLastWeek} day(s). Trend: ${trend}${by ? ` by ${Math.abs(by)}` : ''}.`;
     const summary =
@@ -307,7 +336,14 @@ export class WeeklyReviewService {
           ...(openToday && daysThisWeek === 0
             ? [{ role: 'system' as const, content: OPEN_LINE }]
             : daysLeft > 0
-              ? [{ role: 'system' as const, content: weekLine(daysLeft) }]
+              ? [
+                  {
+                    role: 'system' as const,
+                    content: moreThisWeek
+                      ? weekLine(daysLeft)
+                      : DONE_FOR_NOW_LINE,
+                  },
+                ]
               : []),
           { role: 'user', content: summary },
         ],
