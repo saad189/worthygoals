@@ -86,7 +86,7 @@ const OPEN_LINE =
 const weekLine = (daysLeft: number) =>
   `This week is not over: ${daysLeft} day(s) of it are left after today. Speak of the week "so far", and point them to the rest of this week, not to next week.`;
 const DONE_FOR_NOW_LINE =
-  'This week is not over, but nothing more of this goal is due in it. Do not ask for more this week, never say that it is still to be done or not enough, and look ahead only to the next time it comes round.';
+  'This week is not over, but nothing more of this goal is due in it. Do not ask for more this week, and never say that it is still to be done or not enough. If it comes round again, look ahead only to that.';
 
 /** Caller system line, sent only when there are reasons to answer. */
 const REASONS_LINE =
@@ -224,17 +224,23 @@ export class WeeklyReviewService {
     const nothingDue = thisWeekCount === 0 && !skips.length && noneDue;
     const danger = thisWeekCount === 0 && !nothingDue;
 
-    // Its next row may not be there yet: the hourly job adds it.
+    // An overdue one-off counts: the hourly job moves it to today. That job also
+    // adds the next row of a habit, so the newest one is asked when that will
+    // be. Not an older one: a pause or a delete has moved the days since.
     const sunday = addDays(monday, 6);
-    const moreThisWeek = tasks.some(
-      (t) =>
-        t.dueOn &&
-        ((t.status === TaskStatus.PENDING &&
-          t.dueOn >= today &&
+    const followed = new Set(tasks.map((t) => t.parentTaskId));
+    const moreThisWeek = tasks.some((t) => {
+      if (!t.dueOn) return false;
+      const repeats = t.repeatFrequency !== TaskRepeatFrequency.NONE;
+      return (
+        (t.status === TaskStatus.PENDING &&
+          (t.dueOn >= today || !repeats) &&
           t.dueOn <= sunday) ||
-          (t.repeatFrequency !== TaskRepeatFrequency.NONE &&
-            nextDueOn(t.dueOn, t, addDays(today, 1)) <= sunday)),
-    );
+        (repeats &&
+          !followed.has(t.id) &&
+          nextDueOn(t.dueOn, t, addDays(today, 1)) <= sunday)
+      );
+    });
 
     const personalityId = goal.mentor?.personalityId ?? DEFAULT_PERSONALITY;
     const mentorName = goal.mentor?.name ?? DEFAULT_MENTOR_NAME;

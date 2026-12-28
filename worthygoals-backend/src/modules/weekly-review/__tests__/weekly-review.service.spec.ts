@@ -121,7 +121,12 @@ describe('WeeklyReviewService', () => {
 
   describe('before Sunday', () => {
     // Karachi is UTC+5: Tuesday Oct 6 runs from 19:00Z to 19:00Z.
-    const told = async (now: string, doneAt: string[], task: object = {}) => {
+    const told = async (
+      now: string,
+      doneAt: string[],
+      task: object = {},
+      ...others: object[]
+    ) => {
       jest.useFakeTimers({ now: new Date(now) });
       usersService.findByAccountSub.mockResolvedValue({
         id: USER_ID,
@@ -133,12 +138,14 @@ describe('WeeklyReviewService', () => {
           title: 'Walk',
           tasks: [
             {
+              id: 't1',
               status: 'completed',
               repeatFrequency: 'daily',
               dueOn: '2026-10-05',
               completions: doneAt.map((d) => ({ createdAt: new Date(d) })),
               ...task,
             },
+            ...others,
           ],
         },
       ]);
@@ -201,6 +208,47 @@ describe('WeeklyReviewService', () => {
         expect(prompt.includes('to the rest of this week')).toBe(!doneForNow);
       },
     );
+
+    const wednesday = async (task: object, ...others: object[]) =>
+      (
+        await told(
+          '2026-10-07T10:00:00Z',
+          ['2026-10-05T10:00Z'],
+          task,
+          ...others,
+        )
+      ).prompt.includes('to the rest of this week');
+
+    it('looks only at the newest day of a habit', async () => {
+      const weekly = { repeatFrequency: 'weekly', status: 'completed' };
+      const next = { ...weekly, status: 'pending', dueOn: '2026-10-12' };
+      // Resumed on Monday; before the pause it fell on Fridays.
+      expect(
+        await wednesday(
+          { ...weekly, parentTaskId: 't0' },
+          { ...weekly, id: 't0', dueOn: '2026-09-25' },
+          { ...next, id: 't2', parentTaskId: 't1' },
+        ),
+      ).toBe(false);
+      // Mondays and Fridays, with this Friday deleted.
+      expect(
+        await wednesday(
+          { ...weekly, repeatDays: [1, 5] },
+          { ...next, repeatDays: [1, 5], id: 't2', parentTaskId: 't1' },
+        ),
+      ).toBe(false);
+    });
+
+    it.each([
+      ['open on Thursday', '2026-10-08', true],
+      ['open next Monday', '2026-10-12', false],
+      ["yesterday's, before the job", '2026-10-06', true],
+    ])('counts another one-off: %s', async (_, dueOn, more) => {
+      const oneOff = { id: 't2', repeatFrequency: 'none', status: 'pending' };
+      expect(
+        await wednesday({ repeatFrequency: 'none' }, { ...oneOff, dueOn }),
+      ).toBe(more);
+    });
 
     it("counts the user's days, not UTC's", async () => {
       // 00:30 and 10:30 on the same Tuesday in Karachi.
