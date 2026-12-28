@@ -99,21 +99,54 @@ describe('WeeklyReviewService', () => {
     expect(review.totalGoals).toBe(1);
   });
 
-  // "3 time(s)" of "Write 10 songs" came back as three songs.
-  it('tells the model days, or times when two were done in one day', async () => {
-    const mentor = { personalityId: 'lyra', name: 'Lyra' };
+  // "3 time(s)" of "Write 10 songs" came back as three songs, and two tasks
+  // done in one day as two days.
+  it('tells the model on how many days, however many were done in one', async () => {
+    const [now, before] = [completionAt(0), completionAt(7)];
     goalRepo.find.mockResolvedValue([
-      goal('g1', 'Write 10 songs', [completionAt(0), completionAt(7)], mentor),
-      goal('g2', 'Run', [completionAt(0), completionAt(0)], mentor),
+      goal('g1', 'Write 10 songs', [now, now, before, before]),
+      goal('g2', 'Write 10 songs', [now, now, before]),
     ]);
-    await service.getReview(USER_SUB);
-    const [days, times] = gateway.chat.mock.calls.map(
+    const { goals } = await service.getReview(USER_SUB);
+    expect(goals.map((g) => g.delta)).toEqual([0, 1]);
+    const [same, more] = gateway.chat.mock.calls.map(
       ([request]: any) => request.messages.at(-1).content,
     );
-    expect(days).toContain(
-      'done on 1 day(s), skipped 0 time(s); last week: done on 1 day(s).',
+    expect(same).toMatch(
+      /done on 1 day\(s\), skipped 0 time\(s\); last week: done on 1 day\(s\)\. Trend: flat\.$/,
     );
-    expect(times).toContain('done 2 time(s), skipped');
+    // The card says +1: not "the same as last week".
+    expect(more).toMatch(/done on 1 day\(s\), skipped 0 time\(s\)\.$/);
+  });
+
+  // On a Tuesday, 2 days of 2 against 3 last week: "One less than last week.
+  // Hit four days next week." Karachi is UTC+5, so Sunday starts at 19:00Z.
+  it.each([
+    ['Tuesday', '2026-10-06T10:00:00Z', '5 day(s) of it are left', false],
+    ['Saturday', '2026-10-10T18:59:00Z', '1 day(s) of it are left', false],
+    ['Sunday', '2026-10-10T19:01:00Z', null, true],
+  ])('knows on %s whether the week is over', async (_, now, left, down) => {
+    jest.useFakeTimers({ now: new Date(now) });
+    usersService.findByAccountSub.mockResolvedValue({
+      id: USER_ID,
+      timezone: 'Asia/Karachi',
+    });
+    const done = ['2026-09-29', '2026-09-30', '2026-10-01', '2026-10-05'];
+    goalRepo.find.mockResolvedValue([
+      goal(
+        'g1',
+        'Walk',
+        done.map((d) => ({ createdAt: new Date(`${d}T10:00:00Z`) })),
+      ),
+    ]);
+    await service.getReview(USER_SUB);
+    jest.useRealTimers();
+    const messages = JSON.stringify(gateway.chat.mock.calls[0][0].messages);
+    expect(messages.includes('This week is not over')).toBe(left !== null);
+    if (left) expect(messages).toContain(left);
+    expect(
+      messages.includes('last week: done on 3 day(s). Trend: down by 2.'),
+    ).toBe(down);
   });
 
   it('answers a title that reads as a crisis with the help lines, not a mentor', async () => {
@@ -379,8 +412,10 @@ describe('WeeklyReviewService', () => {
     });
 
     it('says nothing about reasons in a week without skips', async () => {
+      jest.useFakeTimers({ now: new Date('2026-10-04T12:00:00Z') }); // Sunday
       goalRepo.find.mockResolvedValue([withSkips()]);
       await service.getReview(USER_SUB);
+      jest.useRealTimers();
       expect(gateway.chat.mock.calls[0][0].messages).toEqual([
         { role: 'system', content: expect.stringContaining('is one day') },
         { role: 'user', content: expect.stringMatching(/Trend: up by 1\.$/) },

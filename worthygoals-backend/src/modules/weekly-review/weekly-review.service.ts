@@ -72,6 +72,13 @@ const COUNTS_LINE =
 const OPEN_LINE =
   'A task of this goal is still open today and can still be done. Say that nothing got done so far, and point them to today, not to next week.';
 
+/**
+ * Caller system line before Sunday: the personas review "at week's end", and
+ * told someone on a Tuesday to hit four days next week.
+ */
+const weekLine = (daysLeft: number) =>
+  `This week is not over: ${daysLeft} day(s) of it are left after today. Speak of the week "so far", and point them to the rest of this week, not to next week.`;
+
 /** Caller system line, sent only when there are reasons to answer. */
 const REASONS_LINE =
   'The summary ends with the reasons the user gave for the skips. Let your reply answer that pattern, in plain words and without blame: "couldn\'t" means something got in their way, not a lack of will; "forgot" means it slipped their mind; "chose not to" means they decided it.';
@@ -159,14 +166,14 @@ export class WeeklyReviewService {
       inRange(d, lastWeekStart, weekStart),
     ).length;
 
-    // "3 times" of "Write 10 songs" was told as three songs; "on 3 days" is not.
-    // Two tasks done in one day are two times, though, not two days.
-    const counted = completionDates.filter((d) =>
-      inRange(d, lastWeekStart, weekEnd),
-    );
-    const oneADay =
-      new Set(counted.map((d) => localDay(timezone, d))).size ===
-      counted.length;
+    // The mentor is told days: "3 times" of "Write 10 songs" came back as three
+    // songs, and two tasks done in one day as two days.
+    const daysIn = (lo: Date, hi: Date) =>
+      new Set(
+        completionDates
+          .filter((d) => inRange(d, lo, hi))
+          .map((d) => localDay(timezone, d)),
+      ).size;
 
     // Explanations are the "Not today" answers — the misses the user owned up to.
     // A task done after all keeps its explanation, but is no longer a miss.
@@ -225,13 +232,13 @@ export class WeeklyReviewService {
             userId,
             personalityId,
             goal.title,
-            thisWeekCount,
-            lastWeekCount,
+            daysIn(weekStart, weekEnd),
+            daysIn(lastWeekStart, weekStart),
             skips.length,
             skipReasons,
             trend,
             openToday.length > 0,
-            oneADay,
+            (Date.parse(addDays(monday, 6)) - Date.parse(today)) / 86_400_000,
           );
 
     return {
@@ -254,15 +261,15 @@ export class WeeklyReviewService {
     userId: number,
     personalityId: string,
     goalTitle: string,
-    thisWeekCount: number,
-    lastWeekCount: number,
+    daysThisWeek: number,
+    daysLastWeek: number,
     skipsThisWeek: number,
     skipReasons: SkipReasonsDto,
     trend: WeekTrend,
     openToday: boolean,
-    oneADay: boolean,
+    daysLeft: number,
   ): Promise<string> {
-    const key = thisWeekCount === 0 ? 'none' : trend;
+    const key = daysThisWeek === 0 ? 'none' : trend;
     const fallback =
       FALLBACK[personalityId]?.[key] ?? FALLBACK[DEFAULT_PERSONALITY][key];
 
@@ -272,12 +279,18 @@ export class WeeklyReviewService {
       .map((r) => `${REASON_WORDS[r]}: ${skipReasons[r]}`)
       .join(', ');
 
-    const done = (n: number) => (oneADay ? `on ${n} day(s)` : `${n} time(s)`);
     // With the difference: 3 against 1 was told "one more than last week".
-    const by = Math.abs(thisWeekCount - lastWeekCount);
+    const by = daysThisWeek - daysLastWeek;
+    const direction = by > 0 ? 'up' : by < 0 ? 'down' : 'flat';
+    // Two days by Tuesday are not one less than a whole week of three. And the
+    // card counts tasks: "same as last week" must not stand under its "+1".
+    const lastWeek =
+      direction !== trend || (daysLeft > 0 && by < 0)
+        ? '.'
+        : `; last week: done on ${daysLastWeek} day(s). Trend: ${trend}${by ? ` by ${Math.abs(by)}` : ''}.`;
     const summary =
-      `Goal: ${goalTitle}. This week: whole task done ${done(thisWeekCount)}, ` +
-      `skipped ${skipsThisWeek} time(s); last week: done ${done(lastWeekCount)}. Trend: ${trend}${by ? ` by ${by}` : ''}.` +
+      `Goal: ${goalTitle}. This week: whole task done on ${daysThisWeek} day(s), ` +
+      `skipped ${skipsThisWeek} time(s)${lastWeek}` +
       (reasons ? ` Reasons given for the skips: ${reasons}.` : '');
 
     try {
@@ -291,9 +304,11 @@ export class WeeklyReviewService {
           ...(reasons
             ? [{ role: 'system' as const, content: REASONS_LINE }]
             : []),
-          ...(openToday && thisWeekCount === 0
+          ...(openToday && daysThisWeek === 0
             ? [{ role: 'system' as const, content: OPEN_LINE }]
-            : []),
+            : daysLeft > 0
+              ? [{ role: 'system' as const, content: weekLine(daysLeft) }]
+              : []),
           { role: 'user', content: summary },
         ],
       });
