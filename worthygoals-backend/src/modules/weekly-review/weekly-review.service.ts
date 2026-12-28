@@ -73,9 +73,9 @@ const REASON_WORDS: Record<ExplanationReason, string> = {
 const COUNTS_LINE =
   'Each time counted is one day on which the user did the whole task the goal names. A number in the goal is the size of that task, not a count for the week. "Drink 8 glasses of water", done 3 times, is three days of eight glasses: never three glasses, and never short of eight. Speak of days or times, and never turn the goal\'s number into a target for next week. If the number is instead a total to reach over a longer time ("Read 12 books this year"), each time is only one day of working towards it, and you do not know how far along they are: 3 times is three days of reading, never three books. Never call them behind, ahead or on schedule.';
 
-/** Caller system line for a week with nothing done and a task still open today. */
-const OPEN_LINE =
-  'A task of this goal is still open today and can still be done. Say that nothing got done so far, and point them to today, not to next week.';
+/** Caller system line for a task still open today: with nothing done, or on Sunday. */
+const openLine = (done: boolean) =>
+  `A task of this goal is still open today and can still be done. ${done ? 'Speak of the week "so far"' : 'Say that nothing got done so far'}, and point them to today, not to next week.`;
 
 /**
  * Caller system lines before Sunday: the personas review "at week's end", and
@@ -167,27 +167,29 @@ export class WeeklyReviewService {
       (t.completions ?? []).map((c) => new Date(c.createdAt)),
     );
 
-    const inRange = (d: Date, lo: Date, hi: Date) => d >= lo && d < hi;
-    const count = (lo: Date, hi: Date) =>
-      completionDates.filter((d) => inRange(d, lo, hi)).length;
-    const thisWeekCount = count(weekStart, weekEnd);
-    const lastWeekCount = count(lastWeekStart, weekStart);
-
-    // The mentor is told days: "3 times" of "Write 10 songs" came back as three
-    // songs, and two tasks done in one day as two days.
-    const daysIn = (lo: Date, hi: Date) =>
-      new Set(
-        completionDates
-          .filter((d) => inRange(d, lo, hi))
-          .map((d) => localDay(timezone, d)),
-      ).size;
+    // By calendar day, not from midnight to midnight: where the clocks jump at
+    // midnight a day has none, and the evening before it was counted as today.
+    const sunday = addDays(monday, 6);
+    const lastMonday = addDays(monday, -7);
+    const doneOn = completionDates
+      .filter((d) => d >= lastWeekStart)
+      .map((d) => localDay(timezone, d));
+    const within = (from: string, to: string) =>
+      doneOn.filter((day) => day >= from && day <= to);
+    const thisWeek = within(monday, sunday);
+    const lastWeek = within(lastMonday, addDays(monday, -1));
+    const thisWeekCount = thisWeek.length;
+    const lastWeekCount = lastWeek.length;
 
     // Explanations are the "Not today" answers — the misses the user owned up to.
     // A task done after all keeps its explanation, but is no longer a miss.
     const skips = tasks
       .filter((t) => t.status === TaskStatus.SKIPPED)
       .flatMap((t) => t.explanations ?? [])
-      .filter((e) => inRange(new Date(e.createdAt), weekStart, weekEnd));
+      .filter(({ createdAt }) => {
+        const at = new Date(createdAt);
+        return at >= weekStart && at < weekEnd;
+      });
     const skipReasons: SkipReasonsDto = {
       couldnt: 0,
       forgot: 0,
@@ -223,14 +225,11 @@ export class WeeklyReviewService {
     // The week so far against last week up to the same day: two days by Tuesday
     // read "-1" against a whole week of three. Nor is it down for what can still
     // be done today, or every morning would start with a "-1".
-    const midnight = (day: string) => zonedMidnight(day, timezone);
     const lastToday = addDays(today, -7);
-    const untilToday =
-      count(weekStart, midnight(today)) -
-      count(lastWeekStart, midnight(lastToday));
     const onToday =
-      count(midnight(today), weekEnd) -
-      count(midnight(lastToday), midnight(addDays(lastToday, 1)));
+      within(today, today).length - within(lastToday, lastToday).length;
+    const untilToday =
+      thisWeekCount - within(lastMonday, lastToday).length - onToday;
     const delta =
       untilToday + Math.max(onToday, Math.min(0, onToday + openToday.length));
     const trend: WeekTrend = delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat';
@@ -238,7 +237,6 @@ export class WeeklyReviewService {
     // An overdue one-off counts: the hourly job moves it to today. That job also
     // adds the next row of a habit, so the newest one is asked when that will
     // be. Not an older one: a pause or a delete has moved the days since.
-    const sunday = addDays(monday, 6);
     const followed = new Set(tasks.map((t) => t.parentTaskId));
     const moreThisWeek = tasks.some((t) => {
       if (!t.dueOn) return false;
@@ -270,8 +268,10 @@ export class WeeklyReviewService {
             userId,
             personalityId,
             goal.title,
-            daysIn(weekStart, weekEnd),
-            daysIn(lastWeekStart, weekStart),
+            // The mentor is told days: "3 times" of "Write 10 songs" came back
+            // as three songs, and two tasks done in one day as two days.
+            new Set(thisWeek).size,
+            new Set(lastWeek).size,
             skips.length,
             skipReasons,
             trend,
@@ -316,13 +316,10 @@ export class WeeklyReviewService {
     // three, and the card counts tasks, against the same days of last week:
     // "same as last week" must not stand under its "+1".
     const by = daysThisWeek - daysLastWeek;
-    const comparable = by === delta && !(daysLeft > 0 && by < 0);
+    const running = daysLeft > 0 || openToday;
+    const comparable = by === delta && !(running && by < 0);
     const key =
-      daysThisWeek === 0
-        ? 'none'
-        : !comparable && (daysLeft > 0 || openToday)
-          ? 'soFar'
-          : trend;
+      daysThisWeek === 0 ? 'none' : !comparable && running ? 'soFar' : trend;
     const fallback =
       FALLBACK[personalityId]?.[key] ?? FALLBACK[DEFAULT_PERSONALITY][key];
 
@@ -352,8 +349,8 @@ export class WeeklyReviewService {
           ...(reasons
             ? [{ role: 'system' as const, content: REASONS_LINE }]
             : []),
-          ...(openToday && daysThisWeek === 0
-            ? [{ role: 'system' as const, content: OPEN_LINE }]
+          ...(openToday && (daysThisWeek === 0 || daysLeft === 0)
+            ? [{ role: 'system' as const, content: openLine(daysThisWeek > 0) }]
             : daysLeft > 0
               ? [
                   {
