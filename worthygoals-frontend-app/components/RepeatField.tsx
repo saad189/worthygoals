@@ -1,9 +1,10 @@
 /**
- * How often a task comes back, and on which weekdays. Shared by "Add a task"
- * and by the goal wizard, which opens it on what the draft says.
+ * How often a task comes back, and on which weekdays. Shared by "Add a task",
+ * by "edit" on one, and by the goal wizard, which opens it on what the draft says.
  */
 import React, { useState } from 'react';
 import { AccessibilityInfo, View } from 'react-native';
+import { parseISO } from 'date-fns';
 
 import { Card, Text } from '@/components/ui';
 import { useAppTheme } from '@/hooks/useAppTheme';
@@ -28,15 +29,15 @@ const NO_DAY = 'Pick at least one day.';
 /** The seven share one row: past this the two letters break on a 320 pt screen. */
 const DAY_MAX_SCALE = 1.4;
 
-const isoToday = () => new Date().getDay() || 7;
+const isoDay = (date: Date) => date.getDay() || 7;
 
-/** What a draft's rule says; once, when there is none. */
-export const toRepeat = (rule?: Record<string, unknown>): Repeat => {
+/** What a draft's rule says; once, when there is none. `from` is "YYYY-MM-DD". */
+export const toRepeat = (rule?: Record<string, unknown>, from?: string | null): Repeat => {
   const days = Array.isArray(rule?.days) ? (rule.days as number[]) : [];
   return {
     frequency: OPTIONS.find((o) => o.value === rule?.frequency)?.value ?? 'none',
-    // A weekly without days is every seven days from today.
-    days: days.length ? days : [isoToday()],
+    // A weekly without days is every seven days from then, or else from today.
+    days: days.length ? days : [isoDay(from ? parseISO(from) : new Date())],
   };
 };
 
@@ -52,7 +53,7 @@ export const repeatRule = ({
 /** The day the first one is due: the server puts it on the same one. */
 const startsOn = (repeat: Repeat): string => {
   const { days } = repeatRule(repeat);
-  const today = isoToday();
+  const today = isoDay(new Date());
   if (!days || days.includes(today)) return 'today';
   return WEEKDAYS[(days.find((d) => d > today) ?? days[0]) - 1];
 };
@@ -60,9 +61,12 @@ const startsOn = (repeat: Repeat): string => {
 export default function RepeatField({
   value,
   onChange,
+  existing,
 }: {
   value: Repeat;
   onChange: (r: Repeat) => void;
+  /** A task that is there already: when it starts depends on its past days. */
+  existing?: boolean;
 }) {
   const { space } = useAppTheme();
   // The last day was tapped, which leaves it chosen.
@@ -128,7 +132,11 @@ export default function RepeatField({
           {NO_DAY}
         </Text>
       ) : null}
-      <Text variant="muted">{`Starts ${startsOn(value)}.`}</Text>
+      <Text variant="muted">
+        {existing
+          ? 'Days you’ve already answered stay as they were.'
+          : `Starts ${startsOn(value)}.`}
+      </Text>
     </View>
   );
 }
