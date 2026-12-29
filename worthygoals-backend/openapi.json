@@ -3556,6 +3556,21 @@
             "type": "string",
             "default": "none"
           },
+          "repeatDays": {
+            "minItems": 1,
+            "uniqueItems": true,
+            "example": [
+              2,
+              4
+            ],
+            "description": "Weekly only: the weekdays it falls on, 1 = Monday to 7 = Sunday. Without them it is every seven days",
+            "type": "array",
+            "items": {
+              "type": "number",
+              "maximum": 7,
+              "minimum": 1
+            }
+          },
           "status": {
             "type": "string",
             "enum": [

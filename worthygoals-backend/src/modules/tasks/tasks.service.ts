@@ -32,6 +32,7 @@ import { SafetyService } from 'src/core/safety/safety.service';
 import { MemoryService } from 'src/core/memory/memory.service';
 import { addDays, dueOnDay, localDay } from 'src/common/timezone';
 import {
+  changeRhythm,
   firstDueOn,
   lockChains,
   nextDueOn,
@@ -282,7 +283,7 @@ export class TasksService {
     from: TaskStatus[],
     to: TaskStatus,
     conflictMessage: string,
-    retry?: Partial<Task>,
+    retry?: (task: Task) => Partial<Task>,
   ): Promise<T> {
     try {
       return await this.taskRepo.manager.transaction(async (em) => {
@@ -294,7 +295,11 @@ export class TasksService {
           { status: to },
         );
         if (!affected) throw new ConflictException(conflictMessage);
-        if (retry) await tasks.save(tasks.create(retry));
+        // Read again: it may repeat by now, or no longer. Only a one-off has
+        // nothing after it, and a retry behind a habit would end that habit.
+        const now = retry && (await tasks.findOne({ where: { id: task.id } }));
+        if (now?.repeatFrequency === TaskRepeatFrequency.NONE)
+          await tasks.save(tasks.create(retry!(now)));
         const answers = em.withRepository(repo);
         return answers.save(answers.create(answer));
       });
@@ -389,14 +394,12 @@ export class TasksService {
   }
 
   async update(sub: string, taskId: string, dto: UpdateTaskDto): Promise<Task> {
-    const task = await this.taskRepo.findOne({ where: { id: taskId } });
-    if (!task) throw new NotFoundException(`Task ${taskId} not found`);
-    const user = await this.assertGoalOwnership(sub, task.goalId);
-    // dueDate arrives as an ISO string (@IsDateString) for a Date column. The
-    // old `as unknown as Partial<Task>` cast hid that and left a string on
-    // task.dueDate until the round-trip.
-    const { dueDate, ...rest } = dto;
-    this.taskRepo.merge(task, {
+    const found = await this.taskRepo.findOne({ where: { id: taskId } });
+    if (!found) throw new NotFoundException(`Task ${taskId} not found`);
+    const user = await this.assertGoalOwnership(sub, found.goalId);
+    // dueDate arrives as an ISO string (@IsDateString) for a Date column.
+    const { dueDate, repeatFrequency, repeatDays, ...rest } = dto;
+    const changed = {
       ...rest,
       ...(dueDate !== undefined
         ? {
@@ -404,8 +407,26 @@ export class TasksService {
             dueOn: localDay(user.timezone, new Date(dueDate)),
           }
         : {}),
+    };
+    const repeats = repeatFrequency !== undefined || repeatDays !== undefined;
+    return this.taskRepo.manager.transaction(async (em) => {
+      if (repeats) await lockChains(em);
+      const tasks = em.withRepository(this.taskRepo);
+      // Only what was sent: saving the whole row would write back a day or a
+      // rhythm that a change meanwhile has just moved on.
+      if (Object.values(changed).some((value) => value !== undefined))
+        await tasks.update({ id: taskId }, changed);
+      if (repeats)
+        await changeRhythm(
+          em,
+          found,
+          { repeatFrequency, repeatDays },
+          user.timezone,
+        );
+      const task = await tasks.findOne({ where: { id: taskId } });
+      if (!task) throw new NotFoundException(`Task ${taskId} not found`);
+      return task;
     });
-    return this.taskRepo.save(task);
   }
 
   /**
@@ -519,20 +540,15 @@ export class TasksService {
     // sheet's promise ("it comes back tomorrow") wasn't true. One retry per
     // explanation (a task is explained once); the seriousness check on the 3rd
     // miss is what stops the chain.
-    let retry: Partial<Task> | undefined;
-    if (
-      task.repeatFrequency === TaskRepeatFrequency.NONE &&
-      goal.status === GoalStatus.ACTIVE
-    ) {
-      // "Tomorrow" is the user's tomorrow, not the server's, counted from when
-      // they answered — or today, if that has already gone by.
-      const tomorrow = addDays(day, 1);
-      retry = nextOccurrence(
-        task,
+    // "Tomorrow" is the user's tomorrow, not the server's, counted from when
+    // they answered — or today, if that has already gone by.
+    const tomorrow = addDays(day, 1);
+    const retry = (oneOff: Task) =>
+      nextOccurrence(
+        oneOff,
         tomorrow < today ? today : tomorrow,
         user.timezone,
       );
-    }
 
     const explanation = await this.recordAnswer(
       this.explanationRepo,
@@ -541,7 +557,7 @@ export class TasksService {
       [TaskStatus.PENDING],
       TaskStatus.SKIPPED,
       'Task already answered',
-      retry,
+      goal.status === GoalStatus.ACTIVE ? retry : undefined,
     );
 
     // Only for a choice. "Couldn't" and "forgot" are the body, an emergency or
@@ -729,7 +745,11 @@ export class TasksService {
       }
       for (const [key, { tz, ids }] of byTarget) {
         const today = key.split('|')[1];
-        await this.taskRepo.update({ id: In(ids) }, dueOnDay(today, tz));
+        // Still a one-off: one that repeats by now has been given its day.
+        await this.taskRepo.update(
+          { id: In(ids), repeatFrequency: TaskRepeatFrequency.NONE },
+          dueOnDay(today, tz),
+        );
         moved += ids.length;
       }
 

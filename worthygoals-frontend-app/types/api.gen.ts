@@ -1291,6 +1291,14 @@ export interface components {
              * @enum {string}
              */
             repeatFrequency?: "none" | "daily" | "weekly" | "monthly";
+            /**
+             * @description Weekly only: the weekdays it falls on, 1 = Monday to 7 = Sunday. Without them it is every seven days
+             * @example [
+             *       2,
+             *       4
+             *     ]
+             */
+            repeatDays?: number[];
             /** @enum {string} */
             status?: "pending" | "completed" | "skipped";
         };

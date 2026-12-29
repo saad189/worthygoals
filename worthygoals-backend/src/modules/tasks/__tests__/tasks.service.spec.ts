@@ -7,6 +7,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { CreateTaskDto } from '../dto/create-task.dto';
+import { UpdateTaskDto } from '../dto/update-task.dto';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import {
   ExplanationReason,
@@ -281,6 +282,9 @@ describe('TasksService', () => {
         repeatDays,
       });
       expect(await validate(dto)).toHaveLength(errors);
+      const change = plainToInstance(UpdateTaskDto, { repeatDays });
+      expect(await validate(change, { whitelist: true })).toHaveLength(errors);
+      if (!errors) expect(change.repeatDays).toEqual(repeatDays);
     });
 
     it.each([GoalStatus.PAUSED, GoalStatus.ARCHIVED, GoalStatus.COMPLETED])(
@@ -1252,6 +1256,8 @@ describe('TasksService', () => {
         'tokyo-also',
       ]);
       expect(tokyo[1].dueDate).toEqual(new Date('2026-09-26T15:00:00Z'));
+      // Not one that was made to repeat since it was read.
+      expect(tokyo[0].repeatFrequency).toBe(TaskRepeatFrequency.NONE);
     });
 
     it("leaves a task whose day hasn't ended in the user's zone", async () => {
