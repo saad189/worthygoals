@@ -2919,6 +2919,11 @@
       "CreateGoalDto": {
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Made by the app, one for each goal being set up. Sent again with the same id, the goal is not created twice: what is sent now replaces what was signed before"
+          },
           "title": {
             "type": "string",
             "maxLength": 255,

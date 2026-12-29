@@ -14,7 +14,8 @@ import { MAX_PUSH_LEVEL } from '../../tasks/tasks.service';
 import { CreateGoalDto, STAKE_MAX } from './create-goal.dto';
 
 export class UpdateGoalDto extends PartialType(
-  OmitType(CreateGoalDto, ['deadline', 'stakeAmount'] as const),
+  // Not id: a goal keeps the one it was created with.
+  OmitType(CreateGoalDto, ['id', 'deadline', 'stakeAmount'] as const),
 ) {
   @IsOptional()
   @IsEnum(GoalStatus)

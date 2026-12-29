@@ -1044,6 +1044,11 @@ export interface components {
             crisisResponse?: string;
         };
         CreateGoalDto: {
+            /**
+             * Format: uuid
+             * @description Made by the app, one for each goal being set up. Sent again with the same id, the goal is not created twice: what is sent now replaces what was signed before
+             */
+            id?: string;
             /** @example 20-minute morning run */
             title: string;
             description?: string;

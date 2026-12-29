@@ -6,9 +6,11 @@ import {
   IsDateString,
   IsNumber,
   IsObject,
+  IsUUID,
   Max,
   MaxLength,
   Min,
+  ValidateIf,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { GoalCategory } from 'src/common/constants';
@@ -20,6 +22,16 @@ export const STAKE_MAX = 99_999_999.99;
 // counts calls, not tokens, so unbounded text let 20 free calls each burn a
 // full context window.
 export class CreateGoalDto {
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description:
+      'Made by the app, one for each goal being set up. Sent again with the same id, the goal is not created twice: what is sent now replaces what was signed before',
+  })
+  // Not IsOptional: that lets null through to the primary key.
+  @ValidateIf((_, v) => v !== undefined)
+  @IsUUID()
+  id?: string;
+
   @ApiProperty({ example: '20-minute morning run' })
   @IsString()
   @MaxLength(255)

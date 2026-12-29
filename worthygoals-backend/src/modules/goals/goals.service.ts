@@ -1,6 +1,8 @@
 import { parseLimit } from 'src/common/pagination';
+import { isDeepStrictEqual } from 'node:util';
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -8,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
+import { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity';
 import { Goal, Mentor, Task } from 'src/database/models';
 import { AiGatewayService } from 'src/core/ai/gateway/ai-gateway.service';
 import { SafetyService } from 'src/core/safety/safety.service';
@@ -167,6 +170,23 @@ const CLEARABLE = [
   'failureText',
 ] as const;
 
+/** All that is signed, with what was left out empty, as on a new goal. */
+const signedContent = (g: CreateGoalDto | Goal) =>
+  ({
+    title: g.title,
+    description: g.description ?? null,
+    category: g.category ?? GoalCategory.POWER,
+    mentorId: g.mentorId ?? null,
+    costText: g.costText ?? null,
+    benefitText: g.benefitText ?? null,
+    failureText: g.failureText ?? null,
+    deadline: g.deadline ? new Date(g.deadline) : null,
+    repeatRule: g.repeatRule ?? null,
+    stakeAmount: g.stakeAmount ?? null,
+    imageUri: g.imageUri ?? null,
+    // A field added to the DTO and forgotten here would not compile.
+  }) satisfies Record<keyof Omit<CreateGoalDto, 'id'>, unknown>;
+
 @Injectable()
 export class GoalsService {
   private readonly logger = new Logger(GoalsService.name);
@@ -243,11 +263,69 @@ export class GoalsService {
     // One transaction: a failed seed used to leave the goal saved behind a
     // 500, and the user's retry created it twice.
     const saved = await this.goalRepository.manager.transaction(async (em) => {
-      const goal = await em.save(em.create(Goal, { ...dto, userId: user.id }));
+      const goal = em.create(Goal, { ...dto, userId: user.id });
+      if (dto.id) return this.signOnce(goal, dto, user.timezone, em);
+      await em.save(goal);
       await this.seedFirstTask(goal, user.timezone, em);
       return goal;
     });
     return this.toDto(saved);
+  }
+
+  /**
+   * Signing with an id the app made: the same id again is the same goal. The
+   * first try may have been saved behind a timeout, or still be running.
+   *
+   * ponytail: the last to arrive wins. A first try held up on its way until
+   * after the second would put the older text back; number the tries if that
+   * ever happens.
+   */
+  private async signOnce(
+    signed: Goal,
+    dto: CreateGoalDto,
+    timezone: string,
+    em: EntityManager,
+  ): Promise<Goal> {
+    // Never em.save() here: it updates the row that has this id, whoever's it
+    // is. The insert waits for a first try still running, then does nothing.
+    const { raw } = await em
+      .createQueryBuilder()
+      .insert()
+      .into(Goal)
+      // The type has no room for a jsonb object.
+      .values(signed as QueryDeepPartialEntity<Goal>)
+      .orIgnore()
+      .returning('id')
+      .execute();
+    const isNew = (raw as unknown[]).length > 0;
+    // Before the goal's own lock, as in update().
+    if (!isNew) await lockChains(em);
+    const goal = await em.findOne(Goal, {
+      where: { id: dto.id, userId: signed.userId },
+      // Not a full lock: "Not today" adds a task to the goal while it holds
+      // the task read below, and each would wait for the other.
+      lock: { mode: 'for_no_key_update' },
+    });
+    // Someone else's: says no more than that it was not saved.
+    if (!goal) throw new ConflictException('This goal could not be saved');
+    if (isNew) {
+      await this.seedFirstTask(goal, timezone, em);
+      return goal;
+    }
+
+    const content = signedContent(dto);
+    if (isDeepStrictEqual(signedContent(goal), content)) return goal;
+    // They were told the first try failed, went back and changed it.
+    await em.save(Object.assign(goal, content));
+    const tasks = await em.find(Task, {
+      where: { goalId: goal.id },
+      // As in resumeTasks: an answer may be landing.
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (tasks.length === 1 && tasks[0].status === TaskStatus.PENDING) {
+      await this.seedFirstTask(goal, timezone, em, tasks[0]);
+    }
+    return goal;
   }
 
   /** An unknown id was a foreign-key 500. A goal may also have no mentor. */
@@ -269,6 +347,7 @@ export class GoalsService {
     goal: Goal,
     timezone: string,
     em: EntityManager,
+    seeded?: Task,
   ): Promise<void> {
     // No recognisable cadence (the user left "how often" at once) still gets one
     // one-off task, so a new goal has something to do today.
@@ -276,17 +355,22 @@ export class GoalsService {
     const { frequency, days } = goal.repeatRule ?? {};
     const rhythm = rhythmOf(frequency, days);
 
-    await em.save(
-      em.create(Task, {
-        goalId: goal.id,
-        title: goal.title,
-        description: goal.description,
-        ...rhythm,
-        // Due on the user's today so it lands on the today screen, or on the
-        // first weekday they chose.
-        ...dueOnDay(firstDueOn(localDay(timezone), rhythm), timezone),
-      }),
-    );
+    const seed = {
+      goalId: goal.id,
+      title: goal.title,
+      description: goal.description,
+      ...rhythm,
+      // Due on the user's today so it lands on the today screen, or on the
+      // first weekday they chose.
+      ...dueOnDay(firstDueOn(localDay(timezone), rhythm), timezone),
+    };
+    if (seeded) {
+      // null, not undefined: an update leaves out what is undefined.
+      const repeatDays = rhythm.repeatDays ?? null;
+      await em.update(Task, { id: seeded.id }, { ...seed, repeatDays });
+    } else {
+      await em.save(em.create(Task, seed));
+    }
   }
 
   async findAllForUser(
