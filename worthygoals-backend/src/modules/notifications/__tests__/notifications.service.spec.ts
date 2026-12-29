@@ -392,7 +392,7 @@ describe('NotificationsService', () => {
     const ask = (
       lastTs: string | null,
       goals: { total: number; active: number; lastTs: string | null },
-      tasks: object = { next: null, missed: null },
+      tasks: object = { missed: true },
     ) => {
       (logRepo.manager as any).query.mockResolvedValueOnce(
         lastTs ? [{ userId: USER_ID, lastTs }] : [],
@@ -418,9 +418,10 @@ describe('NotificationsService', () => {
 
     // Tuesdays and Thursdays, both done: by Monday it is four quiet days.
     it.each([
-      ['nothing was due since', { next: true, missed: false }, false],
-      ['a day was missed since', { next: true, missed: true }, true],
-      ['nothing is coming', { next: null, missed: null }, true],
+      ['nothing was due since', { missed: false }, false],
+      ['a day was missed since', { missed: true }, true],
+      // No row is pending: "Your commitments await your return" was not true.
+      ['everything is done', { missed: null }, false],
     ])('quiet, and %s', async (_, tasks, expected) => {
       const goals = { total: 1, active: 1, lastTs: daysAgo(20) };
       await expect(ask(daysAgo(4), goals, tasks)).resolves.toBe(expected);
@@ -546,6 +547,8 @@ describe('NotificationsService', () => {
       const [goalSql] = query().mock.calls[0];
       expect(goalSql).toContain("g.status = 'active'");
       expect(goalSql).toContain('u."dateAdded" + make_interval');
+      // Nor one already finished: "The garage awaits".
+      expect(goalSql).toContain("t.status = 'pending'");
     });
 
     it('returns the goal alone when there is no reflection', async () => {
