@@ -312,7 +312,6 @@ describe('WeeklyReviewService', () => {
       ['weekly', [1, 2], true],
       ['weekly', [1, 5], false],
       ['monthly', undefined, true],
-      ['none', undefined, true],
     ])(
       'knows when a %s task (%p) done on Monday is done for the week',
       async (repeatFrequency, repeatDays, doneForNow) => {
@@ -367,6 +366,114 @@ describe('WeeklyReviewService', () => {
       expect(
         await wednesday({ repeatFrequency: 'none' }, { ...oneOff, dueOn }),
       ).toBe(more);
+    });
+
+    // "One day. That's progress, but it's not enough. Push harder next week.",
+    // said of a passport renewed on Monday.
+    describe('with nothing of the goal left to do', () => {
+      const FINISHED = 'nothing of it is left';
+      const once = { repeatFrequency: 'none' };
+      const wed = '2026-10-07T10:00:00Z';
+      const monday = ['2026-10-05T10:00Z'];
+
+      it.each([
+        ['midweek', wed],
+        ['on Sunday', '2026-10-11T10:00:00Z'],
+      ])('tells the mentor that it is done, %s', async (_, now) => {
+        const { row, prompt } = await told(now, monday, once);
+        expect(prompt).toContain(FINISHED);
+        // No counts to call too few, and no week to go on with.
+        expect(prompt).not.toMatch(/day\(s\)|This week is not over/);
+        expect(row).toMatchObject({ delta: 1, trend: 'up', danger: false });
+      });
+
+      it.each([
+        ['marcus', /set here is done/],
+        ['lyra', /this one is done/],
+        ['goggs', /NOTHING LEFT/],
+      ])('says so for %s when the model is down', async (id, line) => {
+        gateway.chat.mockRejectedValue(new Error('model down'));
+        jest.useFakeTimers({ now: new Date(wed) });
+        const task = { id: 't1', status: 'completed', ...once };
+        goalRepo.find.mockResolvedValue([
+          {
+            ...goal('g1', 'Renew my passport', [], {
+              personalityId: id,
+              name: id,
+            }),
+            tasks: [{ ...task, completions: [{ createdAt: monday[0] }] }],
+          },
+        ]);
+        const { goals } = await service.getReview(USER_SUB);
+        jest.useRealTimers();
+        expect(goals[0].commentary).toMatch(line);
+      });
+
+      const daily = { repeatFrequency: 'daily' };
+      const next = (task: object) => ({
+        id: 't2',
+        parentTaskId: 't1',
+        dueOn: '2026-10-06',
+        ...task,
+      });
+      it.each([
+        // the task done on Monday, another row, finished
+        ['a habit', daily, [], false],
+        ['a one-off still open', once, [{ ...open('10-12'), ...once }], false],
+        ['a habit beside it', once, [open('10-08')], false],
+        [
+          'a one-off skipped, with its retry',
+          { ...once, status: 'skipped' },
+          [next({ ...once, status: 'pending' })],
+          false,
+        ],
+        [
+          'a one-off skipped, its retry deleted',
+          once,
+          [{ ...once, id: 't2', status: 'skipped', dueOn: '2026-10-06' }],
+          false,
+        ],
+        [
+          'a one-off skipped, then done',
+          { ...once, status: 'skipped' },
+          [next({ ...once, status: 'completed' })],
+          true,
+        ],
+        [
+          'a habit turned to once and done, with a day missed',
+          { ...daily, status: 'pending' },
+          [next({ ...once, status: 'completed' })],
+          true,
+        ],
+        [
+          'the same, with today still open',
+          { ...daily, status: 'pending', dueOn: '2026-10-07' },
+          [next({ ...once, status: 'completed', dueOn: '2026-10-08' })],
+          false,
+        ],
+      ])('knows %s', async (_, task, others, finished) => {
+        const { prompt } = await told(wed, monday, task, ...others);
+        expect(prompt.includes(FINISHED)).toBe(finished);
+      });
+
+      it.each([
+        ['last week', '2026-10-05'],
+        // Done on Sunday, but the answer came in after the hourly job.
+        ['on Sunday and sent on Monday', '2026-10-12'],
+      ])('says so without a mentor when done %s', async (_, dueOn) => {
+        jest.useFakeTimers({ now: new Date('2026-10-14T10:00:00Z') });
+        const done = { ...once, id: 't1', status: 'completed', dueOn };
+        goalRepo.find.mockResolvedValue([
+          {
+            ...goal('g1', 'Renew my passport', []),
+            tasks: [{ ...done, completions: [{ createdAt: '2026-10-11' }] }],
+          },
+        ]);
+        const [row] = (await service.getReview(USER_SUB)).goals;
+        jest.useRealTimers();
+        expect(row.commentary).toBe('Everything set for this goal is done.');
+        expect(gateway.chat).not.toHaveBeenCalled();
+      });
     });
 
     it("counts the user's days, not UTC's", async () => {

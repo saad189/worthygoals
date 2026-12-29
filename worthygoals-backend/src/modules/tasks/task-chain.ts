@@ -111,6 +111,42 @@ export async function removeOccurrences(
   await em.remove(tasks);
 }
 
+/**
+ * Whether nothing of a goal is left to do: all its tasks are given, and the
+ * newest of every chain is a one-off that was done. Not one that was skipped:
+ * that comes back as a new row. A missed day of a habit stays pending for
+ * good, so once its day is over it does not count.
+ */
+export function nothingLeft(
+  tasks: Pick<
+    Task,
+    'id' | 'parentTaskId' | 'status' | 'repeatFrequency' | 'dueOn'
+  >[],
+  today: string,
+): boolean {
+  const followed = new Set(tasks.map((t) => t.parentTaskId));
+  const newest = tasks.filter((t) => !followed.has(t.id));
+  return (
+    newest.length > 0 &&
+    newest.every(
+      (t) =>
+        t.status === TaskStatus.COMPLETED &&
+        t.repeatFrequency === TaskRepeatFrequency.NONE,
+    ) &&
+    !tasks.some(
+      (t) => t.status === TaskStatus.PENDING && t.dueOn && t.dueOn >= today,
+    )
+  );
+}
+
+/**
+ * Caller system line for the mentor when nothingLeft: the personas demand more
+ * next week and ask for the next step of a passport already renewed. A goal
+ * can be bigger than its tasks ("Learn Spanish"), so it is not called reached.
+ */
+export const NOTHING_LEFT_LINE =
+  'Everything the user set for this goal is done, and nothing of it is left. What the instructions and examples above say about more, about what comes next and about next week does not hold here. In your own voice, name what it was about, say that what they set for it is done, and close with one thought on having done it. Never call it progress, a start, a step or not enough, never ask for more of it or for what comes next, and never mention tomorrow or next week. What they set may be smaller than the goal they named, so never say that the whole goal is reached or a number in it met: "what you set for your Spanish is done", not "you learned Spanish".';
+
 /** The first day the task falls on from `day` on, `day` included. */
 export function firstDueOn(
   day: string,
