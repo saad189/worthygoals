@@ -31,7 +31,7 @@ import {
   pushHarderLine,
   TasksService,
 } from '../tasks.service';
-import { nextDueOn } from '../task-chain';
+import { nextDueOn, NOTHING_LEFT_LINE } from '../task-chain';
 import { addDays, localDay } from 'src/common/timezone';
 
 const USER_ID = 1;
@@ -104,7 +104,7 @@ describe('TasksService', () => {
     taskRepo = {
       create: jest.fn(),
       save: jest.fn(),
-      find: jest.fn(),
+      find: jest.fn().mockResolvedValue([]),
       findOne: jest.fn(),
       merge: jest.fn(),
       remove: jest.fn(),
@@ -978,6 +978,38 @@ describe('TasksService', () => {
           expect(rest).toEqual([]);
         }
       });
+    });
+  });
+
+  // "Passport renewed. Tomorrow, submit any required documents by 10 AM."
+  describe('the last thing left of a goal', () => {
+    const ONCE = { repeatFrequency: TaskRepeatFrequency.NONE };
+    const told = async (task: Partial<Task>, ...others: Partial<Task>[]) => {
+      const done = makeTask({ ...ONCE, ...task });
+      taskRepo.findOne.mockResolvedValue(done);
+      taskRepo.find.mockResolvedValue([done, ...others]);
+      goalRepo.findOne.mockResolvedValue(makeGoal({ pushLevel: 3 }));
+      completionRepo.create.mockReturnValue(makeCompletion());
+      completionRepo.save.mockResolvedValue(makeCompletion());
+      await service.complete(SUB, TASK_ID, {
+        moodScore: 3,
+        personalityId: 'goggs',
+      });
+      const { messages } = aiGateway.chat.mock.lastCall[0];
+      return (messages as ChatMessage[]).at(-2)!.content;
+    };
+
+    it('is told as done, with nothing more to push for', async () => {
+      expect(await told({})).toBe(NOTHING_LEFT_LINE);
+    });
+
+    it('is not a task with another one open, nor a habit', async () => {
+      const push = pushHarderLine(3, 'done');
+      const other = makeTask({ ...ONCE, id: 'other' });
+      expect(await told({}, other)).toBe(push);
+      expect(await told({ repeatFrequency: TaskRepeatFrequency.DAILY })).toBe(
+        push,
+      );
     });
   });
 

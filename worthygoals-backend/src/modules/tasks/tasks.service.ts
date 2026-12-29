@@ -37,6 +37,8 @@ import {
   lockChains,
   nextDueOn,
   nextOccurrence,
+  nothingLeft,
+  NOTHING_LEFT_LINE,
   removeOccurrences,
   rhythmOf,
 } from './task-chain';
@@ -245,6 +247,8 @@ export const reactionLines = (o: {
   next?: string | null;
   /** dealLine, for a miss they chose. */
   deal?: string | null;
+  /** nothingLeft of the goal once this one is done. */
+  last?: boolean;
 }): string[] => {
   const task = quoted(o.task, TITLE_MAX, o.unsafe);
   const miss = o.deal ? 'deal' : task ? 'open' : 'untold';
@@ -255,9 +259,13 @@ export const reactionLines = (o: {
     // A finished task is only told about tomorrow by the push line.
     o.next && (!o.done || o.goal.pushLevel > 0) ? nextLine(o.next) : null,
     o.deal,
-    o.goal.pushLevel > 0
-      ? pushHarderLine(o.goal.pushLevel, o.done ? 'done' : miss, o.next)
-      : null,
+    // The push line is all about tomorrow, and nothing is left to push for:
+    // "Passport renewed. Tomorrow, submit any documents by 10 AM."
+    o.last
+      ? NOTHING_LEFT_LINE
+      : o.goal.pushLevel > 0
+        ? pushHarderLine(o.goal.pushLevel, o.done ? 'done' : miss, o.next)
+        : null,
   ].filter((line): line is string => !!line);
 };
 
@@ -476,6 +484,15 @@ export class TasksService {
     const at = answerTime(answeredAt, task);
     const today = localDay(user.timezone);
     const next = nextDay(task, today);
+    // Asked before the answer is saved, so a failure here can't fail that.
+    const last =
+      task.repeatFrequency === TaskRepeatFrequency.NONE &&
+      nothingLeft(
+        (await this.taskRepo.find({ where: { goalId: goal.id } })).map((t) =>
+          t.id === task.id ? { ...t, status: TaskStatus.COMPLETED } : t,
+        ),
+        today,
+      );
     // Each occurrence of a repeating task is its own row, so it completes like
     // any other; materializeRecurringTasks creates the next one. Leaving
     // repeating tasks pending meant the scheduler never rolled them forward.
@@ -499,6 +516,7 @@ export class TasksService {
         unsafe: this.unsafe,
         late: lateLine(localDay(user.timezone, at), today),
         next,
+        last,
       }),
       event: 'task.completed',
       userMessage: dto.reflection || 'I completed the task.',
