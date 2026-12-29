@@ -113,14 +113,21 @@ export function enqueueExplain(
 }
 
 /**
- * What each answer in the queue makes of its task. Not behind the lock: a drain
- * holds that for as long as the mentors take to reply.
+ * What each answer in the queue makes of its task, and the time it is sent
+ * with. Not behind the lock: a drain holds that for as long as the mentors take
+ * to reply.
  */
 export async function queuedAnswers() {
   return (await readQueue()).flatMap((e) =>
     e.type === 'onboarding'
       ? []
-      : [{ taskId: e.taskId, status: e.type === 'complete' ? ('completed' as const) : ('skipped' as const) }],
+      : [
+          {
+            taskId: e.taskId,
+            status: e.type === 'complete' ? ('completed' as const) : ('skipped' as const),
+            answeredAt: e.payload.answeredAt ?? e.queuedAt,
+          },
+        ],
   );
 }
 

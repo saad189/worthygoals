@@ -32,8 +32,8 @@ export function useOutboxDrain() {
 
     // What was just fetched doesn't have the queued answers in it yet.
     const keepAnswers = async () => {
-      for (const { taskId, status } of await queuedAnswers()) {
-        showTaskStatus(queryClient, taskId, status);
+      for (const { taskId, status, answeredAt } of await queuedAnswers()) {
+        showTaskStatus(queryClient, taskId, status, answeredAt);
       }
     };
 

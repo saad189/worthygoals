@@ -1,5 +1,5 @@
 import { QueryClient, QueryKey, useQuery } from '@tanstack/react-query';
-import { isToday } from 'date-fns';
+import { differenceInCalendarDays, isToday, startOfWeek } from 'date-fns';
 import { tasksService } from '@/services/tasks.service';
 import type { DashboardData } from '@/services/dashboard.service';
 import { TaskItem, TaskStatus } from '@/models';
@@ -43,6 +43,7 @@ export async function markTaskStatus(
   queryClient: QueryClient,
   taskId: string,
   status: Exclude<TaskStatus, 'pending'>,
+  answeredAt?: string | number,
 ): Promise<void> {
   // Not the first load of a day: nothing would start it again once the answer is
   // queued, and today would read "Loading your day…" for good.
@@ -50,14 +51,19 @@ export async function markTaskStatus(
     predicate: ({ queryKey, state }) =>
       ['tasks', 'dashboard'].includes(String(queryKey[0])) && isToday(state.dataUpdatedAt),
   });
-  showTaskStatus(queryClient, taskId, status);
+  showTaskStatus(queryClient, taskId, status, answeredAt);
 }
 
-/** The cached lists and the today screen as they are with this answer in. */
+/**
+ * The cached lists and the today screen as they are with this answer in.
+ * `answeredAt` is the time it is sent with, which decides the day of the week
+ * strip a done task counts on.
+ */
 export function showTaskStatus(
   queryClient: QueryClient,
   taskId: string,
   status: Exclude<TaskStatus, 'pending'>,
+  answeredAt: string | number = Date.now(),
 ): void {
   // As old as it was: stamped with now, what was fetched yesterday passes for
   // today's, and isn't fetched again.
@@ -74,15 +80,26 @@ export function showTaskStatus(
   // that lets the user retry.
   if (!isToday(queryClient.getQueryState(['dashboard'])?.dataUpdatedAt ?? 0)) return;
   // Counted as the server does: a skipped task isn't left to do, and
-  // yesterday's answer is not part of today's ring.
+  // yesterday's answer is not part of today's ring. Counted once: only while the
+  // task is still open here.
+  // ponytail: one that isn't on today or yesterday (a one-off the server has yet
+  // to move, an older repeat) fills its day when the queue is sent.
   change<DashboardData>(['dashboard'], (prev) => {
     const others = (t: { id: string }) => t.id !== taskId;
+    const isOpen = (t: { id: string; status: string }) => t.id === taskId && t.status === 'pending';
+    const isTodays = prev.todaysTasks.some(isOpen);
+    const isNewDone = status === 'completed' && (isTodays || prev.yesterdaysTasks?.some(isOpen));
+    // Mon=0 … Sun=6; on a Monday, yesterday is -1 and in no cell.
+    const cell = differenceInCalendarDays(answeredAt, startOfWeek(new Date(), { weekStartsOn: 1 }));
     const { completed, total } = prev.todayProgress;
     return {
       ...prev,
       todaysTasks: prev.todaysTasks.filter(others),
       yesterdaysTasks: prev.yesterdaysTasks?.filter(others),
-      todayProgress: prev.todaysTasks.every(others)
+      weekCompletions: isNewDone
+        ? prev.weekCompletions.map((count, day) => (day === cell ? count + 1 : count))
+        : prev.weekCompletions,
+      todayProgress: !isTodays
         ? prev.todayProgress
         : status === 'completed'
           ? { completed: completed + 1, total }

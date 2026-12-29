@@ -131,6 +131,7 @@ describe('useTasks', () => {
     client.setQueryData(['dashboard'], {
       todaysTasks: [row('t1'), row('t2')],
       yesterdaysTasks: [row('y1')],
+      weekCompletions: [0, 0, 0, 0, 0, 0, 0],
       todayProgress: { completed: 1, total: 3 },
     });
     await markTaskStatus(client, id, status);
@@ -140,6 +141,40 @@ describe('useTasks', () => {
     expect(day.todayProgress).toEqual(ring);
     expect(day.todaysTasks.map((t: TaskItem) => t.id)).toEqual(today);
     expect(day.yesterdaysTasks.map((t: TaskItem) => t.id)).toEqual(yesterday);
+  });
+
+  // Offline, the week strip only filled once the answer was sent. December 2026:
+  // the 21st is a Monday.
+  const at = (date: number, hour = 12) => new Date(2026, 11, date, hour).getTime();
+  it.each([
+    ["Wednesday's", 23, 't1', 'completed', at(23), [1, 0, 1, 0, 0, 0, 0]],
+    ["Wednesday's, skipped", 23, 't1', 'skipped', at(23), [1, 0, 0, 0, 0, 0, 0]],
+    ["Tuesday's, on Wednesday", 23, 'y1', 'completed', at(22, 23), [1, 1, 0, 0, 0, 0, 0]],
+    // A one-off done on Tuesday that the server has moved to today since.
+    ["today's, done on Tuesday", 23, 't1', 'completed', at(22), [1, 1, 0, 0, 0, 0, 0]],
+    ["Monday's", 21, 't1', 'completed', at(21), [2, 0, 0, 0, 0, 0, 0]],
+    ["last Sunday's, on Monday", 21, 'y1', 'completed', at(20, 23), [1, 0, 0, 0, 0, 0, 0]],
+    ["Sunday's", 27, 't1', 'completed', at(27, 23), [1, 0, 0, 0, 0, 0, 1]],
+    ["Saturday's, on Sunday", 27, 'y1', 'completed', at(26, 23), [1, 0, 0, 0, 0, 1, 0]],
+    ['one the server has as done', 23, 'done', 'completed', at(23), [1, 0, 0, 0, 0, 0, 0]],
+  ] as const)('markTaskStatus counts a task on its day of the week, once: %s', async (_what, today, id, status, answeredAt, week) => {
+    jest.useFakeTimers({ now: at(today, 23), doNotFake: ['setTimeout', 'setInterval', 'setImmediate'] });
+    try {
+      const client = trackedClient(new QueryClient());
+      client.setQueryData(['dashboard'], {
+        todaysTasks: [{ ...TASK, id: 't1' }, { ...TASK, id: 'done', status: 'completed' }],
+        yesterdaysTasks: [{ ...TASK, id: 'y1' }],
+        weekCompletions: [1, 0, 0, 0, 0, 0, 0],
+        todayProgress: { completed: 1, total: 2 },
+      });
+      await markTaskStatus(client, id, status, answeredAt);
+      await markTaskStatus(client, id, status, answeredAt);
+      const day = client.getQueryData<any>(['dashboard']);
+      expect(day.weekCompletions).toEqual(week);
+      if (id === 'done') expect(day.todayProgress).toEqual({ completed: 1, total: 2 });
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   // Stopped, it is never asked for again when the answer is queued, and the

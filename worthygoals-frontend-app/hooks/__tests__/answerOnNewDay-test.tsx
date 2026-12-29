@@ -8,7 +8,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { queuedAnswers } from '@/helpers/taskOutbox';
-import DashboardService from '@/services/dashboard.service';
+import DashboardService, { DashboardData } from '@/services/dashboard.service';
 import { tasksService } from '@/services/tasks.service';
 import { useCompleteTask } from '../useCompleteTask';
 import { useExplainTask } from '../useExplainTask';
@@ -32,6 +32,7 @@ const offline = () => new AxiosError('Network Error', 'ERR_NETWORK');
 const day = (...ids: string[]) =>
   ({
     todaysTasks: ids.map((id) => ({ id, status: 'pending' })),
+    weekCompletions: [0, 0, 0, 0, 0, 0, 0],
     todayProgress: { completed: 0, total: ids.length },
   }) as never;
 const ids = (tasks?: { id: string }[]) => tasks?.map((t) => t.id);
@@ -107,8 +108,58 @@ it.each(['before', 'after'])(
     await waitFor(() => expect(app.current.today.loading).toBe(false));
     await waitFor(() => expect(ids(app.current.today.data?.todaysTasks)).toEqual(['t2']));
     expect(app.current.today.data?.todayProgress).toEqual({ completed: 1, total: 2 });
+    expect(app.current.today.data?.weekCompletions[(new Date().getDay() + 6) % 7]).toBe(1);
   },
 );
+
+describe("yesterday's task, answered today", () => {
+  const answerYesterdays = async (now: Date, yesterday: string) => {
+    jest.useFakeTimers({ now, doNotFake: ['setTimeout', 'setInterval', 'setImmediate'] });
+    jest.mocked(DashboardService.getDashboard).mockResolvedValue({
+      ...(day('t1') as object),
+      yesterdaysTasks: [{ id: 'y1', status: 'pending' }],
+    } as never);
+    const answer = hold(tasksService.complete);
+    const app = open();
+    await waitFor(() => expect(ids(app.current.today.data?.yesterdaysTasks)).toEqual(['y1']));
+    await act(async () => app.current.complete('y1', { moodScore: 3 } as never, yesterday));
+    await waitFor(() => expect(ids(app.current.today.data?.yesterdaysTasks)).toEqual([]));
+    // From the cache: the screen draws a moment later.
+    const week = () => client.getQueryData<DashboardData>(['dashboard'])?.weekCompletions;
+    return { answer: answer(), week };
+  };
+  afterEach(() => jest.useRealTimers());
+
+  it.each([
+    ['Tuesday', new Date(2026, 11, 22, 9), '2026-12-21', [1, 0, 0, 0, 0, 0, 0]],
+    ['Monday, when that was last week', new Date(2026, 11, 21, 9), '2026-12-20', [0, 0, 0, 0, 0, 0, 0]],
+  ])('fills its own day of the week, queued or not: %s', async (_when, now, yesterday, week) => {
+    const { answer, week: shown } = await answerYesterdays(now, yesterday);
+    expect(shown()).toEqual(week);
+    // Fetched before the server has the answer, the day has the task open once
+    // more: while the answer is on its way, then with it in the queue.
+    const refetch = () =>
+      act(async () => {
+        await client.refetchQueries({ queryKey: ['dashboard'] });
+        await new Promise(setImmediate);
+      });
+    await refetch();
+    await act(async () => answer.fail(offline()));
+    await waitFor(async () => expect(await queuedAnswers()).toHaveLength(1));
+    await waitFor(() => expect(shown()).toEqual(week));
+    await refetch();
+    expect(shown()).toEqual(week);
+  });
+
+  it('empties the day again when the server refuses the answer', async () => {
+    const { answer, week } = await answerYesterdays(new Date(2026, 11, 22, 9), '2026-12-21');
+    expect(week()).toEqual([1, 0, 0, 0, 0, 0, 0]);
+    await act(async () =>
+      answer.fail(new AxiosError('x', 'ERR_BAD_REQUEST', undefined, undefined, { status: 409 } as never)),
+    );
+    await waitFor(() => expect(week()).toEqual([0, 0, 0, 0, 0, 0, 0]));
+  });
+});
 
 it('leaves out a skip that is queued after today has loaded', async () => {
   const dashboard = hold(DashboardService.getDashboard);
