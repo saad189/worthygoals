@@ -30,7 +30,7 @@ import {
  * unavailable so the weekly review always renders. `none` is a week with zero
  * completions: 0-vs-0 is trend `flat`, and Lyra's flat line ("A steady week")
  * was shown on a goal with nothing done and two skips (QA-34). `soFar` is a
- * running week with fewer than the whole of last week. These answer
+ * running week that the whole of last week can't be held against yet. These answer
  * someone who may be in a bad week without a model to notice it, so they talk
  * about the count, never about the person. `personalityId === slug` on
  * the WG roster, so the same id drives the YAML persona and the frontend avatar.
@@ -73,9 +73,9 @@ const REASON_WORDS: Record<ExplanationReason, string> = {
 const COUNTS_LINE =
   'Each time counted is one day on which the user did the whole task the goal names. A number in the goal is the size of that task, not a count for the week. "Drink 8 glasses of water", done 3 times, is three days of eight glasses: never three glasses, and never short of eight. Speak of days or times, and never turn the goal\'s number into a target for next week. If the number is instead a total to reach over a longer time ("Read 12 books this year"), each time is only one day of working towards it, and you do not know how far along they are: 3 times is three days of reading, never three books. Never call them behind, ahead or on schedule.';
 
-/** Caller system line for a week with nothing done and a task still open today. */
-const OPEN_LINE =
-  'A task of this goal is still open today and can still be done. Say that nothing got done so far, and point them to today, not to next week.';
+/** Caller system line for a task still open today: with nothing done, or on Sunday. */
+const openLine = (done: boolean) =>
+  `A task of this goal is still open today and can still be done. ${done ? 'Speak of the week "so far"' : 'Say that nothing got done so far'}, and point them to today, not to next week.`;
 
 /**
  * Caller system lines before Sunday: the personas review "at week's end", and
@@ -167,29 +167,29 @@ export class WeeklyReviewService {
       (t.completions ?? []).map((c) => new Date(c.createdAt)),
     );
 
-    const inRange = (d: Date, lo: Date, hi: Date) => d >= lo && d < hi;
-    const thisWeekCount = completionDates.filter((d) =>
-      inRange(d, weekStart, weekEnd),
-    ).length;
-    const lastWeekCount = completionDates.filter((d) =>
-      inRange(d, lastWeekStart, weekStart),
-    ).length;
-
-    // The mentor is told days: "3 times" of "Write 10 songs" came back as three
-    // songs, and two tasks done in one day as two days.
-    const daysIn = (lo: Date, hi: Date) =>
-      new Set(
-        completionDates
-          .filter((d) => inRange(d, lo, hi))
-          .map((d) => localDay(timezone, d)),
-      ).size;
+    // By calendar day, not from midnight to midnight: where the clocks jump at
+    // midnight a day has none, and the evening before it was counted as today.
+    const sunday = addDays(monday, 6);
+    const lastMonday = addDays(monday, -7);
+    const doneOn = completionDates
+      .filter((d) => d >= lastWeekStart)
+      .map((d) => localDay(timezone, d));
+    const within = (from: string, to: string) =>
+      doneOn.filter((day) => day >= from && day <= to);
+    const thisWeek = within(monday, sunday);
+    const lastWeek = within(lastMonday, addDays(monday, -1));
+    const thisWeekCount = thisWeek.length;
+    const lastWeekCount = lastWeek.length;
 
     // Explanations are the "Not today" answers — the misses the user owned up to.
     // A task done after all keeps its explanation, but is no longer a miss.
     const skips = tasks
       .filter((t) => t.status === TaskStatus.SKIPPED)
       .flatMap((t) => t.explanations ?? [])
-      .filter((e) => inRange(new Date(e.createdAt), weekStart, weekEnd));
+      .filter(({ createdAt }) => {
+        const at = new Date(createdAt);
+        return at >= weekStart && at < weekEnd;
+      });
     const skipReasons: SkipReasonsDto = {
       couldnt: 0,
       forgot: 0,
@@ -197,8 +197,6 @@ export class WeeklyReviewService {
     };
     for (const { reason } of skips) skipReasons[reason]++;
 
-    const delta = thisWeekCount - lastWeekCount;
-    const trend: WeekTrend = delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat';
     // A goal whose days are still to come, or a monthly one: nothing was missed,
     // and the personas are told to say that nothing got done. An open task can
     // still be done until its day is over: a goal made at noon was red by one.
@@ -224,10 +222,21 @@ export class WeeklyReviewService {
     const nothingDue = thisWeekCount === 0 && !skips.length && noneDue;
     const danger = thisWeekCount === 0 && !nothingDue;
 
+    // The week so far against last week up to the same day: two days by Tuesday
+    // read "-1" against a whole week of three. Nor is it down for what can still
+    // be done today, or every morning would start with a "-1".
+    const lastToday = addDays(today, -7);
+    const onToday =
+      within(today, today).length - within(lastToday, lastToday).length;
+    const untilToday =
+      thisWeekCount - within(lastMonday, lastToday).length - onToday;
+    const delta =
+      untilToday + Math.max(onToday, Math.min(0, onToday + openToday.length));
+    const trend: WeekTrend = delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat';
+
     // An overdue one-off counts: the hourly job moves it to today. That job also
     // adds the next row of a habit, so the newest one is asked when that will
     // be. Not an older one: a pause or a delete has moved the days since.
-    const sunday = addDays(monday, 6);
     const followed = new Set(tasks.map((t) => t.parentTaskId));
     const moreThisWeek = tasks.some((t) => {
       if (!t.dueOn) return false;
@@ -259,8 +268,10 @@ export class WeeklyReviewService {
             userId,
             personalityId,
             goal.title,
-            daysIn(weekStart, weekEnd),
-            daysIn(lastWeekStart, weekStart),
+            // The mentor is told days: "3 times" of "Write 10 songs" came back
+            // as three songs, and two tasks done in one day as two days.
+            new Set(thisWeek).size,
+            new Set(lastWeek).size,
             skips.length,
             skipReasons,
             trend,
@@ -300,12 +311,15 @@ export class WeeklyReviewService {
     moreThisWeek: boolean,
     daysLeft: number,
   ): Promise<string> {
+    // The whole of last week is told, so only where that is fair and says what
+    // the card says. Two days by Tuesday are not one less than a whole week of
+    // three, and the card counts tasks, against the same days of last week:
+    // "same as last week" must not stand under its "+1".
+    const by = daysThisWeek - daysLastWeek;
+    const running = daysLeft > 0 || openToday;
+    const comparable = by === delta && !(running && by < 0);
     const key =
-      daysThisWeek === 0
-        ? 'none'
-        : daysLeft > 0 && trend === 'down'
-          ? 'soFar'
-          : trend;
+      daysThisWeek === 0 ? 'none' : !comparable && running ? 'soFar' : trend;
     const fallback =
       FALLBACK[personalityId]?.[key] ?? FALLBACK[DEFAULT_PERSONALITY][key];
 
@@ -316,13 +330,9 @@ export class WeeklyReviewService {
       .join(', ');
 
     // With the difference: 3 against 1 was told "one more than last week".
-    const by = daysThisWeek - daysLastWeek;
-    // Two days by Tuesday are not one less than a whole week of three. And the
-    // card counts tasks: "same as last week" must not stand under its "+1".
-    const lastWeek =
-      by !== delta || (daysLeft > 0 && by < 0)
-        ? '.'
-        : `; last week: done on ${daysLastWeek} day(s). Trend: ${trend}${by ? ` by ${Math.abs(by)}` : ''}.`;
+    const lastWeek = comparable
+      ? `; last week: done on ${daysLastWeek} day(s). Trend: ${trend}${by ? ` by ${Math.abs(by)}` : ''}.`
+      : '.';
     const summary =
       `Goal: ${goalTitle}. This week: whole task done on ${daysThisWeek} day(s), ` +
       `skipped ${skipsThisWeek} time(s)${lastWeek}` +
@@ -339,8 +349,8 @@ export class WeeklyReviewService {
           ...(reasons
             ? [{ role: 'system' as const, content: REASONS_LINE }]
             : []),
-          ...(openToday && daysThisWeek === 0
-            ? [{ role: 'system' as const, content: OPEN_LINE }]
+          ...(openToday && (daysThisWeek === 0 || daysLeft === 0)
+            ? [{ role: 'system' as const, content: openLine(daysThisWeek > 0) }]
             : daysLeft > 0
               ? [
                   {

@@ -36,7 +36,10 @@ export class GoalWeekRowDto {
   @ApiProperty({ description: 'Completions logged the prior week.' })
   lastWeekCount!: number;
 
-  @ApiProperty({ description: 'thisWeekCount − lastWeekCount.' })
+  @ApiProperty({
+    description:
+      'This week so far against last week up to the same day, in completions. A task still open today is not held against it.',
+  })
   delta!: number;
 
   @ApiPropertyOptional({

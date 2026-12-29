@@ -1464,7 +1464,7 @@ export interface components {
             thisWeekCount: number;
             /** @description Completions logged the prior week. */
             lastWeekCount: number;
-            /** @description thisWeekCount − lastWeekCount. */
+            /** @description This week so far against last week up to the same day, in completions. A task still open today is not held against it. */
             delta: number;
             /** @description This week's skips by the reason given. Counts only: never what the user wrote. */
             skipReasons?: components["schemas"]["SkipReasonsDto"];
