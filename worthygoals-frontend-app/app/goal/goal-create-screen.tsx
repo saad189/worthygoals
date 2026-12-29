@@ -10,6 +10,7 @@ import { AccessibilityInfo, Platform, StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { ParamListBase } from '@react-navigation/native';
+import { uuid } from 'expo-modules-core';
 
 import { Button, Header, Screen, StepDots, Text, TextInput } from '@/components/ui';
 import { useAppTheme } from '@/hooks/useAppTheme';
@@ -25,6 +26,9 @@ export default function GoalCreateScreen() {
   const navigation = useNavigation<StackNavigationProp<ParamListBase>>();
   const { showInfoMessage } = useToast();
   const [raw, setRaw] = useState('');
+  // One goal for each time the wizard is opened. This page stays under the next
+  // two, so going back and signing again replaces what a failed try had saved.
+  const [goalId] = useState(() => uuid.v4());
   const { mentor, onboarding } = useLocalSearchParams<{ mentor?: string; onboarding?: string }>();
   useEffect(
     () => track('goal_wizard_started', { from_mentor: !!mentor, onboarding: onboarding === 'true' }),
@@ -36,6 +40,7 @@ export default function GoalCreateScreen() {
   const goPropose = (skip?: boolean) =>
     navigation.navigate(ROUTE_NAMES.GOAL.GOAL_PROPOSE_SCREEN, {
       raw: raw.trim(),
+      goalId,
       ...(skip ? { skip: 'true' } : {}),
       ...(mentor ? { mentor } : {}),
       ...(onboarding ? { onboarding } : {}),

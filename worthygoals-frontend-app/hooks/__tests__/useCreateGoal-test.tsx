@@ -11,7 +11,7 @@ import { track } from '@/services/observability';
 
 jest.mock('@/services/observability', () => ({ track: jest.fn() }));
 jest.mock('@/services/goals.service', () => ({
-  goalsApiService: { create: jest.fn().mockResolvedValue({ id: 1 }), list: jest.fn() },
+  goalsApiService: { create: jest.fn().mockResolvedValue({ id: 1 }) },
 }));
 
 const MENTOR_ID = 7;
@@ -55,27 +55,20 @@ it('refreshes every view a new goal shows up in', async () => {
   expect((await signWith()).sort()).toEqual(['dashboard', 'goals', 'weekly-review']);
 });
 
-// The server had saved it before the request timed out: a second tap made two.
-it.each([
-  ['is there', { id: 'new' }, 1],
-  ['is not there', { id: 'new', mentorId: 8 }, 2],
-  ['is an older one', { id: 'old' }, 2],
-])('looks before signing it again: it %s', async (_what, found, tries) => {
-  const goal = { title: 'Run a 5k', description: null, mentorId: MENTOR_ID };
+// It may have been saved all the same, and the lists show it if it was.
+it('refreshes the lists after a try that failed, and records nothing', async () => {
   (goalsApiService.create as jest.Mock).mockRejectedValueOnce(new Error('timeout'));
-  (goalsApiService.list as jest.Mock).mockResolvedValue([{ ...goal, ...found }]);
   const client = new QueryClient();
-  client.setQueryData(['goals'], [{ ...goal, id: 'old' }]);
   const wrapper = ({ children }: { children: React.ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
+  const invalidate = jest.spyOn(client, 'invalidateQueries');
   const { result } = renderHook(() => useCreateGoal(), { wrapper });
-  const sign = () => result.current.createGoal({ title: 'Run a 5k', mentorId: MENTOR_ID } as never);
 
-  await act(() => expect(sign()).rejects.toThrow('timeout'));
-  expect(goalsApiService.list).not.toHaveBeenCalled();
-  await act(() => sign());
-  expect(goalsApiService.create).toHaveBeenCalledTimes(tries);
-  expect(track).toHaveBeenCalledTimes(1);
+  await act(() =>
+    expect(result.current.createGoal({ title: 'Run a 5k' })).rejects.toThrow('timeout'),
+  );
+  expect(invalidate.mock.calls.map(([f]) => f?.queryKey?.[0])).toEqual(['goals', 'dashboard']);
+  expect(track).not.toHaveBeenCalled();
   client.clear();
 });

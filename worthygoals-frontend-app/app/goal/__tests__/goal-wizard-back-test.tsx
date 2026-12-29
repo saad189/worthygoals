@@ -58,7 +58,10 @@ const onStep2 = async (query = '', by = 'Skip — fill it in myself') => {
 const swipes = () =>
   screen.UNSAFE_getAllByType(ScreenStackItem).map((page) => page.props.gestureEnabled !== false);
 
-beforeEach(() => alert.mockClear());
+beforeEach(() => {
+  alert.mockClear();
+  mockCreateGoal.mockReset();
+});
 
 it('goes back to what was typed on step 1', async () => {
   const app = await onStep2();
@@ -125,6 +128,60 @@ it.each([
   await act(async () => signed());
   expect(app.getPathname()).toBe(landing);
   expect(alert).not.toHaveBeenCalled();
+});
+
+// Signed twice under one id, a goal is one goal. Under the id of a goal that is
+// already signed, the next one would replace it.
+const signedIds = () => mockCreateGoal.mock.calls.map(([goal]) => goal.id);
+const openWizard = async (query: string) => {
+  await act(async () => router.navigate(`/goal/goal-create-screen${query}` as never));
+  expect(screen.getByLabelText('Describe your goal').props.value).toBe('');
+  fireEvent.changeText(screen.getByLabelText('Describe your goal'), 'read more');
+  await link('Skip — fill it in myself');
+  await link('Looks right →');
+};
+
+it.each([
+  ['', '/goal-list-screen'],
+  ['?onboarding=true', '/home-screen'],
+])('keeps one id until the goal is signed, and never uses it again %s', async (query, landing) => {
+  const app = await onStep2(query);
+  await link('Looks right →');
+  mockCreateGoal.mockRejectedValueOnce(new Error('timeout'));
+  await link('Sign me up');
+  await press('Go back');
+  await press('Go back');
+  fireEvent.changeText(screen.getByLabelText('Describe your goal'), 'learn to dive');
+  await link('Skip — fill it in myself');
+  await link('Looks right →');
+  await link('Sign me up');
+  expect(app.getPathname()).toBe(landing);
+  expect(mockCreateGoal.mock.calls[1][0].title).toBe('learn to dive');
+
+  await openWizard(query);
+  await link('Sign me up');
+  const [first, second, third] = signedIds();
+  expect(first).toMatch(/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/);
+  expect(second).toBe(first);
+  expect(third).not.toBe(first);
+});
+
+// A tapped notification opens over the wizard, which used to stay under it.
+it.each(['', '?onboarding=true'])('leaves no signed wizard under a page opened meanwhile %s', async (query) => {
+  const app = await onStep2(query);
+  await link('Looks right →');
+  let signed!: () => void;
+  mockCreateGoal.mockReturnValueOnce(new Promise<void>((r) => (signed = r)));
+  await link('Sign me up');
+  await act(async () => router.navigate('/(tabs)/home-screen' as never));
+  expect(app.getPathname()).toBe('/home-screen');
+  const names = () => app.getRouterState()!.routes[0].state!.routes.map((r) => r.name);
+
+  await act(async () => signed());
+  expect(app.getPathname()).toBe('/home-screen');
+  expect(alert).not.toHaveBeenCalled();
+  expect(names()).not.toContain('goal');
+  expect(screen.queryByText('Sign me up')).toBeNull();
 });
 
 it('shows the help lines for a crisis, drafts nothing, and keeps the text and the way on by hand', async () => {

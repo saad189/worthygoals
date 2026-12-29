@@ -9,7 +9,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, View } from 'react-native';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
-import { usePreventRemove } from '@react-navigation/native';
+import { CommonActions, usePreventRemove } from '@react-navigation/native';
+import { uuid } from 'expo-modules-core';
 import type { ApiCreateGoalPayload } from '@/types/api';
 
 import { Button, Card, Header, MentorAvatar, Screen, StepDots, Text } from '@/components/ui';
@@ -21,7 +22,9 @@ import { useCreateGoal } from '@/hooks/useCreateGoal';
 import { ROUTE_NAMES } from '@/constants/Routes';
 import { optCategory } from '@/constants/Goals';
 
-type GoalDraft = Omit<ApiCreateGoalPayload, 'mentorId'>;
+type GoalDraft = Omit<ApiCreateGoalPayload, 'id' | 'mentorId'>;
+
+const UUID_V4 = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i;
 
 const optStr = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
 
@@ -61,7 +64,11 @@ function parseGoalDraft(raw?: string): GoalDraft | null {
 
 export default function GoalPersonalityScreen() {
   const { space, colors } = useAppTheme();
-  const { goalData, mentor, onboarding } = useLocalSearchParams<{ goalData: string; mentor?: string; onboarding?: string }>();
+  const { goalData, goalId, mentor, onboarding } = useLocalSearchParams<{ goalData: string; goalId?: string; mentor?: string; onboarding?: string }>();
+  // Step 1's id, so that a goal signed twice is one goal. A deep link can put
+  // anything here, and the server refuses what is not an id.
+  const [ownId] = useState(() => uuid.v4());
+  const id = goalId && UUID_V4.test(goalId) ? goalId : ownId;
 
   // A deep link can put anything in goalData (the scheme is public). JSON.parse
   // used to run unguarded inside render, so a malformed value threw into the
@@ -138,8 +145,23 @@ export default function GoalPersonalityScreen() {
     try {
       await createGoal({
         ...parsedGoal,
+        id,
         mentorId,
       });
+      // A notification tapped meanwhile opened its page over the wizard, and the
+      // moves below change only the page on top. Take the wizard out from under
+      // it: left there, its next goal would replace this one.
+      if (!navigation.isFocused()) {
+        const wizard = navigation.getState()?.key;
+        navigation.getParent()?.dispatch((root) => {
+          const routes = root.routes.filter((r) => r.state?.key !== wizard);
+          return {
+            ...CommonActions.reset({ ...root, routes, index: routes.length - 1 }),
+            target: root.key,
+          };
+        });
+        return;
+      }
       // The onboarding wizard sits on top of today: pop back to it rather than
       // stacking a second copy of the tabs.
       if (onboarding === 'true') {

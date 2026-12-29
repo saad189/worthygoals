@@ -448,7 +448,7 @@ export function useAskBeforeBack(changed: boolean) {
 export default function GoalProposeScreen() {
   const { space } = useAppTheme();
   const navigation = useNavigation<StackNavigationProp<ParamListBase>>();
-  const { raw, skip, mentor, onboarding } = useLocalSearchParams<{ raw: string; skip?: string; mentor?: string; onboarding?: string }>();
+  const { raw, goalId, skip, mentor, onboarding } = useLocalSearchParams<{ raw: string; goalId?: string; skip?: string; mentor?: string; onboarding?: string }>();
   const { proposal, loading, error, propose } = useGoalProposal();
   useEffect(() => { if (proposal && !proposal.safetyFlag) track('goal_draft_received'); }, [proposal]);
 
@@ -534,6 +534,7 @@ export default function GoalProposeScreen() {
         category,
         repeatRule: repeat.frequency === 'none' ? undefined : repeatRule(repeat),
       }),
+      ...(goalId ? { goalId } : {}),
       ...(mentor ? { mentor } : {}),
       ...(onboarding ? { onboarding } : {}),
     } as never);
