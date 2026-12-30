@@ -268,6 +268,19 @@ describe('GoalListScreen', () => {
     expect(screen.getByLabelText(`Answer for ${TASK.title}, ${words}`)).toBeTruthy();
   });
 
+  // Changed from daily to monthly, the page stayed the same to the pixel.
+  it.each([
+    ['daily', ', Daily'],
+    ['weekly', ', Weekly'],
+    ['monthly', ', Monthly'],
+    ['none', ''],
+  ])('says how often a %s task comes back', (repeatFrequency, words) => {
+    mockTasks = [{ ...TASK, repeatFrequency }];
+    render(<GoalListScreen />);
+    fireEvent.press(screen.getByLabelText(`Open goal ${GOAL.title}`));
+    expect(screen.getByLabelText(`Answer for ${TASK.title}${words}`)).toBeTruthy();
+  });
+
   // VoiceOver reads a button as one thing: inside the row's, Edit was not there.
   it('keeps Edit out of the row button', () => {
     mockTasks = [TASK];

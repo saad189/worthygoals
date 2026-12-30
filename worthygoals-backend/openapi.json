@@ -3372,6 +3372,14 @@
             "type": "string",
             "description": "The user's calendar day this task belongs to (\"YYYY-MM-DD\"). \"Today\" is\n`dueOn = localDay(user.timezone)`, so a timezone change can't push a task\nonto a neighbouring day; `dueDate` stays as that day's local midnight for\ndisplay."
           },
+          "deletedDays": {
+            "nullable": true,
+            "description": "The days of this habit still to come that the user deleted (\"YYYY-MM-DD\"),\nkept on the row that follows the gap: nothing places a task on them again.\nText, as the driver turns a date[] into Dates.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "repeatFrequency": {
             "enum": [
               "none",

@@ -148,11 +148,12 @@ describe('GoalEditScreen', () => {
 
   // The server ends a habit that was set to once, and its missed days with it.
   it.each([
-    ['a missed day before it', {}, [], true],
-    ['today still open before it', { dueOn: '2999-01-01' }, [], false],
-    ['an answered day before it', { status: 'completed' }, [], false],
-    ['its retry after it', {}, [{ id: 't3', parentTaskId: 't1', status: 'pending' }], false],
-  ])('deleting a habit set to once, with %s', async (_, before, after, warns) => {
+    ['a missed day before it', {}, [], 'The habit ends here, and the unanswered days right before it go too. '],
+    ['today still open before it', { dueOn: '2999-01-01' }, [], 'The habit ends here. '],
+    ['an answered day before it', { status: 'completed' }, [], 'The habit ends here. '],
+    ['only a one-off before it', { repeatFrequency: 'none' }, [], ''],
+    ['its retry after it', {}, [{ id: 't3', parentTaskId: 't1', status: 'pending' }], ''],
+  ])('deleting a habit set to once, with %s', async (_, before, after, warning) => {
     mockTasks = [
       { ...TASKS[0], parentTaskId: 't2' },
       { ...TASKS[1], dueOn: '2026-10-02', ...before },
@@ -160,11 +161,7 @@ describe('GoalEditScreen', () => {
     ];
     mockParams = { kind: 'task', id: 't1', goalId: 'g1' };
     render(<GoalEditScreen />);
-    expect(await deleteAndConfirm()).toBe(
-      warns
-        ? 'The unanswered days right before it go too. This can’t be undone.'
-        : 'This can’t be undone.',
-    );
+    expect(await deleteAndConfirm()).toBe(`${warning}This can’t be undone.`);
   });
 
   describe('how often a task repeats', () => {
@@ -185,6 +182,9 @@ describe('GoalEditScreen', () => {
       expect(chosen()).toEqual(['Weekly', 'Tuesday', 'Thursday']);
       expect(screen.getByText('Days you’ve already answered stay as they were.')).toBeTruthy();
       expect(screen.queryByText(/^Starts/)).toBeNull();
+      tap('Once');
+      expect(screen.getByText(/^Nothing comes after this one\. /)).toBeTruthy();
+      tap('Weekly');
       tap('Monday');
       tap('Thursday');
       await press('Save');

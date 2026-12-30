@@ -42,6 +42,9 @@ export function useCreateGoal({ onboarding = false }: { onboarding?: boolean } =
         onboarding,
       });
       queryClient.invalidateQueries({ queryKey: ['goals'] });
+      // Signed again, a goal keeps its task's id under a new name and day, so the
+      // dashboard would not look for it again: the old one, answered, was another day's.
+      queryClient.invalidateQueries({ queryKey: ['tasks'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       // one row per active goal
       queryClient.invalidateQueries({ queryKey: ['weekly-review'] });

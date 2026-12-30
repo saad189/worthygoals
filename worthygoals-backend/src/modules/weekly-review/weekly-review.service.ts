@@ -10,7 +10,7 @@ import {
 } from 'src/common/constants';
 import { AiGatewayService } from 'src/core/ai/gateway/ai-gateway.service';
 import { SafetyService } from 'src/core/safety/safety.service';
-import { nextDueOn, nothingLeft, NOTHING_LEFT_LINE } from '../tasks/task-chain';
+import { nextDueOn, nothingLeft } from '../tasks/task-chain';
 import { UsersService } from '../users/users.service';
 import {
   addDays,
@@ -46,7 +46,7 @@ const FALLBACK: Record<
     flat: 'Steady. Steadiness is its own discipline.',
     down: 'Fewer than last week. Begin with the next one.',
     soFar: 'Some of it is done, and the week is not over.',
-    finished: 'What you set here is done. Let it rest.',
+    finished: 'What you set here has come to its end. Let it rest.',
   },
   lyra: {
     none: "This one hasn't had a day this week. No verdict — just pick one small start.",
@@ -54,7 +54,8 @@ const FALLBACK: Record<
     flat: 'A steady week. That counts too.',
     down: 'A quieter week. Be gentle, then begin again.',
     soFar: 'You showed up, and the week is still open.',
-    finished: 'Everything you set for this one is done. Enjoy that.',
+    finished:
+      'What you set here has come to its end. You did the last of it. Enjoy that.',
   },
   goggs: {
     none: 'ZERO THIS WEEK. ONE REP CHANGES THAT.',
@@ -62,7 +63,7 @@ const FALLBACK: Record<
     flat: 'SAME AS LAST WEEK. BUILD ON IT.',
     down: 'FEWER THAN LAST WEEK. THE NEXT REP COUNTS.',
     soFar: "REPS ON THE BOARD. WEEK ISN'T OVER.",
-    finished: 'ALL OF IT DONE. NOTHING LEFT ON THIS ONE.',
+    finished: 'LAST ONE DONE. WHAT YOU SET HERE IS OVER.',
   },
 };
 
@@ -263,35 +264,35 @@ export class WeeklyReviewService {
 
     const nothingDueLine = openToday.length
       ? 'Nothing to count yet. Today is still open.'
-      : finished
-        ? 'Everything set for this goal is done.'
-        : 'Nothing has been due so far this week.';
+      : 'Nothing has been due so far this week.';
     // The help lines, as when a task under this title is answered: neither a
     // mentor nor a fallback line about reps should comment on it.
     const safetyFlag =
       (!nothingDue || finished) && this.safety.isCrisisSignal(goal.title);
-    // Nor is a finished goal told that nothing got done.
+    // A finished goal gets a set line, true with a day missed before it too: the
+    // personas demand more next week, and still did when told not to.
     const commentary = safetyFlag
       ? this.safety.getCrisisResponse()
-      : nothingDue || (finished && thisWeekCount === 0)
-        ? nothingDueLine
-        : await this.generateCommentary(
-            userId,
-            personalityId,
-            goal.title,
-            // The mentor is told days: "3 times" of "Write 10 songs" came back
-            // as three songs, and two tasks done in one day as two days.
-            new Set(thisWeek).size,
-            new Set(lastWeek).size,
-            skips.length,
-            skipReasons,
-            trend,
-            delta,
-            openToday.length > 0,
-            moreThisWeek,
-            finished,
-            (Date.parse(sunday) - Date.parse(today)) / 86_400_000,
-          );
+      : finished
+        ? (FALLBACK[personalityId] ?? FALLBACK[DEFAULT_PERSONALITY]).finished
+        : nothingDue
+          ? nothingDueLine
+          : await this.generateCommentary(
+              userId,
+              personalityId,
+              goal.title,
+              // The mentor is told days: "3 times" of "Write 10 songs" came back
+              // as three songs, and two tasks done in one day as two days.
+              new Set(thisWeek).size,
+              new Set(lastWeek).size,
+              skips.length,
+              skipReasons,
+              trend,
+              delta,
+              openToday.length > 0,
+              moreThisWeek,
+              (Date.parse(sunday) - Date.parse(today)) / 86_400_000,
+            );
 
     return {
       goalId: goal.id,
@@ -321,7 +322,6 @@ export class WeeklyReviewService {
     delta: number,
     openToday: boolean,
     moreThisWeek: boolean,
-    finished: boolean,
     daysLeft: number,
   ): Promise<string> {
     // The whole of last week is told, so only where that is fair and says what
@@ -331,13 +331,8 @@ export class WeeklyReviewService {
     const by = daysThisWeek - daysLastWeek;
     const running = daysLeft > 0 || openToday;
     const comparable = by === delta && !(running && by < 0);
-    const key = finished
-      ? 'finished'
-      : daysThisWeek === 0
-        ? 'none'
-        : !comparable && running
-          ? 'soFar'
-          : trend;
+    const key =
+      daysThisWeek === 0 ? 'none' : !comparable && running ? 'soFar' : trend;
     const fallback =
       FALLBACK[personalityId]?.[key] ?? FALLBACK[DEFAULT_PERSONALITY][key];
 
@@ -351,12 +346,10 @@ export class WeeklyReviewService {
     const lastWeek = comparable
       ? `; last week: done on ${daysLastWeek} day(s). Trend: ${trend}${by ? ` by ${Math.abs(by)}` : ''}.`
       : '.';
-    // No counts for a finished goal: "One day. Not enough. Push harder."
-    const summary = finished
-      ? `Goal: ${goalTitle}. This week the user did the last of what they had set for it. Nothing of it is left to do.`
-      : `Goal: ${goalTitle}. This week: whole task done on ${daysThisWeek} day(s), ` +
-        `skipped ${skipsThisWeek} time(s)${lastWeek}` +
-        (reasons ? ` Reasons given for the skips: ${reasons}.` : '');
+    const summary =
+      `Goal: ${goalTitle}. This week: whole task done on ${daysThisWeek} day(s), ` +
+      `skipped ${skipsThisWeek} time(s)${lastWeek}` +
+      (reasons ? ` Reasons given for the skips: ${reasons}.` : '');
 
     const dayLine =
       openToday && (daysThisWeek === 0 || daysLeft === 0)
@@ -366,11 +359,9 @@ export class WeeklyReviewService {
             ? weekLine(daysLeft)
             : DONE_FOR_NOW_LINE
           : null;
-    const lines = finished
-      ? [NOTHING_LEFT_LINE]
-      : [COUNTS_LINE, reasons && REASONS_LINE, dayLine].filter(
-          (line): line is string => !!line,
-        );
+    const lines = [COUNTS_LINE, reasons && REASONS_LINE, dayLine].filter(
+      (line): line is string => !!line,
+    );
 
     try {
       const result = await this.gateway.chat({

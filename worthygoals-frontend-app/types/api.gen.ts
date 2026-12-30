@@ -1232,6 +1232,12 @@ export interface components {
              *     display.
              */
             dueOn?: string;
+            /**
+             * @description The days of this habit still to come that the user deleted ("YYYY-MM-DD"),
+             *     kept on the row that follows the gap: nothing places a task on them again.
+             *     Text, as the driver turns a date[] into Dates.
+             */
+            deletedDays?: string[] | null;
             /** @enum {string} */
             repeatFrequency: "none" | "daily" | "weekly" | "monthly";
             /**

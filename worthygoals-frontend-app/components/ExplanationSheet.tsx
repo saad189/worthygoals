@@ -32,7 +32,7 @@ const REASONS: {
     value: 'couldnt',
     label: "Couldn't",
     note: "Body said no. It's back tomorrow — edit it smaller if you need to.",
-    lateNote: 'Body said no. Edit it smaller if you need to.',
+    lateNote: 'Body said no. No shame in it.',
   },
   {
     value: 'forgot',
@@ -355,6 +355,7 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
             {REASONS.map(({ value, label, note: line, lateNote, accent }) => {
               const selected = reason === value;
               const ring = accent ? colors.primary : colors.text;
+              const hint = pastDay || notTomorrow ? (lateNote ?? line) : line;
               return (
                 <TouchableOpacity
                   key={value}
@@ -367,6 +368,7 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
                   ]}
                   onPress={() => handleReasonSelect(value)}
                   accessibilityLabel={label}
+                  accessibilityHint={hint}
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
                 >
@@ -374,7 +376,7 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
                     {label}
                   </Text>
                   <Text variant="muted" style={{ marginTop: 2 }}>
-                    {pastDay || notTomorrow ? (lateNote ?? line) : line}
+                    {hint}
                   </Text>
                 </TouchableOpacity>
               );

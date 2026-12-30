@@ -153,7 +153,7 @@ describe('WeeklyReviewService', () => {
       jest.useRealTimers();
       return {
         row,
-        prompt: JSON.stringify(gateway.chat.mock.lastCall[0].messages),
+        prompt: JSON.stringify(gateway.chat.mock.lastCall?.[0].messages),
       };
     };
     const threeThenOne = [
@@ -369,9 +369,9 @@ describe('WeeklyReviewService', () => {
     });
 
     // "One day. That's progress, but it's not enough. Push harder next week.",
-    // said of a passport renewed on Monday.
+    // said of a passport renewed on Monday, and "KEEP THAT UP." when told not to.
     describe('with nothing of the goal left to do', () => {
-      const FINISHED = 'nothing of it is left';
+      const FINISHED = 'What you set here has come to its end. Let it rest.';
       const once = { repeatFrequency: 'none' };
       const wed = '2026-10-07T10:00:00Z';
       const monday = ['2026-10-05T10:00Z'];
@@ -379,20 +379,22 @@ describe('WeeklyReviewService', () => {
       it.each([
         ['midweek', wed],
         ['on Sunday', '2026-10-11T10:00:00Z'],
-      ])('tells the mentor that it is done, %s', async (_, now) => {
-        const { row, prompt } = await told(now, monday, once);
-        expect(prompt).toContain(FINISHED);
-        // No counts to call too few, and no week to go on with.
-        expect(prompt).not.toMatch(/day\(s\)|This week is not over/);
-        expect(row).toMatchObject({ delta: 1, trend: 'up', danger: false });
+      ])('says so without asking the mentor, %s', async (_, now) => {
+        const { row } = await told(now, monday, once);
+        expect(gateway.chat).not.toHaveBeenCalled();
+        expect(row).toMatchObject({
+          commentary: FINISHED,
+          delta: 1,
+          trend: 'up',
+          danger: false,
+        });
       });
 
       it.each([
-        ['marcus', /set here is done/],
-        ['lyra', /this one is done/],
-        ['goggs', /NOTHING LEFT/],
-      ])('says so for %s when the model is down', async (id, line) => {
-        gateway.chat.mockRejectedValue(new Error('model down'));
+        ['marcus', /come to its end\. Let it rest/],
+        ['lyra', /come to its end\. You did the last of it/],
+        ['goggs', /LAST ONE DONE/],
+      ])('says so in the words of %s', async (id, line) => {
         jest.useFakeTimers({ now: new Date(wed) });
         const task = { id: 't1', status: 'completed', ...once };
         goalRepo.find.mockResolvedValue([
@@ -452,8 +454,8 @@ describe('WeeklyReviewService', () => {
           false,
         ],
       ])('knows %s', async (_, task, others, finished) => {
-        const { prompt } = await told(wed, monday, task, ...others);
-        expect(prompt.includes(FINISHED)).toBe(finished);
+        const { row } = await told(wed, monday, task, ...others);
+        expect(row.commentary === FINISHED).toBe(finished);
       });
 
       it.each([
@@ -472,7 +474,7 @@ describe('WeeklyReviewService', () => {
         const [row] = (await service.getReview(USER_SUB)).goals;
         jest.useRealTimers();
         expect(row).toMatchObject({
-          commentary: 'Everything set for this goal is done.',
+          commentary: FINISHED,
           danger: false,
         });
         expect(gateway.chat).not.toHaveBeenCalled();

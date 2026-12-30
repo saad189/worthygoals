@@ -54,8 +54,10 @@ it('flags the goal signed at the end of onboarding', async () => {
   expect(track).toHaveBeenCalledWith('goal_signed', expect.objectContaining({ onboarding: true }));
 });
 
+// Replaced, a goal keeps its task's id: the old one stayed on its page for five
+// minutes, and answering it marked the new one's day done.
 it('refreshes every view a new goal shows up in', async () => {
-  expect((await signWith()).sort()).toEqual(['dashboard', 'goals', 'weekly-review']);
+  expect((await signWith()).sort()).toEqual(['dashboard', 'goals', 'tasks', 'weekly-review']);
 });
 
 // It may have been saved all the same, and the lists show it if it was.

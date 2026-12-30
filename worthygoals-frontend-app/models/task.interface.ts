@@ -14,6 +14,8 @@ export interface TaskItem {
   repeatFrequency: TaskRepeatFrequency;
   /** Weekly on these days, 1 = Monday to 7 = Sunday; null is every seven days. */
   repeatDays?: number[] | null;
+  /** Days of this habit still to come that were deleted ("YYYY-MM-DD"). */
+  deletedDays?: string[] | null;
   occurrenceIndex: number;
   parentTaskId?: string;
   createdAt: string;

@@ -178,14 +178,17 @@ describe('the day of an answer', () => {
 
   // "It's back tomorrow" was said with tomorrow's deleted.
   it.each([
-    ['there tomorrow', '2026-10-22', false],
-    ['only there later', '2026-10-23', true],
-  ])('tells the sheet whether the next one is %s', (_what, dueOn, notTomorrow) => {
-    const today = { ...mockTask, repeatFrequency: 'daily', dueOn: '2026-10-21' };
-    mockTasks = [today, { ...today, id: 't2', parentTaskId: 't1', dueOn }];
+    ['there tomorrow', '2026-10-22', null, false],
+    ['only there later', '2026-10-23', null, true],
+    // Until the hourly job has made it, after a change of how often.
+    ['not made yet, with tomorrow deleted', null, ['2026-10-22'], true],
+    ['not made yet, with a later day deleted', null, ['2026-10-23'], false],
+  ])('tells the sheet whether the next one is %s', (_what, dueOn, deletedDays, notTomorrow) => {
+    const today = { ...mockTask, repeatFrequency: 'daily', dueOn: '2026-10-21', deletedDays };
+    mockTasks = dueOn ? [today, { ...today, id: 't2', parentTaskId: 't1', dueOn }] : [today];
     render(<GoalListScreen />);
     fireEvent.press(screen.getByLabelText(`Open goal ${mockGoal.title}`));
-    fireEvent.press(screen.getByLabelText(`Answer for ${mockTask.title}, today`));
+    fireEvent.press(screen.getByLabelText(`Answer for ${mockTask.title}, today, Daily`));
     act(() => mockAsk.onNotToday?.());
     act(() => {
       jest.advanceTimersByTime(300);

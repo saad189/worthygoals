@@ -161,11 +161,12 @@ export default function GoalPersonalityScreen() {
       void handleSign();
     };
     Alert.alert(
-      'Already saved',
-      `The goal you signed before, “${earlier.title}”, was saved after all. Is this the same goal? If it is, this version replaces it. If you already answered, changed or added a task, its tasks stay as they are.`,
+      'Is this the same goal?',
+      `“${earlier.title}”, which you signed before, was saved after all. Replace it with this one, or keep both? If you already answered, changed or added a task there, its tasks stay as they are.`,
       [
-        { text: 'A different goal', onPress: signAs(id) },
-        { text: 'The same goal', onPress: signAs(earlierId) },
+        { text: 'Not yet', style: 'cancel' },
+        { text: 'Keep both', onPress: signAs(id) },
+        { text: 'Replace it', onPress: signAs(earlierId) },
       ],
     );
     return null;

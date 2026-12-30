@@ -63,7 +63,6 @@ export class Task {
    * kept on the row that follows the gap: nothing places a task on them again.
    * Text, as the driver turns a date[] into Dates.
    */
-  @ApiHideProperty()
   @Column({ type: 'text', array: true, nullable: true })
   deletedDays?: string[] | null;
 

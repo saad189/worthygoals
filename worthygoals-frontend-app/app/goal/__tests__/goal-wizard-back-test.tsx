@@ -211,16 +211,16 @@ describe('a goal that timed out, and the wizard started over', () => {
     const app = await timedOut();
     saved();
     await link('Sign me up');
-    expect(titles()).toEqual(['Already saved']);
+    expect(titles()).toEqual(['Is this the same goal?']);
     expect(alert.mock.calls[0][1]).toContain(`“${TITLE}”`);
     // The server leaves all its tasks alone once one was touched.
     expect(alert.mock.calls[0][1]).toContain(
-      'answered, changed or added a task, its tasks stay as they are',
+      'answered, changed or added a task there, its tasks stay as they are',
     );
     // Nothing is signed until they say which it is.
     expect(mockCreateGoal).toHaveBeenCalledTimes(1);
 
-    await answer('The same goal');
+    await answer('Replace it');
     const [first, second] = signedIds();
     expect(second).toBe(first);
     expect(mockCreateGoal.mock.calls[1][0].title).toBe('read more');
@@ -228,12 +228,23 @@ describe('a goal that timed out, and the wizard started over', () => {
     expect(await AsyncStorage.getItem(UNANSWERED_GOAL)).toBeNull();
   });
 
+  it('is asked about again after "Not yet", which signs nothing', async () => {
+    await timedOut();
+    saved();
+    await link('Sign me up');
+    const later = alert.mock.calls[0][2]!.find((b) => b.text === 'Not yet')!;
+    expect(later).toEqual({ text: 'Not yet', style: 'cancel' });
+    await link('Sign me up');
+    expect(titles()).toEqual(['Is this the same goal?', 'Is this the same goal?']);
+    expect(mockCreateGoal).toHaveBeenCalledTimes(1);
+  });
+
   it('stays, next to a different goal, and is never asked about again', async () => {
     await timedOut();
     saved();
     await link('Sign me up');
     mockCreateGoal.mockRejectedValueOnce(new Error('timeout'));
-    await answer('A different goal');
+    await answer('Keep both');
     await link('Sign me up');
     const [first, second, third] = signedIds();
     expect(second).not.toBe(first);
@@ -243,7 +254,7 @@ describe('a goal that timed out, and the wizard started over', () => {
     await link('Sign me up');
     expect(signedIds()).toHaveLength(4);
     expect(new Set(signedIds()).size).toBe(3);
-    expect(titles()).toEqual(['Already saved', 'Could not save']);
+    expect(titles()).toEqual(['Is this the same goal?', 'Could not save']);
   });
 
   it.each([
@@ -277,7 +288,7 @@ describe('a goal that timed out, and the wizard started over', () => {
 
     saved();
     await link('Sign me up');
-    expect(titles()).toEqual(['Could not save', 'Already saved']);
+    expect(titles()).toEqual(['Could not save', 'Is this the same goal?']);
   });
 
   // Android drops an alert raised while the app is away, and closes one when
@@ -288,10 +299,10 @@ describe('a goal that timed out, and the wizard started over', () => {
     await link('Sign me up');
     expect(screen.getByRole('button', { name: 'Go back', disabled: false })).toBeTruthy();
     await link('Sign me up');
-    expect(titles()).toEqual(['Already saved', 'Already saved']);
+    expect(titles()).toEqual(['Is this the same goal?', 'Is this the same goal?']);
     expect(mockCreateGoal).toHaveBeenCalledTimes(1);
 
-    await answer('The same goal');
+    await answer('Replace it');
     expect(signedIds()[1]).toBe(signedIds()[0]);
     expect(app.getPathname()).toBe('/goal-list-screen');
   });
@@ -302,9 +313,9 @@ describe('a goal that timed out, and the wizard started over', () => {
     await link('Sign me up');
     let found!: (id: number) => void;
     mockMentorId.mockReturnValueOnce(new Promise((r) => (found = r)));
-    await answer('The same goal');
+    await answer('Replace it');
     expect(screen.getByRole('button', { name: 'Go back', disabled: true })).toBeTruthy();
-    await answer('The same goal');
+    await answer('Replace it');
     await act(async () => found(7));
     expect(mockCreateGoal).toHaveBeenCalledTimes(2);
   });
@@ -328,9 +339,9 @@ describe('a goal that timed out, and the wizard started over', () => {
     saved();
     await link('Sign me up');
     mockCreateGoal.mockRejectedValueOnce(new Error('timeout'));
-    await answer('The same goal');
+    await answer('Replace it');
     await link('Sign me up');
-    expect(titles()).toEqual(['Already saved', 'Could not save']);
+    expect(titles()).toEqual(['Is this the same goal?', 'Could not save']);
     const [first, second, third] = signedIds();
     expect([second, third]).toEqual([first, first]);
   });

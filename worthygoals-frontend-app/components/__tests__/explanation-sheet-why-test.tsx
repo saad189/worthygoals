@@ -209,6 +209,8 @@ describe('a task from an earlier day', () => {
   it('is not put on tomorrow when it is back some later day', () => {
     show({ taskDay: '2026-10-19', notTomorrow: true });
     expect(screen.queryByText(/tomorrow/)).toBeNull();
+    // Read out as well: the button's name is only its first line.
+    expect(screen.getByLabelText('Forgot').props.accessibilityHint).toBe('It happens. Light ribbing.');
     expect(screen.getByText(/NOT TODAY/)).toBeTruthy();
   });
 

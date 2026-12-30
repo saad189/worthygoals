@@ -257,12 +257,12 @@ export default function GoalEditScreen() {
 
   // A habit set to once ends when that one is deleted, and its missed days go too.
   const parent = tasks.find((t) => t.id === oldTask?.parentTaskId);
-  const takesMissed =
+  const endsHabit =
     !repeats &&
-    parent?.status === 'pending' &&
+    !!parent &&
     parent.repeatFrequency !== 'none' &&
-    isOver(parent) &&
     !tasks.some((t) => t.parentTaskId === id);
+  const takesMissed = endsHabit && parent.status === 'pending' && isOver(parent);
 
   // Deleting one of a habit skips that day only. The habit may not carry on: a
   // missed day can be of one that was set to once since.
@@ -274,8 +274,10 @@ export default function GoalEditScreen() {
         : repeats
           ? 'Only this one goes, and it can’t be undone. The habit itself stays as it is.'
           : takesMissed
-            ? 'The unanswered days right before it go too. This can’t be undone.'
-            : 'This can’t be undone.',
+            ? 'The habit ends here, and the unanswered days right before it go too. This can’t be undone.'
+            : endsHabit
+              ? 'The habit ends here. This can’t be undone.'
+              : 'This can’t be undone.',
       [
         { text: 'Keep it', style: 'cancel' },
         { text: 'Delete', style: 'destructive', onPress: remove },
