@@ -474,6 +474,25 @@ describe('WeeklyReviewService', () => {
         expect(row.commentary).toBe('Everything set for this goal is done.');
         expect(gateway.chat).not.toHaveBeenCalled();
       });
+
+      it('never says so under a title that reads as a crisis', async () => {
+        jest.useFakeTimers({ now: new Date('2026-10-14T10:00:00Z') });
+        const done = {
+          ...once,
+          id: 't1',
+          status: 'completed',
+          dueOn: '2026-10-05',
+        };
+        goalRepo.find.mockResolvedValue([
+          { ...goal('g1', 'Stop thinking I want to die', []), tasks: [done] },
+        ]);
+        const [row] = (await service.getReview(USER_SUB)).goals;
+        jest.useRealTimers();
+        expect(row).toMatchObject({
+          safetyFlag: true,
+          commentary: expect.stringContaining('988'),
+        });
+      });
     });
 
     it("counts the user's days, not UTC's", async () => {
@@ -640,6 +659,19 @@ describe('WeeklyReviewService', () => {
           repeatFrequency: 'weekly',
         });
         expect(review.goals[0].danger).toBe(false);
+      });
+
+      // Thursday's swim, set to once: its row was made the Thursday before.
+      it.each([
+        ['on its day', '2026-10-08', false],
+        ['the day after', '2026-10-09', true],
+      ])('that was a weekly habit, %s', async (_, today, danger) => {
+        const review = await at(
+          `${today}T10:00:00Z`,
+          { ...open('2026-10-01'), id: 'a', repeatFrequency: 'weekly' },
+          { ...oneOff(today, '2026-10-01T10:00Z'), parentTaskId: 'a' },
+        );
+        expect(review.goals[0].danger).toBe(danger);
       });
 
       it('is something the mentor knows can still be done today', async () => {

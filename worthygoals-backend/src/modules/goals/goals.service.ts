@@ -314,7 +314,8 @@ export class GoalsService {
     }
 
     const content = signedContent(dto);
-    if (isDeepStrictEqual(signedContent(goal), content)) return goal;
+    const old = signedContent(goal);
+    if (isDeepStrictEqual(old, content)) return goal;
     // They were told the first try failed, went back and changed it.
     await em.save(Object.assign(goal, content));
     const tasks = await em.find(Task, {
@@ -322,8 +323,15 @@ export class GoalsService {
       // As in resumeTasks: an answer may be landing.
       lock: { mode: 'pessimistic_write' },
     });
-    if (tasks.length === 1 && tasks[0].status === TaskStatus.PENDING) {
-      await this.seedFirstTask(goal, timezone, em, tasks[0]);
+    // Not one they have answered, or written themselves meanwhile.
+    const [first] = tasks;
+    if (
+      tasks.length === 1 &&
+      first.status === TaskStatus.PENDING &&
+      first.title === old.title &&
+      (first.description ?? null) === old.description
+    ) {
+      await this.seedFirstTask(goal, timezone, em, first);
     }
     return goal;
   }

@@ -416,15 +416,26 @@ describe('NotificationsService', () => {
       );
     });
 
+    it('quiet with no goal: there is no task to ask about', async () => {
+      const goals = { total: 0, active: 0, lastTs: null };
+      await expect(ask(daysAgo(4), goals, { missed: null })).resolves.toBe(
+        true,
+      );
+    });
+
     // Tuesdays and Thursdays, both done: by Monday it is four quiet days.
     it.each([
       ['nothing was due since', { missed: false }, false],
       ['a day was missed since', { missed: true }, true],
       // No row is pending: "Your commitments await your return" was not true.
-      ['everything is done', { missed: null }, false],
+      ['nothing is open', { missed: null }, false],
     ])('quiet, and %s', async (_, tasks, expected) => {
       const goals = { total: 1, active: 1, lastTs: daysAgo(20) };
       await expect(ask(daysAgo(4), goals, tasks)).resolves.toBe(expected);
+      // A one-off still open counts whatever its day.
+      expect((tokenRepo.manager as any).query.mock.lastCall[0]).toMatch(
+        /bool_or\(t."repeatFrequency" = 'none'\s+OR/,
+      );
     });
   });
 

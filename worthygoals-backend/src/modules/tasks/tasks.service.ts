@@ -439,8 +439,8 @@ export class TasksService {
 
   /**
    * Deleting one occurrence of a repeating task skips it: it never comes back
-   * and the habit carries on from the next day it falls due. Pausing or
-   * deleting the goal is what stops the habit.
+   * and the habit carries on from the next day it falls due. Setting it to
+   * once, or pausing or deleting the goal, is what stops the habit.
    */
   async remove(sub: string, taskId: string): Promise<void> {
     const found = await this.taskRepo.findOne({ where: { id: taskId } });
@@ -451,19 +451,43 @@ export class TasksService {
       const tasks = em.withRepository(this.taskRepo);
       const task = await tasks.findOne({ where: { id: taskId } });
       if (!task) throw new NotFoundException(`Task ${taskId} not found`);
+      const isNewest = !(await tasks.existsBy({ parentTaskId: task.id }));
+      const gone = [task];
       // The newest one is what the habit rolls forward from, so its successor
       // has to exist before it goes.
-      if (
-        task.repeatFrequency !== TaskRepeatFrequency.NONE &&
-        !(await tasks.existsBy({ parentTaskId: task.id }))
-      ) {
+      if (isNewest && task.repeatFrequency !== TaskRepeatFrequency.NONE) {
         const today = localDay(user.timezone);
         const dueOn = nextDueOn(task.dueOn ?? today, task, today);
         await tasks.save(
           tasks.create(nextOccurrence(task, dueOn, user.timezone)),
         );
+      } else if (isNewest) {
+        // A habit that was set to once ends with this one. The day before still
+        // repeats, and as the newest it would bring the habit back. Days left
+        // unanswered go too: as a one-off, a missed one would move to today.
+        const before = ({ parentTaskId }: Task) =>
+          parentTaskId
+            ? tasks.findOne({
+                where: { id: parentTaskId },
+                // As in resumeTasks: an answer may be landing.
+                lock: { mode: 'pessimistic_write' },
+              })
+            : null;
+        let last = await before(task);
+        while (
+          last?.status === TaskStatus.PENDING &&
+          last.repeatFrequency !== TaskRepeatFrequency.NONE
+        ) {
+          gone.push(last);
+          last = await before(last);
+        }
+        if (last && last.repeatFrequency !== TaskRepeatFrequency.NONE)
+          await tasks.update(
+            { id: last.id },
+            { repeatFrequency: TaskRepeatFrequency.NONE, repeatDays: null },
+          );
       }
-      await removeOccurrences(em, [task]);
+      await removeOccurrences(em, gone);
     });
   }
 

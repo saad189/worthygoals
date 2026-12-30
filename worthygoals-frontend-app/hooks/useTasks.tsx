@@ -97,7 +97,7 @@ export function showTaskStatus(
       todaysTasks: prev.todaysTasks.filter(others),
       yesterdaysTasks: prev.yesterdaysTasks?.filter(others),
       weekCompletions: isNewDone
-        ? prev.weekCompletions.map((count, day) => (day === cell ? count + 1 : count))
+        ? prev.weekCompletions?.map((count, day) => (day === cell ? count + 1 : count))
         : prev.weekCompletions,
       todayProgress: !isTodays
         ? prev.todayProgress

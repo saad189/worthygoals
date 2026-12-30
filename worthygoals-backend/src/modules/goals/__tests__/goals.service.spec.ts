@@ -70,9 +70,14 @@ describe('GoalsService', () => {
   let gateway: { chat: jest.Mock };
   // The insert of a goal that came with an id: the ids of the rows it made.
   let insertGoal: jest.Mock;
+  // What the two below keep out of the way: a doubled goal, the hourly job.
+  let orIgnore: jest.Mock;
+  let query: jest.Mock;
 
   beforeEach(async () => {
     insertGoal = jest.fn();
+    orIgnore = jest.fn();
+    query = jest.fn();
     repo = {
       create: jest.fn(),
       save: jest.fn(),
@@ -94,15 +99,15 @@ describe('GoalsService', () => {
             remove: (x: unknown) => taskRepo.remove(x),
             update: (_: unknown, where: unknown, set: unknown) =>
               taskRepo.update(where, set),
-            query: jest.fn(), // lockChains
+            query, // lockChains
             findOne: (_: unknown, opts: unknown) => repo.findOne(opts),
             createQueryBuilder: () => {
               const qb: Record<string, unknown> = {
                 values: (x: unknown) => ((qb.row = x), qb),
                 execute: async () => ({ raw: await insertGoal(qb.row) }),
               };
-              for (const k of ['insert', 'into', 'orIgnore', 'returning'])
-                qb[k] = () => qb;
+              for (const k of ['insert', 'into', 'returning']) qb[k] = () => qb;
+              qb.orIgnore = () => (orIgnore(), qb);
               return qb;
             },
           }),
@@ -474,7 +479,11 @@ describe('GoalsService', () => {
         deadline: new Date('2027-06-14'),
         repeatRule: { days: [2, 4], frequency: 'weekly' },
       });
-    const first = { id: 'task-1', status: TaskStatus.PENDING };
+    const first = {
+      id: 'task-1',
+      title: 'Swim',
+      status: TaskStatus.PENDING,
+    };
 
     beforeEach(() => {
       // Oct 3 2026 is a Saturday.
@@ -490,6 +499,7 @@ describe('GoalsService', () => {
       insertGoal.mockResolvedValue([{ id: ID }]);
       const result = await service.create(USER_SUB, dto);
       expect(insertGoal).toHaveBeenCalledWith({ ...dto, userId: USER_ID });
+      expect(orIgnore).toHaveBeenCalled(); // or a second one is a 500
       expect(repo.save).not.toHaveBeenCalled();
       expect(taskRepo.save).toHaveBeenCalledTimes(1);
       expect(taskRepo.save).toHaveBeenCalledWith(
@@ -533,9 +543,12 @@ describe('GoalsService', () => {
           dueOn: '2026-10-03',
         }),
       );
+      expect(query.mock.calls[0][0]).toContain('pg_advisory_xact_lock');
     });
 
     it.each([
+      ['given a name of its own', [{ ...first, title: 'Buy goggles' }]],
+      ['given a detail', [{ ...first, description: 'At the lake' }]],
       ['answered', [{ ...first, status: TaskStatus.COMPLETED }]],
       ['no longer the only one', [first, { ...first, id: 'task-2' }]],
     ])('leaves the first task alone once it is %s', async (_, tasks) => {

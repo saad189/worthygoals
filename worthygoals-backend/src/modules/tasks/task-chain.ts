@@ -39,6 +39,10 @@ export async function lockChains(em: EntityManager): Promise<void> {
 
 type Rhythm = Pick<Task, 'repeatFrequency' | 'repeatDays'>;
 
+/** Whether the calendar alone says which days it falls on. */
+const isByDay = ({ repeatFrequency, repeatDays }: Rhythm): boolean =>
+  repeatFrequency === TaskRepeatFrequency.DAILY || !!repeatDays?.length;
+
 /**
  * How often a task comes back, from a request or the AI draft. Days that are
  * not all ISO weekdays are dropped, which leaves a plain weekly: a 0 means they
@@ -243,14 +247,19 @@ export async function changeRhythm(
   const [first, second] = upcoming;
   if (first) {
     let day = first.dueOn && first.dueOn > today ? first.dueOn : today;
-    if (
-      rhythm.repeatFrequency === TaskRepeatFrequency.DAILY ||
-      rhythm.repeatDays
-    ) {
+    if (isByDay(rhythm)) {
+      const free = [today];
       // Not on the day before it again: that one may be answered already.
       const before = byId.get(first.parentTaskId ?? '')?.dueOn;
-      const free = before ? addDays(before, 1) : today;
-      day = firstDueOn(free > today ? free : today, rhythm);
+      if (before) free.push(addDays(before, 1));
+      // Nor on today if it was deleted there, which only the old rhythm tells.
+      if (
+        day > today &&
+        isByDay(present) &&
+        firstDueOn(today, present) === today
+      )
+        free.push(addDays(today, 1));
+      day = firstDueOn(free.sort().pop()!, rhythm);
     }
     // The hourly job only makes the next one once the first one's day is here.
     const kept = once || day > today ? 1 : 2;

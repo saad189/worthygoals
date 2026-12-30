@@ -1,7 +1,7 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { Goal } from 'src/database/models';
+import { Goal, Task } from 'src/database/models';
 import {
   ExplanationReason,
   GoalStatus,
@@ -210,8 +210,17 @@ export class WeeklyReviewService {
     // Not a one-off that a day of this week has already passed over:
     // carryOverOneOffs moves it to today every night.
     // ponytail: its first day isn't kept, so it is taken to be the day it was
-    // made. One made for a later day (API only) and one on a goal resumed today
-    // read as missed a day early; a first-day column would tell.
+    // made, or for a habit set to once the day after the one before it. One made
+    // for a later day (API only) and one on a goal resumed today read as missed
+    // a day early; a first-day column would tell.
+    const byId = new Map(tasks.map((t) => [t.id, t]));
+    const firstDay = (t: Task): string => {
+      const before = byId.get(t.parentTaskId ?? '');
+      return before?.dueOn &&
+        before.repeatFrequency !== TaskRepeatFrequency.NONE
+        ? nextDueOn(before.dueOn, before, before.dueOn)
+        : localDay(timezone, t.createdAt);
+    };
     const openToday = tasks.filter(
       (t) => t.dueOn === today && t.status === TaskStatus.PENDING,
     );
@@ -219,7 +228,7 @@ export class WeeklyReviewService {
       (t) =>
         t.repeatFrequency !== TaskRepeatFrequency.NONE ||
         today === monday ||
-        localDay(timezone, t.createdAt) >= today,
+        firstDay(t) >= today,
     );
     const noneDue = tasks.every(
       (t) =>
@@ -269,7 +278,8 @@ export class WeeklyReviewService {
         : 'Nothing has been due so far this week.';
     // The help lines, as when a task under this title is answered: neither a
     // mentor nor a fallback line about reps should comment on it.
-    const safetyFlag = !nothingDue && this.safety.isCrisisSignal(goal.title);
+    const safetyFlag =
+      (!nothingDue || finished) && this.safety.isCrisisSignal(goal.title);
     // Nor is a finished goal told that nothing got done: one done on Sunday,
     // with the answer sent on Monday, is on this week's list by then.
     const commentary = safetyFlag

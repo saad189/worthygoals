@@ -513,6 +513,32 @@ describe('a repeating habit', () => {
       expect(dueDays()).toEqual(['2026-09-30', DAY_1, '2026-10-02']);
     });
 
+    // The day before it still repeats, and would have been the newest.
+    it.each([
+      ['open', []],
+      ['done', [DAY_1]],
+    ])('set to once and then deleted (%s), is over', async (_, answered) => {
+      await change(DAY_1, { repeatFrequency: NONE });
+      for (const day of answered) await complete(day);
+      await tasks.remove('sub', on(DAY_1).id);
+      expect(await after(3)).toEqual(['2026-09-30']);
+      expect(on('2026-09-30').status).toBe(TaskStatus.COMPLETED);
+    });
+
+    it('set to once and deleted, takes the missed days with it', async () => {
+      goTo('2026-10-03');
+      await hourly(); // the 1st and the 2nd were missed
+      await change('2026-10-03', { repeatFrequency: NONE });
+      await tasks.remove('sub', on('2026-10-03').id);
+      expect(await after(3)).toEqual(['2026-09-30']);
+    });
+
+    it('does not bring back a day that was deleted', async () => {
+      await tasks.remove('sub', on(DAY_1).id);
+      await change('2026-10-02', weekly(1, 4)); // the 1st is a Thursday
+      expect(await after(4)).toEqual(['2026-09-30', '2026-10-05']);
+    });
+
     it('makes an overdue one-off a habit from today', async () => {
       rows = [];
       add({ dueOn: '2026-09-28', repeatFrequency: NONE });
@@ -546,7 +572,7 @@ describe('a repeating habit', () => {
       expect(dueDays()).toEqual(before.map((r) => r.dueOn));
     });
 
-    it('takes the new name along, or nothing at all', async () => {
+    it('takes the new name along', async () => {
       await change(DAY_1, { title: 'Swim', ...weekly(1) });
       expect(on('2026-10-05').title).toBe('Swim');
       // An answered one can still be renamed.
