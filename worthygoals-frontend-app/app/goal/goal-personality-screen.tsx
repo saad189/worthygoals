@@ -138,15 +138,23 @@ export default function GoalPersonalityScreen() {
   // away, or replaces it by another one, and the button would stay busy for good.
   // ponytail: a first try that reaches the server only after this look is not seen.
   const agreedId = useRef<string | null>(null);
-  /** Null when it is asked. */
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+    };
+  }, []);
+  /** Null when it is asked, or the wizard is gone. */
   const idToSign = async (): Promise<string | null> => {
     if (agreedId.current) return agreedId.current;
     const earlierId = await Storage.getItem(UNANSWERED_GOAL).catch(() => null);
     if (!earlierId || earlierId === id) return id;
+    const goals = await goalsApiService.list();
+    // Signed out meanwhile: the next user would be asked about this one's goal.
+    if (gone.current) return null;
     // Paused or let go, they have seen it.
-    const earlier = (await goalsApiService.list()).find(
-      (g) => g.id === earlierId && g.status === 'active',
-    );
+    const earlier = goals.find((g) => g.id === earlierId && g.status === 'active');
     if (!earlier) return id;
     const signAs = (agreed: string) => () => {
       agreedId.current = agreed;
@@ -154,7 +162,7 @@ export default function GoalPersonalityScreen() {
     };
     Alert.alert(
       'Already saved',
-      `The goal you signed before, “${earlier.title}”, was saved after all. Is this the same goal? If it is, this version replaces it. Tasks you already answered or changed stay as they are.`,
+      `The goal you signed before, “${earlier.title}”, was saved after all. Is this the same goal? If it is, this version replaces it. If you already answered, changed or added a task, its tasks stay as they are.`,
       [
         { text: 'A different goal', onPress: signAs(id) },
         { text: 'The same goal', onPress: signAs(earlierId) },

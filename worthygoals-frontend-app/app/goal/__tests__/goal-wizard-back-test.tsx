@@ -23,7 +23,8 @@ jest.mock('@/services/observability', () => ({ track: jest.fn() }));
 jest.mock('@react-native-community/datetimepicker', () => () => null);
 jest.mock('@/hooks/useProfile', () => ({ useProfile: () => ({ mentorSlug: null, mentor: null }) }));
 jest.mock('@/hooks/useCheckInHour', () => ({ useCheckInHour: () => ({ hour: null }) }));
-jest.mock('@/hooks/useMentors', () => ({ useMentors: () => ({ resolveMentorId: async () => 7 }) }));
+const mockMentorId = jest.fn(async () => 7);
+jest.mock('@/hooks/useMentors', () => ({ useMentors: () => ({ resolveMentorId: () => mockMentorId() }) }));
 // useCreateGoal is real: it remembers a signing that got no answer.
 const mockCreateGoal = jest.fn();
 const mockListGoals = jest.fn();
@@ -212,8 +213,10 @@ describe('a goal that timed out, and the wizard started over', () => {
     await link('Sign me up');
     expect(titles()).toEqual(['Already saved']);
     expect(alert.mock.calls[0][1]).toContain(`“${TITLE}”`);
-    // It says what happens to the tasks: the server keeps those they touched.
-    expect(alert.mock.calls[0][1]).toContain('answered or changed stay as they are');
+    // The server leaves all its tasks alone once one was touched.
+    expect(alert.mock.calls[0][1]).toContain(
+      'answered, changed or added a task, its tasks stay as they are',
+    );
     // Nothing is signed until they say which it is.
     expect(mockCreateGoal).toHaveBeenCalledTimes(1);
 
@@ -291,6 +294,33 @@ describe('a goal that timed out, and the wizard started over', () => {
     await answer('The same goal');
     expect(signedIds()[1]).toBe(signedIds()[0]);
     expect(app.getPathname()).toBe('/goal-list-screen');
+  });
+
+  it('is signed once by an answer, with the buttons off meanwhile', async () => {
+    await timedOut();
+    saved();
+    await link('Sign me up');
+    let found!: (id: number) => void;
+    mockMentorId.mockReturnValueOnce(new Promise((r) => (found = r)));
+    await answer('The same goal');
+    expect(screen.getByRole('button', { name: 'Go back', disabled: true })).toBeTruthy();
+    await answer('The same goal');
+    await act(async () => found(7));
+    expect(mockCreateGoal).toHaveBeenCalledTimes(2);
+  });
+
+  // The next user was shown its title, and could sign it as theirs.
+  it('is not asked about once the user has signed out', async () => {
+    const app = await timedOut();
+    let answered!: () => void;
+    const goals = [{ id: signedIds()[0], title: TITLE, status: 'active' }];
+    mockListGoals.mockReturnValueOnce(new Promise((r) => (answered = () => r(goals))));
+    await link('Sign me up');
+    await act(async () => router.dismissTo('/home-screen' as never));
+    await act(async () => answered());
+    expect(app.getPathname()).toBe('/home-screen');
+    expect(alert).not.toHaveBeenCalled();
+    expect(mockCreateGoal).toHaveBeenCalledTimes(1);
   });
 
   it('is asked about once on a screen, however often that one fails', async () => {

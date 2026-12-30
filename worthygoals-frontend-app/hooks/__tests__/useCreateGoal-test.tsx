@@ -122,11 +122,12 @@ describe('a signing without an answer', () => {
     now.mockRestore();
   });
 
-  it('does not need the storage to work', async () => {
-    const full = () => Promise.reject(new Error('disk full'));
-    (AsyncStorage.setItem as jest.Mock).mockImplementationOnce(full);
-    (AsyncStorage.removeItem as jest.Mock).mockImplementationOnce(full);
+  it.each(['setItem', 'getItem', 'removeItem'] as const)('does not need %s to work', async (call) => {
+    const broken = AsyncStorage[call] as jest.Mock;
+    broken.mockClear();
+    broken.mockImplementationOnce(() => Promise.reject(new Error('disk full')));
     await sign();
+    expect(broken).toHaveBeenCalled();
     expect(create).toHaveBeenCalledTimes(1);
     expect(track).toHaveBeenCalledWith('goal_signed', expect.anything());
   });
