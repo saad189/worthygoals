@@ -2,6 +2,10 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { goalsApiService } from '@/services/goals.service';
 import type { ApiCreateGoalPayload } from '@/types/api';
 import { track } from '@/services/observability';
+import Storage from '@/helpers/StorageUtilAsync';
+import { UNANSWERED_GOAL } from '@/constants/Storage';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Creating a goal must refresh the goals list AND the dashboard (today screen),
@@ -12,7 +16,16 @@ export function useCreateGoal({ onboarding = false }: { onboarding?: boolean } =
   const queryClient = useQueryClient();
 
   const mutation = useMutation({
-    mutationFn: goalsApiService.create,
+    mutationFn: async (payload: ApiCreateGoalPayload) => {
+      // Before the request, for an app killed during it. The wizard's last step
+      // reads this. A phone that can't store it signs all the same.
+      if (payload.id) {
+        await Storage.setItem(UNANSWERED_GOAL, payload.id, DAY_MS).catch(() => undefined);
+      }
+      const goal = await goalsApiService.create(payload);
+      await Storage.removeItem(UNANSWERED_GOAL).catch(() => undefined);
+      return goal;
+    },
     // It may be saved all the same: show it to someone who goes back instead.
     onError: () => {
       queryClient.invalidateQueries({ queryKey: ['goals'] });

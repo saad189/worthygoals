@@ -8,7 +8,8 @@ import { act, renderHook } from '@testing-library/react-native';
 import axios from 'axios';
 import * as Notifications from 'expo-notifications';
 
-import { ACCESS_TOKEN, REFRESH_TOKEN } from '@/constants';
+import { ACCESS_TOKEN, REFRESH_TOKEN, UNANSWERED_GOAL } from '@/constants';
+import Storage from '@/helpers/StorageUtilAsync';
 import ApiService from '@/services/api.service';
 import { AuthProvider, useAuth } from '../useAuth';
 
@@ -150,6 +151,17 @@ it('makes no call for a deleted account', async () => {
   expect(post).not.toHaveBeenCalled();
   expect(auth.current.isAuthenticated).toBe(false);
 });
+
+// Or the next user of the phone would be asked about it.
+it.each([undefined, { accountDeleted: true }, { sessionEnded: true }])(
+  'forgets a goal that was signed without an answer (%p)',
+  async (options) => {
+    const auth = await signedIn();
+    await Storage.setItem(UNANSWERED_GOAL, 'goal-1');
+    await act(() => auth.current.logout(options));
+    expect(await Storage.getItem(UNANSWERED_GOAL)).toBeNull();
+  },
+);
 
 // It went through the API client: 10 s for the call, 10 more for a refresh, and
 // then sign-out's own 3.

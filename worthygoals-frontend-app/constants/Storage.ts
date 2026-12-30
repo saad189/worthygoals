@@ -13,3 +13,6 @@ export const USER_CREDENTIALS = `${STORAGE_NS}-user-credentials`;
 export const ONBOARDING_TONE = `${STORAGE_NS}-onboarding-tone`;
 export const ONBOARDING_MENTOR = `${STORAGE_NS}-onboarding-mentor`;
 export const ONBOARDING_COMPLETE = `${STORAGE_NS}-onboarding-complete`;
+
+// The id of a goal that was signed and has no answer from the server yet.
+export const UNANSWERED_GOAL = `${STORAGE_NS}-unanswered-goal`;

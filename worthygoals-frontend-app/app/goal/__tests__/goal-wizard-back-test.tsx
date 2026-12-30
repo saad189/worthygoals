@@ -1,11 +1,14 @@
 /** Back and forth between the wizard's steps, on real navigation state: nothing typed goes without a warning. */
 import React from 'react';
 import { Alert, Text } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { router, Stack } from 'expo-router';
 import { renderRouter } from 'expo-router/testing-library';
 import { ScreenStackItem } from 'react-native-screens';
 
+import { UNANSWERED_GOAL } from '@/constants/Storage';
 import { track } from '@/services/observability';
 import GoalCreateScreen from '../goal-create-screen';
 import GoalPersonalityScreen from '../goal-personality-screen';
@@ -21,9 +24,14 @@ jest.mock('@react-native-community/datetimepicker', () => () => null);
 jest.mock('@/hooks/useProfile', () => ({ useProfile: () => ({ mentorSlug: null, mentor: null }) }));
 jest.mock('@/hooks/useCheckInHour', () => ({ useCheckInHour: () => ({ hour: null }) }));
 jest.mock('@/hooks/useMentors', () => ({ useMentors: () => ({ resolveMentorId: async () => 7 }) }));
+// useCreateGoal is real: it remembers a signing that got no answer.
 const mockCreateGoal = jest.fn();
-jest.mock('@/hooks/useCreateGoal', () => ({
-  useCreateGoal: () => ({ createGoal: mockCreateGoal, saving: false }),
+const mockListGoals = jest.fn();
+jest.mock('@/services/goals.service', () => ({
+  goalsApiService: {
+    create: (goal: unknown) => mockCreateGoal(goal),
+    list: () => mockListGoals(),
+  },
 }));
 
 const RAW = 'learn to swim';
@@ -33,10 +41,15 @@ const press = (name: string) =>
   act(async () => fireEvent.press(screen.getByRole('button', { name })));
 const link = (text: string) => act(async () => void fireEvent.press(screen.getByText(text)));
 
+const client = new QueryClient({ defaultOptions: { mutations: { gcTime: Infinity } } });
 const onStep2 = async (query = '', by = 'Skip — fill it in myself') => {
   const app = renderRouter(
     {
-      _layout: () => <Stack />,
+      _layout: () => (
+        <QueryClientProvider client={client}>
+          <Stack />
+        </QueryClientProvider>
+      ),
       'home-screen': () => <Text>home</Text>,
       '(tabs)/home-screen': () => <Text>today</Text>,
       '(tabs)/goal-list-screen': () => <Text>goals</Text>,
@@ -58,9 +71,11 @@ const onStep2 = async (query = '', by = 'Skip — fill it in myself') => {
 const swipes = () =>
   screen.UNSAFE_getAllByType(ScreenStackItem).map((page) => page.props.gestureEnabled !== false);
 
-beforeEach(() => {
+beforeEach(async () => {
   alert.mockClear();
   mockCreateGoal.mockReset();
+  mockListGoals.mockReset();
+  await AsyncStorage.clear();
 });
 
 it('goes back to what was typed on step 1', async () => {
@@ -164,6 +179,114 @@ it.each([
   expect(first).toMatch(/^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/);
   expect(second).toBe(first);
   expect(third).not.toBe(first);
+});
+
+// The server saved it behind the timeout. Started over, the wizard has a new id.
+describe('a goal that timed out, and the wizard started over', () => {
+  const TITLE = 'swim';
+  const timedOut = async () => {
+    const app = await onStep2();
+    await link('Looks right →');
+    mockCreateGoal.mockRejectedValueOnce(new Error('timeout'));
+    await link('Sign me up');
+    await startOver();
+    alert.mockClear();
+    return app;
+  };
+  const startOver = async () => {
+    await act(async () => router.dismissTo('/home-screen' as never));
+    await openWizard('');
+  };
+  const saved = (status = 'active') =>
+    mockListGoals.mockResolvedValue([
+      { id: 'another-goal', title: 'read', status: 'active' },
+      { id: signedIds()[0], title: TITLE, status },
+    ]);
+  const titles = () => alert.mock.calls.map(([title]) => title);
+  const answer = (text: string) =>
+    act(async () => alert.mock.calls.at(-1)![2]!.find((b) => b.text === text)!.onPress!());
+
+  it('is replaced when it is the same goal', async () => {
+    const app = await timedOut();
+    saved();
+    await link('Sign me up');
+    expect(titles()).toEqual(['Already saved']);
+    expect(alert.mock.calls[0][1]).toContain(`“${TITLE}”`);
+    // Nothing is signed, and there is no way back, until they say which it is.
+    expect(mockCreateGoal).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Go back', disabled: true })).toBeTruthy();
+
+    await answer('The same goal');
+    const [first, second] = signedIds();
+    expect(second).toBe(first);
+    expect(mockCreateGoal.mock.calls[1][0].title).toBe('read more');
+    expect(app.getPathname()).toBe('/goal-list-screen');
+    expect(await AsyncStorage.getItem(UNANSWERED_GOAL)).toBeNull();
+  });
+
+  it('stays, next to a different goal, and is never asked about again', async () => {
+    await timedOut();
+    saved();
+    await link('Sign me up');
+    mockCreateGoal.mockRejectedValueOnce(new Error('timeout'));
+    await answer('A different goal');
+    await link('Sign me up');
+    const [first, second, third] = signedIds();
+    expect(second).not.toBe(first);
+    expect(third).toBe(second);
+
+    await startOver();
+    await link('Sign me up');
+    expect(signedIds()).toHaveLength(4);
+    expect(new Set(signedIds()).size).toBe(3);
+    expect(titles()).toEqual(['Already saved', 'Could not save']);
+  });
+
+  it.each([
+    ['was not saved', () => mockListGoals.mockResolvedValue([])],
+    ['has been paused since', () => saved('paused')],
+    ['has been let go since', () => saved('archived')],
+  ])('is not asked about when it %s', async (_what, arrange) => {
+    const app = await timedOut();
+    arrange();
+    await link('Sign me up');
+    expect(mockListGoals).toHaveBeenCalledTimes(1);
+    expect(alert).not.toHaveBeenCalled();
+    expect(signedIds()[1]).not.toBe(signedIds()[0]);
+    expect(app.getPathname()).toBe('/goal-list-screen');
+  });
+
+  it('does not stop the next one when the phone cannot say what it remembers', async () => {
+    await timedOut();
+    (AsyncStorage.getItem as jest.Mock).mockRejectedValueOnce(new Error('unreadable'));
+    await link('Sign me up');
+    expect(alert).not.toHaveBeenCalled();
+    expect(signedIds()).toHaveLength(2);
+  });
+
+  it('is asked about at the next try when the goals could not be fetched', async () => {
+    await timedOut();
+    mockListGoals.mockRejectedValueOnce(new Error('offline'));
+    await link('Sign me up');
+    expect(titles()).toEqual(['Could not save']);
+    expect(mockCreateGoal).toHaveBeenCalledTimes(1);
+
+    saved();
+    await link('Sign me up');
+    expect(titles()).toEqual(['Could not save', 'Already saved']);
+  });
+
+  it('is asked about once on a screen, however often that one fails', async () => {
+    await timedOut();
+    saved();
+    await link('Sign me up');
+    mockCreateGoal.mockRejectedValueOnce(new Error('timeout'));
+    await answer('The same goal');
+    await link('Sign me up');
+    expect(titles()).toEqual(['Already saved', 'Could not save']);
+    const [first, second, third] = signedIds();
+    expect([second, third]).toEqual([first, first]);
+  });
 });
 
 // A tapped notification opens over the wizard, which used to stay under it.

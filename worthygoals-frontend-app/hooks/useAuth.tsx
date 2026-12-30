@@ -8,7 +8,7 @@ import React, {
 } from "react";
 import { isCancel } from "axios";
 import Storage from "@/helpers/SecureStorageUtil";
-import { ID_TOKEN, ROUTE_NAMES, USER_LOCATION } from "@/constants";
+import { ID_TOKEN, ROUTE_NAMES, UNANSWERED_GOAL, USER_LOCATION } from "@/constants";
 import { clearTokens, decodeJwtToken } from "@/helpers";
 
 import { authEmitter } from "@/core";
@@ -217,10 +217,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
     }
     // The outbox holds this user's queued reflections and onboarding choice;
     // left in place it replayed them under the next account to sign in. The
-    // cached location is precise lat/long.
+    // cached location is precise lat/long. The next user is never asked about
+    // a goal this one signed.
     await Promise.all([
       clearOutbox().catch((e) => console.warn("Could not clear outbox:", e)),
       removeCachedData(USER_LOCATION).catch(() => undefined),
+      removeCachedData(UNANSWERED_GOAL).catch(() => undefined),
     ]);
 
     resetTimezoneSync();

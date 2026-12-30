@@ -4,7 +4,10 @@
  */
 import React from 'react';
 import { act, renderHook } from '@testing-library/react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { UNANSWERED_GOAL } from '@/constants/Storage';
+import Storage from '@/helpers/StorageUtilAsync';
 import { useCreateGoal } from '@/hooks/useCreateGoal';
 import { goalsApiService } from '@/services/goals.service';
 import { track } from '@/services/observability';
@@ -71,4 +74,50 @@ it('refreshes the lists after a try that failed, and records nothing', async () 
   expect(invalidate.mock.calls.map(([f]) => f?.queryKey?.[0])).toEqual(['goals', 'dashboard']);
   expect(track).not.toHaveBeenCalled();
   client.clear();
+});
+
+describe('a signing without an answer', () => {
+  const create = goalsApiService.create as jest.Mock;
+  const remembered = () => Storage.getItem(UNANSWERED_GOAL);
+  const sign = async () => {
+    const client = new QueryClient();
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    );
+    const { result } = renderHook(() => useCreateGoal(), { wrapper });
+    await act(() => result.current.createGoal({ id: 'goal-1', title: 'Run a 5k' }).catch(() => undefined));
+    client.clear();
+  };
+  beforeEach(() => AsyncStorage.clear());
+
+  // The app can be killed at any moment of the request.
+  it('is remembered before the request goes out, and forgotten once confirmed', async () => {
+    let during: unknown;
+    create.mockImplementationOnce(async () => {
+      during = await remembered();
+      return { id: 'goal-1' };
+    });
+    await sign();
+    expect(during).toBe('goal-1');
+    expect(await remembered()).toBeNull();
+  });
+
+  it('is remembered for a day', async () => {
+    create.mockRejectedValueOnce(new Error('timeout'));
+    await sign();
+    expect(await remembered()).toBe('goal-1');
+
+    const now = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 24 * 60 * 60 * 1000 + 1);
+    expect(await remembered()).toBeNull();
+    now.mockRestore();
+  });
+
+  it('does not need the storage to work', async () => {
+    const full = () => Promise.reject(new Error('disk full'));
+    (AsyncStorage.setItem as jest.Mock).mockImplementationOnce(full);
+    (AsyncStorage.removeItem as jest.Mock).mockImplementationOnce(full);
+    await sign();
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(track).toHaveBeenCalledWith('goal_signed', expect.anything());
+  });
 });

@@ -19,7 +19,10 @@ import { PERSONALITIES, PersonalitySlug, personaBySlug } from '@/constants/Perso
 import { useMentors } from '@/hooks/useMentors';
 import { useProfile } from '@/hooks/useProfile';
 import { useCreateGoal } from '@/hooks/useCreateGoal';
+import { goalsApiService } from '@/services/goals.service';
+import Storage from '@/helpers/StorageUtilAsync';
 import { ROUTE_NAMES } from '@/constants/Routes';
+import { UNANSWERED_GOAL } from '@/constants/Storage';
 import { optCategory } from '@/constants/Goals';
 
 type GoalDraft = Omit<ApiCreateGoalPayload, 'id' | 'mentorId'>;
@@ -128,6 +131,33 @@ export default function GoalPersonalityScreen() {
     }
   }, [navigation, busy]);
 
+  // A try that timed out may have been saved all the same. Signed again from a
+  // new wizard, which has a new id, it was a second goal. Once answered, the
+  // question is not asked again on this screen.
+  // ponytail: a first try that reaches the server only after this look is not seen.
+  const agreedId = useRef<string | null>(null);
+  const idToSign = async (): Promise<string> => {
+    if (agreedId.current) return agreedId.current;
+    const earlierId = await Storage.getItem(UNANSWERED_GOAL).catch(() => null);
+    if (!earlierId || earlierId === id) return id;
+    // Paused or let go, they have seen it.
+    const earlier = (await goalsApiService.list()).find(
+      (g) => g.id === earlierId && g.status === 'active',
+    );
+    if (!earlier) return id;
+    agreedId.current = await new Promise<string>((resolve) =>
+      Alert.alert(
+        'Already saved',
+        `The goal you signed before, “${earlier.title}”, was saved after all. Is this the same goal? If it is, this version replaces it.`,
+        [
+          { text: 'A different goal', onPress: () => resolve(id) },
+          { text: 'The same goal', onPress: () => resolve(earlierId) },
+        ],
+      ),
+    );
+    return agreedId.current;
+  };
+
   const signGoal = async () => {
     if (!parsedGoal) {
       Alert.alert('Nothing to sign', 'This goal draft is missing its title. Go back and try again.');
@@ -145,7 +175,7 @@ export default function GoalPersonalityScreen() {
     try {
       await createGoal({
         ...parsedGoal,
-        id,
+        id: await idToSign(),
         mentorId,
       });
       // A notification tapped meanwhile opened its page over the wizard, and the
