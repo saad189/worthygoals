@@ -432,9 +432,9 @@ describe('NotificationsService', () => {
     ])('quiet, and %s', async (_, tasks, expected) => {
       const goals = { total: 1, active: 1, lastTs: daysAgo(20) };
       await expect(ask(daysAgo(4), goals, tasks)).resolves.toBe(expected);
-      // A one-off still open counts whatever its day.
+      // A one-off still open counts from its day on.
       expect((tokenRepo.manager as any).query.mock.lastCall[0]).toMatch(
-        /bool_or\(t."repeatFrequency" = 'none'\s+OR/,
+        /bool_or\(\(t."repeatFrequency" = 'none' AND t."dueOn" <= \$2\)\s+OR/,
       );
     });
   });

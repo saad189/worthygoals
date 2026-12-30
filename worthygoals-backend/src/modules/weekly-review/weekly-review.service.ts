@@ -212,7 +212,8 @@ export class WeeklyReviewService {
     // ponytail: its first day isn't kept, so it is taken to be the day it was
     // made, or for a habit set to once the day after the one before it. One made
     // for a later day (API only) and one on a goal resumed today read as missed
-    // a day early; a first-day column would tell.
+    // a day early, and one moved up from a longer rhythm on the way to once is
+    // not marked until that rhythm's day; a first-day column would tell.
     const byId = new Map(tasks.map((t) => [t.id, t]));
     const firstDay = (t: Task): string => {
       const before = byId.get(t.parentTaskId ?? '');
@@ -236,7 +237,10 @@ export class WeeklyReviewService {
         (t.dueOn && (t.dueOn < monday || t.dueOn > today)),
     );
     const nothingDue = thisWeekCount === 0 && !skips.length && noneDue;
-    const danger = thisWeekCount === 0 && !nothingDue;
+    const finished = nothingLeft(tasks, today);
+    // Not a finished goal: one done on Sunday, with the answer sent on Monday,
+    // is on this week's list by then.
+    const danger = thisWeekCount === 0 && !nothingDue && !finished;
 
     // The week so far against last week up to the same day: two days by Tuesday
     // read "-1" against a whole week of three. Nor is it down for what can still
@@ -270,7 +274,6 @@ export class WeeklyReviewService {
     const personalityId = goal.mentor?.personalityId ?? DEFAULT_PERSONALITY;
     const mentorName = goal.mentor?.name ?? DEFAULT_MENTOR_NAME;
 
-    const finished = nothingLeft(tasks, today);
     const nothingDueLine = openToday.length
       ? 'Nothing to count yet. Today is still open.'
       : finished
@@ -280,8 +283,7 @@ export class WeeklyReviewService {
     // mentor nor a fallback line about reps should comment on it.
     const safetyFlag =
       (!nothingDue || finished) && this.safety.isCrisisSignal(goal.title);
-    // Nor is a finished goal told that nothing got done: one done on Sunday,
-    // with the answer sent on Monday, is on this week's list by then.
+    // Nor is a finished goal told that nothing got done.
     const commentary = safetyFlag
       ? this.safety.getCrisisResponse()
       : nothingDue || (finished && thisWeekCount === 0)

@@ -471,7 +471,10 @@ describe('WeeklyReviewService', () => {
         ]);
         const [row] = (await service.getReview(USER_SUB)).goals;
         jest.useRealTimers();
-        expect(row.commentary).toBe('Everything set for this goal is done.');
+        expect(row).toMatchObject({
+          commentary: 'Everything set for this goal is done.',
+          danger: false,
+        });
         expect(gateway.chat).not.toHaveBeenCalled();
       });
 

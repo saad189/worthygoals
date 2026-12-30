@@ -225,11 +225,12 @@ export class NotificationsService {
     );
     if (!quiet || !activity?.lastTs || !goals.total) return quiet;
     // Between Thursday's swim and Tuesday's nobody is late: only a day missed
-    // since they were here is a lapse, or a one-off still open. With nothing
-    // open at all, "Your commitments await your return" would not be true.
+    // since they were here is a lapse, or a one-off still open: not one that is
+    // for a later day, as a habit set to once can be. With nothing open at all,
+    // "Your commitments await your return" would not be true.
     const [tasks] = await this.tokenRepo.manager.query(
       `
-      SELECT bool_or(t."repeatFrequency" = 'none'
+      SELECT bool_or((t."repeatFrequency" = 'none' AND t."dueOn" <= $2)
                      OR (t."dueOn" < $2 AND t."dueOn" > $3)) AS missed
         FROM tasks t
         JOIN goals g ON g.id = t."goalId"
