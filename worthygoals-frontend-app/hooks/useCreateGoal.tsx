@@ -23,7 +23,11 @@ export function useCreateGoal({ onboarding = false }: { onboarding?: boolean } =
         await Storage.setItem(UNANSWERED_GOAL, payload.id, DAY_MS).catch(() => undefined);
       }
       const goal = await goalsApiService.create(payload);
-      await Storage.removeItem(UNANSWERED_GOAL).catch(() => undefined);
+      // Another one may be on its way: a page opened over this wizard can start one.
+      const waiting = await Storage.getItem(UNANSWERED_GOAL).catch(() => null);
+      if (waiting === payload.id) {
+        await Storage.removeItem(UNANSWERED_GOAL).catch(() => undefined);
+      }
       return goal;
     },
     // It may be saved all the same: show it to someone who goes back instead.

@@ -70,11 +70,15 @@ export function rhythmOf(frequency: unknown, days?: unknown): Rhythm {
     : { repeatFrequency, repeatDays: chosen };
 }
 
-/** The days from `from` on that these rows know were deleted; null for none. */
+/**
+ * The days that these rows know were deleted, null for none. The last two
+ * before `day` as well: a flight west can bring those round again.
+ */
 export function deletedFrom(
-  from: string,
+  day: string,
   rows: Pick<Task, 'deletedDays'>[],
 ): string[] | null {
+  const from = addDays(day, -2);
   const days = rows
     .flatMap((r) => r.deletedDays ?? [])
     .filter((d) => d >= from);
@@ -284,14 +288,18 @@ export async function changeRhythm(
   };
   // Not a day that one of them is on all the same: a one-off was moved there,
   // and must not jump away.
-  const taken = upcoming.map((r) => r.dueOn);
-  const deletedDays = deletedFrom(
-    today,
-    chain.map((r) => ({
-      deletedDays: r.deletedDays?.filter((day) => !taken.includes(day)),
-    })),
-  );
-  const placed = { ...rhythm, deletedDays };
+  const deletedBut = (taken: (string | null | undefined)[]) =>
+    deletedFrom(
+      today,
+      chain.map((r) => ({
+        deletedDays: r.deletedDays?.filter((day) => !taken.includes(day)),
+      })),
+    );
+  const placed = {
+    ...rhythm,
+    deletedDays: deletedBut(upcoming.map((r) => r.dueOn)),
+  };
+  const now: string[] = [];
   const [first, second] = upcoming;
   if (first) {
     let day = first.dueOn && first.dueOn > today ? first.dueOn : today;
@@ -308,8 +316,10 @@ export async function changeRhythm(
     const gone = upcoming.slice(kept).reverse();
     if (gone.length) await removeOccurrences(em, gone);
     newest = upcoming[kept - 1] ?? first;
+    now.push(day);
+    if (newest === second) now.push(nextDueOn(day, placed, today));
     await moveTo(first, day);
-    if (newest === second) await moveTo(second, nextDueOn(day, placed, today));
+    if (newest === second) await moveTo(second, now[1]);
   }
 
   // The job rolls on from the newest, so that one always carries it. The open
@@ -329,5 +339,5 @@ export async function changeRhythm(
     // Not undefined: that would leave the old days there.
     { ...rhythm, repeatDays: rhythm.repeatDays ?? null },
   );
-  await em.update(Task, { id: newest.id }, { deletedDays });
+  await em.update(Task, { id: newest.id }, { deletedDays: deletedBut(now) });
 }

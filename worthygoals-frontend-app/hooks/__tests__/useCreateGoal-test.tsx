@@ -102,6 +102,16 @@ describe('a signing without an answer', () => {
     expect(await remembered()).toBeNull();
   });
 
+  // A page opened over the wizard can start another one meanwhile.
+  it('is still remembered when an earlier one is confirmed', async () => {
+    create.mockImplementationOnce(async () => {
+      await Storage.setItem(UNANSWERED_GOAL, 'goal-2');
+      return { id: 'goal-1' };
+    });
+    await sign();
+    expect(await remembered()).toBe('goal-2');
+  });
+
   it('is remembered for a day', async () => {
     create.mockRejectedValueOnce(new Error('timeout'));
     await sign();

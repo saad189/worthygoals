@@ -212,9 +212,10 @@ describe('a goal that timed out, and the wizard started over', () => {
     await link('Sign me up');
     expect(titles()).toEqual(['Already saved']);
     expect(alert.mock.calls[0][1]).toContain(`“${TITLE}”`);
-    // Nothing is signed, and there is no way back, until they say which it is.
+    // It says what happens to the tasks: the server keeps those they touched.
+    expect(alert.mock.calls[0][1]).toContain('answered or changed stay as they are');
+    // Nothing is signed until they say which it is.
     expect(mockCreateGoal).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole('button', { name: 'Go back', disabled: true })).toBeTruthy();
 
     await answer('The same goal');
     const [first, second] = signedIds();
@@ -274,6 +275,22 @@ describe('a goal that timed out, and the wizard started over', () => {
     saved();
     await link('Sign me up');
     expect(titles()).toEqual(['Could not save', 'Already saved']);
+  });
+
+  // Android drops an alert raised while the app is away, and closes one when
+  // another comes up: nothing is ever pressed.
+  it('is asked about again when the question got lost, and leaves the way back open', async () => {
+    const app = await timedOut();
+    saved();
+    await link('Sign me up');
+    expect(screen.getByRole('button', { name: 'Go back', disabled: false })).toBeTruthy();
+    await link('Sign me up');
+    expect(titles()).toEqual(['Already saved', 'Already saved']);
+    expect(mockCreateGoal).toHaveBeenCalledTimes(1);
+
+    await answer('The same goal');
+    expect(signedIds()[1]).toBe(signedIds()[0]);
+    expect(app.getPathname()).toBe('/goal-list-screen');
   });
 
   it('is asked about once on a screen, however often that one fails', async () => {

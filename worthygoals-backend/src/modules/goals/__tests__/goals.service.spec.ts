@@ -560,6 +560,25 @@ describe('GoalsService', () => {
       );
     });
 
+    // Tuesday's was deleted, then Thursday's: each is kept on the row after it.
+    it('keeps the days they deleted meanwhile deleted', async () => {
+      const deleted = ['2026-10-06', '2026-10-08'];
+      taskRepo.find.mockResolvedValue([
+        {
+          ...first,
+          id: 'task-2',
+          parentTaskId: 'task-1',
+          deletedDays: [deleted[1]],
+        },
+        { ...first, deletedDays: [deleted[0]] },
+      ]);
+      await service.create(USER_SUB, { ...dto, title: 'Read' });
+      expect(taskRepo.update).toHaveBeenLastCalledWith(
+        { id: 'task-1' },
+        expect.objectContaining({ dueOn: '2026-10-13', deletedDays: deleted }),
+      );
+    });
+
     it.each([
       ['given a name of its own', [{ ...first, title: 'Buy goggles' }]],
       ['given a detail', [{ ...first, description: 'At the lake' }]],

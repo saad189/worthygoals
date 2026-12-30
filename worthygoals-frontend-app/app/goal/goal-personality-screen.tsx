@@ -133,10 +133,13 @@ export default function GoalPersonalityScreen() {
 
   // A try that timed out may have been saved all the same. Signed again from a
   // new wizard, which has a new id, it was a second goal. Once answered, the
-  // question is not asked again on this screen.
+  // question is not asked again on this screen. Signing does not wait for the
+  // answer, which signs again: Android drops an alert raised while the app is
+  // away, or replaces it by another one, and the button would stay busy for good.
   // ponytail: a first try that reaches the server only after this look is not seen.
   const agreedId = useRef<string | null>(null);
-  const idToSign = async (): Promise<string> => {
+  /** Null when it is asked. */
+  const idToSign = async (): Promise<string | null> => {
     if (agreedId.current) return agreedId.current;
     const earlierId = await Storage.getItem(UNANSWERED_GOAL).catch(() => null);
     if (!earlierId || earlierId === id) return id;
@@ -145,17 +148,19 @@ export default function GoalPersonalityScreen() {
       (g) => g.id === earlierId && g.status === 'active',
     );
     if (!earlier) return id;
-    agreedId.current = await new Promise<string>((resolve) =>
-      Alert.alert(
-        'Already saved',
-        `The goal you signed before, “${earlier.title}”, was saved after all. Is this the same goal? If it is, this version replaces it.`,
-        [
-          { text: 'A different goal', onPress: () => resolve(id) },
-          { text: 'The same goal', onPress: () => resolve(earlierId) },
-        ],
-      ),
+    const signAs = (agreed: string) => () => {
+      agreedId.current = agreed;
+      void handleSign();
+    };
+    Alert.alert(
+      'Already saved',
+      `The goal you signed before, “${earlier.title}”, was saved after all. Is this the same goal? If it is, this version replaces it. Tasks you already answered or changed stay as they are.`,
+      [
+        { text: 'A different goal', onPress: signAs(id) },
+        { text: 'The same goal', onPress: signAs(earlierId) },
+      ],
     );
-    return agreedId.current;
+    return null;
   };
 
   const signGoal = async () => {
@@ -173,11 +178,9 @@ export default function GoalPersonalityScreen() {
     }
 
     try {
-      await createGoal({
-        ...parsedGoal,
-        id: await idToSign(),
-        mentorId,
-      });
+      const signedId = await idToSign();
+      if (!signedId) return;
+      await createGoal({ ...parsedGoal, id: signedId, mentorId });
       // A notification tapped meanwhile opened its page over the wizard, and the
       // moves below change only the page on top. Take the wizard out from under
       // it: left there, its next goal would replace this one.

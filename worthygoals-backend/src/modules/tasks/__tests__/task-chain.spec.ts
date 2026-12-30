@@ -652,10 +652,12 @@ describe('a repeating habit', () => {
           '2026-10-02',
           '2026-10-05',
         ]);
-        // Those that are over are forgotten.
+        // Those over for more than two days are forgotten.
         goTo('2026-10-03');
         await tasks.remove('sub', on('2026-10-03').id);
         expect(on('2026-10-04').deletedDays).toEqual([
+          DAY_1,
+          '2026-10-02',
           '2026-10-03',
           '2026-10-05',
         ]);
@@ -664,10 +666,12 @@ describe('a repeating habit', () => {
           '2026-10-04',
           '2026-10-06',
         ]);
-        expect(on('2026-10-06').deletedDays).toEqual(['2026-10-05']);
         goTo('2026-10-06');
         await hourly();
-        expect(on('2026-10-07').deletedDays).toBeNull();
+        expect(on('2026-10-07').deletedDays).toEqual(['2026-10-05']);
+        goTo('2026-10-07');
+        await hourly();
+        expect(on('2026-10-08').deletedDays).toBeNull();
       });
     });
 
@@ -676,6 +680,33 @@ describe('a repeating habit', () => {
       await tasks.remove('sub', on(DAY_1).id); // the 3rd follows both
       await change('2026-10-03', weekly(4, 5));
       expect(dueDays()).toEqual(['2026-09-30', '2026-10-08']);
+    });
+
+    // Past midnight in London, that day is not over yet in New York.
+    it('does not bring one back that a flight west brings round again', async () => {
+      TZ = 'Europe/London';
+      rows = [];
+      goTo(DAY_1);
+      add({ dueOn: DAY_1 });
+      await hourly();
+      await tasks.remove('sub', on(DAY_1).id);
+      jest.setSystemTime(new Date(`${DAY_1}T23:10:00Z`));
+      await hourly();
+      await tasks.remove('sub', on('2026-10-02').id);
+      TZ = 'America/New_York';
+      await change('2026-10-03', weekly(1, 2, 3, 4, 5));
+      expect(dueDays()).toEqual(['2026-10-05']);
+    });
+
+    // The night moves a one-off on to it: it may stay there, not come back.
+    it('does not bring one back that a one-off stood on for a while', async () => {
+      await tasks.remove('sub', on('2026-10-02').id);
+      await change(DAY_1, { repeatFrequency: NONE });
+      on(DAY_1).dueOn = '2026-10-02';
+      goTo('2026-10-02');
+      await change('2026-10-02', weekly(6));
+      await change('2026-10-03', { repeatFrequency: DAILY });
+      expect(dueDays()).toEqual(['2026-09-30', '2026-10-03']);
     });
 
     it('set to once, its last day deleted, then daily: not that day', async () => {
@@ -950,7 +981,9 @@ describe('a repeating habit', () => {
           if (move === 2 && open)
             await tasks.explain('sub', task.id, { reason: 'forgot' as any });
           if (move === 3) {
-            if (task.dueOn! >= localDay(TZ)) deleted.add(task.dueOn!);
+            // One just over counts too: a flight west brings it round again.
+            if (task.dueOn! >= addDays(localDay(TZ), -2))
+              deleted.add(task.dueOn!);
             await tasks.remove('sub', task.id);
           }
           if (move === 4) await setGoal({ status: GoalStatus.PAUSED });

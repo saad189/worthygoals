@@ -154,7 +154,7 @@ describe('misses this week', () => {
   });
 });
 
-describe("an answer for yesterday's task", () => {
+describe('the day of an answer', () => {
   beforeEach(() => jest.useFakeTimers({ now: new Date(2026, 9, 21, 0, 30) }));
   afterEach(() => jest.useRealTimers());
 
@@ -174,6 +174,24 @@ describe("an answer for yesterday's task", () => {
     expect(mockExplain).toHaveBeenCalledWith('t1', { reason: 'forgot' }, '2026-10-20');
     act(() => mockCompletionProps.onSubmit({ moodScore: 3 }));
     expect(mockComplete).toHaveBeenCalledWith('t1', { moodScore: 3 }, '2026-10-20');
+  });
+
+  // "It's back tomorrow" was said with tomorrow's deleted.
+  it.each([
+    ['there tomorrow', '2026-10-22', false],
+    ['only there later', '2026-10-23', true],
+  ])('tells the sheet whether the next one is %s', (_what, dueOn, notTomorrow) => {
+    const today = { ...mockTask, repeatFrequency: 'daily', dueOn: '2026-10-21' };
+    mockTasks = [today, { ...today, id: 't2', parentTaskId: 't1', dueOn }];
+    render(<GoalListScreen />);
+    fireEvent.press(screen.getByLabelText(`Open goal ${mockGoal.title}`));
+    fireEvent.press(screen.getByLabelText(`Answer for ${mockTask.title}, today`));
+    act(() => mockAsk.onNotToday?.());
+    act(() => {
+      jest.advanceTimersByTime(300);
+    });
+    expect(mockExplanationProps.taskTitle).toBe(mockTask.title);
+    expect(mockExplanationProps.notTomorrow).toBe(notTomorrow);
   });
 });
 

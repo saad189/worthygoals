@@ -774,7 +774,13 @@ export default function GoalListScreen() {
           taskTitle={activeTask?.title}
           taskDay={activeTask?.dueOn}
           notTomorrow={
-            activeTask?.repeatFrequency === 'weekly' || activeTask?.repeatFrequency === 'monthly'
+            activeTask?.repeatFrequency === 'weekly' ||
+            activeTask?.repeatFrequency === 'monthly' ||
+            // They deleted tomorrow's: the next one is there already, further on.
+            (!!activeTask &&
+              tasks.some(
+                (t: TaskItem) => t.parentTaskId === activeTask.id && daysAway(t, today) !== 1,
+              ))
           }
           costText={selectedGoal.costText}
           benefitText={selectedGoal.benefitText}

@@ -28,6 +28,7 @@ import {
   localDay,
 } from 'src/common/timezone';
 import {
+  deletedFrom,
   firstDueOn,
   lockChains,
   nextDueOn,
@@ -337,6 +338,7 @@ export class GoalsService {
           (t.description ?? null) === old.description,
       )
     ) {
+      first.deletedDays = deletedFrom(localDay(timezone), [first, ...tasks]);
       if (tasks.length) await removeOccurrences(em, tasks);
       await this.seedFirstTask(goal, timezone, em, first);
     }
@@ -368,7 +370,10 @@ export class GoalsService {
     // one-off task, so a new goal has something to do today.
     // NONE is excluded from roll-forward, so this stays a single task.
     const { frequency, days } = goal.repeatRule ?? {};
-    const rhythm = rhythmOf(frequency, days);
+    const rhythm = {
+      ...rhythmOf(frequency, days),
+      deletedDays: seeded?.deletedDays ?? null,
+    };
 
     const seed = {
       goalId: goal.id,

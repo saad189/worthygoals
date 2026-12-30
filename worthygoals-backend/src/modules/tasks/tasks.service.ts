@@ -341,17 +341,28 @@ export class TasksService {
   private async ahead(task: Task, answer: TaskStatus, today: string) {
     const rows = await this.taskRepo.find({ where: { goalId: task.goalId } });
     const after = rowsAfter(rows, task);
+    const newest = after.at(-1);
+    // A habit that was set to once since, with that one given too. Still open,
+    // it is on today's list, and back tomorrow if it is not done.
+    const ended =
+      task.repeatFrequency !== TaskRepeatFrequency.NONE &&
+      newest?.repeatFrequency === TaskRepeatFrequency.NONE &&
+      newest.status !== TaskStatus.PENDING &&
+      !openAfter(after, today);
     return {
       next: nextDay(task, today, after),
       last: nothingLeft(
-        rows.map((t) => (t.id === task.id ? { ...t, status: answer } : t)),
+        rows.map((t) =>
+          t.id === task.id
+            ? { ...t, status: answer }
+            : // Skipped, and what came after it deleted: not coming back either.
+              ended && t === newest
+              ? { ...t, status: TaskStatus.COMPLETED }
+              : t,
+        ),
         today,
       ),
-      // Set to once since, with no day of it to come. A one-off itself has no
-      // rows after it: a missed one is back tomorrow.
-      ended:
-        after.at(-1)?.repeatFrequency === TaskRepeatFrequency.NONE &&
-        !openAfter(after, today),
+      ended,
     };
   }
 

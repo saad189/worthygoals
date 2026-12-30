@@ -1113,10 +1113,12 @@ describe('TasksService', () => {
       others: Task[],
       goal: Partial<Goal>,
       miss?: Partial<ExplainTaskDto>,
+      task: Partial<Task> = {},
     ) => {
       const missed = makeTask({
         repeatFrequency: TaskRepeatFrequency.DAILY,
         dueOn: '2026-10-05',
+        ...task,
       });
       taskRepo.findOne.mockResolvedValue(missed);
       taskRepo.find.mockResolvedValue([missed, ...others]);
@@ -1137,18 +1139,23 @@ describe('TasksService', () => {
       return [event, ...lines.map((m) => m.content)];
     };
 
-    describe.each<[string, Task[]]>([
-      ['another task open', [after('2026-10-06', TaskStatus.COMPLETED), other]],
+    describe.each<[string, Task[], string]>([
+      [
+        'another task open',
+        [after('2026-10-06', TaskStatus.COMPLETED), other],
+        'task.completed',
+      ],
+      // Nothing else is left either, and a skipped one comes back as a new row.
       [
         'its last day deleted, the one before skipped',
         [after('2026-10-06', TaskStatus.SKIPPED)],
+        'task.completed.last',
       ],
-      ['its last day today, still open', [after(TODAY, TaskStatus.PENDING)]],
-    ])('%s', (_label, others) => {
+    ])('%s', (_label, others, done) => {
       it.each([0, 3])(
         'has nothing about tomorrow at push level %i',
         async (pushLevel) => {
-          expect(await told(others, { pushLevel })).toEqual(['task.completed']);
+          expect(await told(others, { pushLevel })).toEqual([done]);
           for (const reason of Object.values(ExplanationReason))
             expect(await told(others, { pushLevel }, { reason })).toEqual([
               'task.failed.ended',
@@ -1157,8 +1164,12 @@ describe('TasksService', () => {
       );
     });
 
-    it('is still told about tomorrow when its last day is', async () => {
-      const others = [after('2026-10-23', TaskStatus.PENDING), other];
+    // Open today, it is still to be done, and back tomorrow if it is not.
+    it.each([
+      ['tomorrow', '2026-10-23'],
+      ['today, still open', TODAY],
+    ])('is not one over when its last day is %s', async (_label, day) => {
+      const others = [after(day, TaskStatus.PENDING), other];
       expect(await told(others, {})).toEqual(['task.completed']);
       expect(await told(others, {}, {})).toEqual(['task.failed.forgot']);
       expect(await told(others, { pushLevel: 3 })).toEqual([
@@ -1169,6 +1180,15 @@ describe('TasksService', () => {
         'task.failed.pushed',
         pushHarderLine(3, 'open'),
       ]);
+    });
+
+    // Skipped, and done after all: its retry is open.
+    it('is not a one-off with another try', async () => {
+      const retry = after(TODAY, TaskStatus.COMPLETED);
+      const oneOff = { repeatFrequency: TaskRepeatFrequency.NONE };
+      expect(
+        await told([retry, other], { pushLevel: 3 }, undefined, oneOff),
+      ).toEqual(['task.completed', pushHarderLine(3, 'done')]);
     });
 
     it('is told that it is late too, but not more than 7 days on', async () => {
