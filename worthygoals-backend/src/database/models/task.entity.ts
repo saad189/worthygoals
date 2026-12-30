@@ -58,6 +58,15 @@ export class Task {
   @Column({ type: 'boolean', default: false })
   carriedOver!: boolean;
 
+  /**
+   * The days of this habit still to come that the user deleted ("YYYY-MM-DD"),
+   * kept on the row that follows the gap: nothing places a task on them again.
+   * Text, as the driver turns a date[] into Dates.
+   */
+  @ApiHideProperty()
+  @Column({ type: 'text', array: true, nullable: true })
+  deletedDays?: string[] | null;
+
   @Column({ type: 'varchar', length: 16, default: TaskRepeatFrequency.NONE })
   repeatFrequency!: TaskRepeatFrequency;
 

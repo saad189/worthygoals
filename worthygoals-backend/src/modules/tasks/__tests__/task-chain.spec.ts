@@ -588,6 +588,146 @@ describe('a repeating habit', () => {
       },
     );
 
+    // The 5th is a Monday, days ahead: the hourly job is the one to reach it.
+    describe('with a day further ahead deleted', () => {
+      const newest = () => dueDays().at(-1)!;
+      const daily = { repeatFrequency: DAILY };
+      const deleteMonday = async () => {
+        await change(DAY_1, weekly(1));
+        await tasks.remove('sub', on('2026-10-05').id);
+      };
+
+      it.each<[string, UpdateTaskDto[]]>([
+        ['daily', []],
+        ['Mon and Sat, then daily', [weekly(1, 6)]],
+        ['monthly, and back to daily', [{ repeatFrequency: MONTHLY }]],
+        ['once, and back to daily', [{ repeatFrequency: NONE }]],
+      ])('made %s, passes that day over', async (_, between) => {
+        await deleteMonday();
+        for (const dto of [...between, daily]) await change(newest(), dto);
+        expect(await after(6)).toEqual([
+          '2026-09-30',
+          DAY_1,
+          '2026-10-02',
+          '2026-10-03',
+          '2026-10-04',
+          '2026-10-06',
+          '2026-10-07',
+        ]);
+      });
+
+      it('passes two of them over', async () => {
+        await change(DAY_1, weekly(1, 2));
+        await tasks.remove('sub', on('2026-10-05').id);
+        await tasks.remove('sub', on('2026-10-06').id);
+        await change(newest(), daily);
+        expect((await after(6)).slice(-2)).toEqual([
+          '2026-10-04',
+          '2026-10-07',
+        ]);
+      });
+
+      it.each([
+        ['open', [], ['2026-10-06']],
+        ['done', [DAY_1, '2026-10-02'], [DAY_1, '2026-10-02', '2026-10-06']],
+      ])('resumed on that day (%s), waits one more', async (_, done, days) => {
+        await deleteMonday();
+        await change(newest(), daily);
+        await hourly();
+        for (const day of done) await complete(day);
+        await setGoal({ status: GoalStatus.PAUSED });
+        goTo('2026-10-05');
+        await setGoal({ status: GoalStatus.ACTIVE });
+        expect(dueDays()).toEqual(['2026-09-30', ...days]);
+      });
+
+      it('keeps it through more deletes, of the newest one or not', async () => {
+        await deleteMonday();
+        await change(newest(), daily);
+        await tasks.remove('sub', on(DAY_1).id); // the 2nd is there already
+        expect(on('2026-10-02').deletedDays).toEqual([DAY_1, '2026-10-05']);
+        await tasks.remove('sub', on('2026-10-02').id);
+        expect(on('2026-10-03').deletedDays).toEqual([
+          DAY_1,
+          '2026-10-02',
+          '2026-10-05',
+        ]);
+        // Those that are over are forgotten.
+        goTo('2026-10-03');
+        await tasks.remove('sub', on('2026-10-03').id);
+        expect(on('2026-10-04').deletedDays).toEqual([
+          '2026-10-03',
+          '2026-10-05',
+        ]);
+        expect(await after(2)).toEqual([
+          '2026-09-30',
+          '2026-10-04',
+          '2026-10-06',
+        ]);
+        expect(on('2026-10-06').deletedDays).toEqual(['2026-10-05']);
+        goTo('2026-10-06');
+        await hourly();
+        expect(on('2026-10-07').deletedDays).toBeNull();
+      });
+    });
+
+    it('does not bring back today or tomorrow, deleted in either order', async () => {
+      await tasks.remove('sub', on('2026-10-02').id);
+      await tasks.remove('sub', on(DAY_1).id); // the 3rd follows both
+      await change('2026-10-03', weekly(4, 5));
+      expect(dueDays()).toEqual(['2026-09-30', '2026-10-08']);
+    });
+
+    it('set to once, its last day deleted, then daily: not that day', async () => {
+      await change('2026-10-02', { repeatFrequency: NONE });
+      await tasks.remove('sub', on('2026-10-02').id);
+      await change(DAY_1, { repeatFrequency: DAILY });
+      expect(await after(1)).toEqual(['2026-09-30', DAY_1, '2026-10-03']);
+    });
+
+    it('renamed with tomorrow deleted, goes on the day after', async () => {
+      await tasks.remove('sub', on('2026-10-02').id);
+      await change(DAY_1, { repeatFrequency: NONE });
+      await change(DAY_1, { repeatFrequency: DAILY });
+      await complete(DAY_1);
+      await setGoal({ title: 'Jog' });
+      expect(dueDays()).toEqual(['2026-09-30', DAY_1, '2026-10-03']);
+    });
+
+    // "Not today" says it is back tomorrow, and the night moves it to today.
+    it.each([
+      [
+        'put off',
+        () => tasks.explain('sub', on(DAY_1).id, { reason: 'forgot' as any }),
+        [DAY_1, '2026-10-02'],
+      ],
+      [
+        'carried over', // the table here has no rows for that job
+        () => Object.assign(on(DAY_1), { dueOn: '2026-10-02' }),
+        ['2026-10-02'],
+      ],
+      [
+        'resumed',
+        async () => {
+          await setGoal({ status: GoalStatus.PAUSED });
+          goTo('2026-10-02');
+          await setGoal({ status: GoalStatus.ACTIVE });
+        },
+        ['2026-10-02'],
+      ],
+    ])(
+      'a one-off %s goes on a deleted day, and stays there',
+      async (_, act, days) => {
+        await tasks.remove('sub', on('2026-10-02').id);
+        await change(DAY_1, { repeatFrequency: NONE });
+        await act();
+        goTo('2026-10-02');
+        expect(dueDays()).toEqual(['2026-09-30', ...days]);
+        await change('2026-10-02', { repeatFrequency: DAILY });
+        expect(dueDays()).toEqual(['2026-09-30', ...days]);
+      },
+    );
+
     it.each([
       ['deleted today, starts tomorrow', DAY_1, '2026-10-02'],
       ['not due yet, starts today', '2026-10-20', DAY_1],
@@ -783,7 +923,7 @@ describe('a repeating habit', () => {
       { repeatFrequency: TaskRepeatFrequency.WEEKLY, repeatDays: [2, 4] },
     ],
   ])(
-    '%s: never two tasks on a day, or none to come, whatever the order',
+    '%s: never two tasks on a day, a deleted one back, or none to come, whatever the order',
     async (_name, rhythm) => {
       let state = 7;
       const pick = (n: number) => (state = (state * 48271) % 2147483647) % n; // seeded, so it repeats
@@ -791,6 +931,13 @@ describe('a repeating habit', () => {
         rows = [];
         goal.status = GoalStatus.ACTIVE;
         let day = DAY_1;
+        const deleted = new Set<string>(); // not yet over when they were
+        const expectNoneBack = () => {
+          expect(dueDays().filter((d) => deleted.has(d!))).toEqual([]);
+          // Nor is a day left out that nobody deleted.
+          const known = rows.flatMap((r) => r.deletedDays ?? []);
+          expect(known.filter((d) => !deleted.has(d))).toEqual([]);
+        };
         goTo(day);
         add({ dueOn: day, ...rhythm });
         for (let step = 0; step < 40; step++) {
@@ -802,7 +949,10 @@ describe('a repeating habit', () => {
             await tasks.complete('sub', task.id, { moodScore: 3 });
           if (move === 2 && open)
             await tasks.explain('sub', task.id, { reason: 'forgot' as any });
-          if (move === 3) await tasks.remove('sub', task.id);
+          if (move === 3) {
+            if (task.dueOn! >= localDay(TZ)) deleted.add(task.dueOn!);
+            await tasks.remove('sub', task.id);
+          }
           if (move === 4) await setGoal({ status: GoalStatus.PAUSED });
           if (move === 5) await setGoal({ status: GoalStatus.ACTIVE });
           if (move === 6) await hourly();
@@ -821,9 +971,11 @@ describe('a repeating habit', () => {
               ][pick(4)],
             );
           expect(new Set(dueDays()).size).toBe(rows.length);
+          expectNoneBack();
         }
         await setGoal({ status: GoalStatus.ACTIVE });
         await hourly();
+        expectNoneBack();
         expect(new Set(dueDays()).size).toBe(rows.length);
         expect(dueDays().at(-1)! > localDay(TZ)).toBe(true);
       }

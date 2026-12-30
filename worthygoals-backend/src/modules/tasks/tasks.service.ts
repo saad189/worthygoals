@@ -33,6 +33,7 @@ import { MemoryService } from 'src/core/memory/memory.service';
 import { addDays, dueOnDay, localDay } from 'src/common/timezone';
 import {
   changeRhythm,
+  deletedFrom,
   firstDueOn,
   lockChains,
   nextDueOn,
@@ -79,7 +80,19 @@ const lateLine = (day: string, today: string): string | null =>
     ? null
     : `The user is answering for ${day === addDays(today, -1) ? 'yesterday' : 'a day before yesterday'}, not for today. Never say it happened today. What the instructions above say about when the task comes back does not hold here: leave that out.`;
 
-type Due = Pick<Task, 'repeatFrequency' | 'repeatDays' | 'dueOn'>;
+type Due = Pick<
+  Task,
+  'repeatFrequency' | 'repeatDays' | 'deletedDays' | 'dueOn'
+>;
+
+/** The first of these rows that is still open on a day after `today`. */
+const openAfter = <T extends Pick<Task, 'status' | 'dueOn'>>(
+  rows: T[],
+  today: string,
+): T | undefined =>
+  rows.find(
+    (t) => t.status === TaskStatus.PENDING && t.dueOn && t.dueOn > today,
+  );
 
 /**
  * The day a task comes back, in words, when that is not tomorrow. Null for a
@@ -98,9 +111,7 @@ export const nextDay = (
 ): string | null => {
   const tomorrow = addDays(today, 1);
   const newest = after.at(-1) ?? task;
-  const open = after.find(
-    (t) => t.status === TaskStatus.PENDING && t.dueOn && t.dueOn > today,
-  );
+  const open = openAfter(after, today);
   if (!open && newest.repeatFrequency === TaskRepeatFrequency.NONE) return null;
   const next =
     open?.dueOn ?? nextDueOn(newest.dueOn ?? today, newest, tomorrow);
@@ -126,6 +137,13 @@ const sayDay = (reply: string, day: string): string =>
   reply.replace(/tomorrow/gi, (word) =>
     word[0] === 'T' ? day[0].toUpperCase() + day.slice(1) : day,
   );
+
+/**
+ * Caller system line for a missed day of a habit that is over by now: the event
+ * instructions say when the task is back.
+ */
+const ENDED_LINE =
+  'This task has ended: after today it does not come round again. What the instructions and examples above say about when it comes back, about tomorrow and about next time does not hold here: leave all of it out.';
 
 type Unsafe = (text: string) => boolean;
 
@@ -255,6 +273,8 @@ export const reactionLines = (o: {
   deal?: string | null;
   /** nothingLeft of the goal once this one is answered. */
   last?: boolean;
+  /** An older day of a habit that is over by now. */
+  ended?: boolean;
 }): string[] => {
   const task = quoted(o.task, TITLE_MAX, o.unsafe);
   const miss = o.deal ? 'deal' : task ? 'open' : 'untold';
@@ -264,10 +284,11 @@ export const reactionLines = (o: {
     o.late,
     // A finished task is only told about tomorrow by the push line.
     o.next && (!o.done || o.goal.pushLevel > 0) ? nextLine(o.next) : null,
+    o.ended && !o.done ? ENDED_LINE : null,
     o.deal,
     // The push line is all about tomorrow, and nothing is left to push for:
     // "Passport renewed. Tomorrow, submit any documents by 10 AM."
-    o.goal.pushLevel > 0 && !o.last
+    o.goal.pushLevel > 0 && !o.last && !o.ended
       ? pushHarderLine(o.goal.pushLevel, o.done ? 'done' : miss, o.next)
       : null,
   ].filter((line): line is string => !!line);
@@ -329,12 +350,18 @@ export class TasksService {
    */
   private async ahead(task: Task, answer: TaskStatus, today: string) {
     const rows = await this.taskRepo.find({ where: { goalId: task.goalId } });
+    const after = rowsAfter(rows, task);
     return {
-      next: nextDay(task, today, rowsAfter(rows, task)),
+      next: nextDay(task, today, after),
       last: nothingLeft(
         rows.map((t) => (t.id === task.id ? { ...t, status: answer } : t)),
         today,
       ),
+      // Set to once since, with no day of it to come. A one-off itself has no
+      // rows after it: a missed one is back tomorrow.
+      ended:
+        after.at(-1)?.repeatFrequency === TaskRepeatFrequency.NONE &&
+        !openAfter(after, today),
     };
   }
 
@@ -475,16 +502,18 @@ export class TasksService {
         tasks.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
       const task = await locked(taskId);
       if (!task) throw new NotFoundException(`Task ${taskId} not found`);
-      const isNewest = !(await tasks.existsBy({ parentTaskId: task.id }));
+      const [next] = await tasks.find({ where: { parentTaskId: task.id } });
       const gone = [task];
+      // The row that follows the gap, or is the newest after it.
+      let heir: Task | null = next ?? null;
       // The newest one is what the habit rolls forward from, so its successor
       // has to exist before it goes.
-      if (isNewest && task.repeatFrequency !== TaskRepeatFrequency.NONE) {
+      if (!next && task.repeatFrequency !== TaskRepeatFrequency.NONE) {
         const dueOn = nextDueOn(task.dueOn ?? today, task, today);
-        await tasks.save(
+        heir = await tasks.save(
           tasks.create(nextOccurrence(task, dueOn, user.timezone)),
         );
-      } else if (isNewest) {
+      } else if (!next) {
         // A habit that was set to once ends with this one. The day before still
         // repeats, and as the newest it would bring the habit back. Missed days
         // go too: as a one-off, one would move to today.
@@ -504,6 +533,15 @@ export class TasksService {
             { id: last.id },
             { repeatFrequency: TaskRepeatFrequency.NONE, repeatDays: null },
           );
+        heir = last;
+      }
+      if (heir) {
+        const deletedDays = deletedFrom(today, [
+          ...gone,
+          heir,
+          { deletedDays: task.dueOn ? [task.dueOn] : null },
+        ]);
+        if (deletedDays) await tasks.update({ id: heir.id }, { deletedDays });
       }
       await removeOccurrences(em, gone);
     });
@@ -525,7 +563,11 @@ export class TasksService {
     const { answeredAt, ...fields } = dto;
     const at = answerTime(answeredAt, task);
     const today = localDay(user.timezone);
-    const { next, last } = await this.ahead(task, TaskStatus.COMPLETED, today);
+    const { next, last, ended } = await this.ahead(
+      task,
+      TaskStatus.COMPLETED,
+      today,
+    );
     // Each occurrence of a repeating task is its own row, so it completes like
     // any other; materializeRecurringTasks creates the next one. Leaving
     // repeating tasks pending meant the scheduler never rolled them forward.
@@ -550,6 +592,7 @@ export class TasksService {
         late: lateLine(localDay(user.timezone, at), today),
         next,
         last,
+        ended,
       }),
       event: last ? 'task.completed.last' : 'task.completed',
       userMessage: dto.reflection || 'I completed the task.',
@@ -584,7 +627,7 @@ export class TasksService {
     const at = answerTime(answeredAt, task);
     const today = localDay(user.timezone);
     const day = localDay(user.timezone, at);
-    const { next, last } = await this.ahead(task, TaskStatus.SKIPPED, today);
+    const { next, ended } = await this.ahead(task, TaskStatus.SKIPPED, today);
 
     // A recurring task's next occurrence rolls forward on its own; a one-off
     // had nothing after it, so its goal was left with no task at all and the
@@ -622,7 +665,7 @@ export class TasksService {
     // later line (sampled Dec 26), so a reply that ends otherwise has its own.
     // A missed day of a habit that has ended has nothing ahead to push for.
     const event =
-      goal.pushLevel > 0 && !last
+      goal.pushLevel > 0 && !ended
         ? 'task.failed.pushed'
         : deal
           ? 'task.failed.chose_not_to.deal'
@@ -641,7 +684,7 @@ export class TasksService {
         late: lateLine(day, today),
         next,
         deal,
-        last,
+        ended,
       }),
       event,
       // With no free text the reason is all the model has to answer, and it
@@ -707,13 +750,15 @@ export class TasksService {
           description: string | null;
           repeatFrequency: TaskRepeatFrequency;
           repeatDays: number[] | null;
+          deletedDays: string[] | null;
           dueOn: string;
           occurrenceIndex: number;
           timezone: string;
         }> = await tasks.query(
           `
           SELECT p.id, p."goalId", p.title, p.description, p."repeatFrequency",
-                 p."repeatDays", to_char(p."dueOn", 'YYYY-MM-DD') AS "dueOn",
+                 p."repeatDays", p."deletedDays",
+                 to_char(p."dueOn", 'YYYY-MM-DD') AS "dueOn",
                  p."occurrenceIndex", u.timezone
             FROM tasks p
             JOIN goals g ON g.id = p."goalId"

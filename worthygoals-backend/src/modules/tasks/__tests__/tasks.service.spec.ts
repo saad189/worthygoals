@@ -862,6 +862,13 @@ describe('TasksService', () => {
       expect(nextDay({ ...rhythm, dueOn }, THU)).toBe(expected);
     });
 
+    it('is not one the user deleted', () => {
+      const deletedDays = ['2026-10-23'];
+      expect(nextDay({ ...DAILY, dueOn: THU, deletedDays }, THU)).toBe(
+        'Saturday',
+      );
+    });
+
     // Its own rhythm says something else once that was changed.
     const row = (dueOn: string, rhythm: Partial<Task>, status = 'pending') =>
       makeTask({ ...rhythm, dueOn, status: status as TaskStatus });
@@ -1076,10 +1083,122 @@ describe('TasksService', () => {
         const { event, messages } = aiGateway.chat.mock.lastCall[0];
         return [event, messages.length];
       };
-      // The task line and their own words, and nothing to push for.
-      expect(await skipped()).toEqual(['task.failed.forgot', 2]);
+      // The task line, that it has ended, and their own words: nothing to push for.
+      expect(await skipped()).toEqual(['task.failed.forgot', 3]);
       taskRepo.find.mockResolvedValue([makeTask(missed)]);
       expect(await skipped()).toEqual(['task.failed.pushed', 3]);
+    });
+  });
+
+  // Its own rhythm still says that it is back tomorrow.
+  describe('a missed day of a habit that is over', () => {
+    const TODAY = '2026-10-22';
+    const ONCE = { repeatFrequency: TaskRepeatFrequency.NONE };
+    const after = (dueOn: string, status: TaskStatus) =>
+      makeTask({ ...ONCE, id: 'last', parentTaskId: TASK_ID, dueOn, status });
+    const other = makeTask({ ...ONCE, id: 'other', dueOn: TODAY });
+    const ENDED = expect.stringContaining('This task has ended');
+
+    beforeEach(() => {
+      jest.useFakeTimers().setSystemTime(new Date(`${TODAY}T09:00:00Z`));
+      explanationRepo.create.mockReturnValue(makeExplanation());
+      explanationRepo.save.mockResolvedValue(makeExplanation());
+      completionRepo.create.mockReturnValue(makeCompletion());
+      completionRepo.save.mockResolvedValue(makeCompletion());
+    });
+    afterEach(() => jest.useRealTimers());
+
+    /** The event and the lines after the task's own. */
+    const told = async (
+      others: Task[],
+      goal: Partial<Goal>,
+      miss?: { reason?: ExplanationReason; answeredAt?: string },
+    ) => {
+      const missed = makeTask({
+        repeatFrequency: TaskRepeatFrequency.DAILY,
+        dueOn: '2026-10-05',
+      });
+      taskRepo.findOne.mockResolvedValue(missed);
+      taskRepo.find.mockResolvedValue([missed, ...others]);
+      goalRepo.findOne.mockResolvedValue(makeGoal(goal));
+      await (miss
+        ? service.explain(SUB, TASK_ID, {
+            reason: ExplanationReason.FORGOT,
+            personalityId: 'goggs',
+            freeText: 'It slipped my mind.',
+            ...miss,
+          })
+        : service.complete(SUB, TASK_ID, {
+            moodScore: 3,
+            personalityId: 'goggs',
+          }));
+      const { event, messages } = aiGateway.chat.mock.lastCall[0];
+      const lines = (messages as ChatMessage[]).slice(1, -1);
+      return [event, ...lines.map((m) => m.content)];
+    };
+
+    describe.each<[string, Task[]]>([
+      ['another task open', [after('2026-10-06', TaskStatus.COMPLETED), other]],
+      [
+        'its last day deleted, the one before skipped',
+        [after('2026-10-06', TaskStatus.SKIPPED)],
+      ],
+      ['its last day today, still open', [after(TODAY, TaskStatus.PENDING)]],
+    ])('%s', (_label, others) => {
+      it.each([0, 3])(
+        'has nothing about tomorrow at push level %i',
+        async (pushLevel) => {
+          expect(await told(others, { pushLevel })).toEqual(['task.completed']);
+          expect(await told(others, { pushLevel }, {})).toEqual([
+            'task.failed.forgot',
+            ENDED,
+          ]);
+        },
+      );
+    });
+
+    it('is still told about tomorrow when its last day is', async () => {
+      const others = [after('2026-10-23', TaskStatus.PENDING), other];
+      expect(await told(others, {})).toEqual(['task.completed']);
+      expect(await told(others, {}, {})).toEqual(['task.failed.forgot']);
+      expect(await told(others, { pushLevel: 3 })).toEqual([
+        'task.completed',
+        pushHarderLine(3, 'done'),
+      ]);
+      expect(await told(others, { pushLevel: 3 }, {})).toEqual([
+        'task.failed.pushed',
+        pushHarderLine(3, 'open'),
+      ]);
+    });
+
+    it('is told that it is late too, but not more than 7 days on', async () => {
+      const others = [after('2026-10-06', TaskStatus.COMPLETED), other];
+      const answered = (answeredAt: string) =>
+        told(others, { pushLevel: 3 }, { answeredAt });
+      expect(await answered('2026-10-20T09:00:00Z')).toEqual([
+        'task.failed.forgot',
+        expect.stringContaining('not for today'),
+        ENDED,
+      ]);
+      expect(await answered('2026-10-05T09:00:00Z')).toEqual([
+        'task.failed.forgot',
+        ENDED,
+      ]);
+    });
+
+    it('keeps what they wrote about the goal', async () => {
+      const others = [after('2026-10-06', TaskStatus.COMPLETED), other];
+      expect(
+        await told(
+          others,
+          { pushLevel: 3, costText: 'Quiet evenings' },
+          { reason: ExplanationReason.CHOSE_NOT_TO },
+        ),
+      ).toEqual([
+        'task.failed.chose_not_to.deal',
+        ENDED,
+        expect.stringContaining('Quiet evenings'),
+      ]);
     });
   });
 
@@ -1278,6 +1397,21 @@ describe('TasksService', () => {
       expect(sql).toContain('NOT EXISTS');
       expect(sql).toContain("g.status = 'active'");
       expect(sql).toContain('p."repeatDays"');
+    });
+
+    it('passes over a day the user deleted', async () => {
+      taskRepo.query.mockResolvedValueOnce([
+        {
+          ...parent('p1', 'daily', '2026-09-27'),
+          deletedDays: ['2026-09-28', '2026-09-30'],
+        },
+      ]);
+      await service.materializeRecurringTasks(NOW);
+      expect(taskRepo.insert.mock.calls[0][0][0]).toMatchObject({
+        dueOn: '2026-09-29',
+        deletedDays: ['2026-09-28', '2026-09-30'],
+      });
+      expect(taskRepo.query.mock.calls[0][0]).toContain('p."deletedDays"');
     });
 
     it("waits for the day to arrive in the user's own zone", async () => {
