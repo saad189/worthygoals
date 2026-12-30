@@ -38,7 +38,6 @@ import {
   nextDueOn,
   nextOccurrence,
   nothingLeft,
-  NOTHING_LEFT_LINE,
   removeOccurrences,
   rhythmOf,
 } from './task-chain';
@@ -261,11 +260,9 @@ export const reactionLines = (o: {
     o.deal,
     // The push line is all about tomorrow, and nothing is left to push for:
     // "Passport renewed. Tomorrow, submit any documents by 10 AM."
-    o.last
-      ? NOTHING_LEFT_LINE
-      : o.goal.pushLevel > 0
-        ? pushHarderLine(o.goal.pushLevel, o.done ? 'done' : miss, o.next)
-        : null,
+    o.goal.pushLevel > 0 && !o.last
+      ? pushHarderLine(o.goal.pushLevel, o.done ? 'done' : miss, o.next)
+      : null,
   ].filter((line): line is string => !!line);
 };
 
@@ -508,7 +505,7 @@ export class TasksService {
     const at = answerTime(answeredAt, task);
     const today = localDay(user.timezone);
     const next = nextDay(task, today);
-    // Asked before the answer is saved, so a failure here can't fail that.
+    // Asked first: failing after the save would report an error for a saved answer.
     const last =
       task.repeatFrequency === TaskRepeatFrequency.NONE &&
       nothingLeft(
@@ -542,7 +539,7 @@ export class TasksService {
         next,
         last,
       }),
-      event: 'task.completed',
+      event: last ? 'task.completed.last' : 'task.completed',
       userMessage: dto.reflection || 'I completed the task.',
     });
 

@@ -58,6 +58,20 @@ events:
       - user: "Finally cleaned out the garage."
         assistant: "Garage done. Three weekends to start a two-hour job. What else are you dodging?"
 
+  # The last thing they had set for the goal (nothingLeft in task-chain.ts). The
+  # plain event asks for the next one, and no later line stops that.
+  task.completed.last:
+    instruction: |
+      The user completed the last task they had set for this goal. Name the concrete thing in a few
+      flat words and say it is done. Then one flat thought on having done it, and stop: a statement,
+      never a question or an order. Nothing about what is next, what else there is, or tomorrow. Speak
+      of this task alone, not of the goal behind it: that can be bigger. Two short sentences.
+    examples:
+      - user: "Finally cleaned out the garage."
+        assistant: "Garage is empty. You said you'd do it, and you did."
+      - user: "I put the shelf up."
+        assistant: "The shelf is up. No more walking past it."
+
   task.failed.couldnt:
     instruction: |
       The user couldn't complete the task because something got in the way. It's already back on

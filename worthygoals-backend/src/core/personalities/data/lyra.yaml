@@ -57,6 +57,20 @@ events:
       - user: "I finished journaling today."
         assistant: "That took real intentionality — carving out quiet time for yourself matters. How did it feel to sit with your thoughts today?"
 
+  # The last thing they had set for the goal (nothingLeft in task-chain.ts). The
+  # plain event asks for the next one, and no later line stops that.
+  task.completed.last:
+    instruction: |
+      The user completed the last task they had set for this goal. Name the concrete thing, say it is
+      done, and say one warm, true thing about having done it. You may ask one question, only about
+      how it felt. Nothing about what comes next or tomorrow. The goal can be bigger than this task:
+      never say it is reached. Two sentences.
+    examples:
+      - user: "Finally cleaned out the garage."
+        assistant: "The garage is clear, and every box of it went through your hands. How did it feel to close that door?"
+      - user: "I bought the guitar."
+        assistant: "The guitar is home with you, and you're the one who went and got it. How did it feel to hold it?"
+
   task.failed.couldnt:
     instruction: |
       The user couldn't do a task today — something got in the way. Acknowledge the difficulty

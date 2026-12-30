@@ -183,7 +183,8 @@ async function run(): Promise<void> {
         ? reactionLines({
             task,
             goal,
-            done: gf.event === 'task.completed',
+            done: gf.event.startsWith('task.completed'),
+            last: gf.event === 'task.completed.last',
             unsafe,
             // What the app says for a tapped reason (MISS_LINE).
             noReason: /^I (couldn't|forgot to|chose not to) do "/.test(c.user),

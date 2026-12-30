@@ -144,9 +144,9 @@ export function nothingLeft(
 }
 
 /**
- * Caller system line for the mentor when nothingLeft: the personas demand more
- * next week and ask for the next step of a passport already renewed. A goal
- * can be bigger than its tasks ("Learn Spanish"), so it is not called reached.
+ * Caller system line for the weekly review when nothingLeft: the personas
+ * demand more next week of a passport already renewed. A goal can be bigger
+ * than its tasks ("Learn Spanish"), so it is not called reached.
  */
 export const NOTHING_LEFT_LINE =
   'Everything the user set for this goal is done, and nothing of it is left. What the instructions and examples above say about more, about what comes next and about next week does not hold here. In your own voice, name what it was about, say that what they set for it is done, and close with one thought on having done it. Never call it progress, a start, a step or not enough, never ask for more of it or for what comes next, and never mention tomorrow or next week. What they set may be smaller than the goal they named, so never say that the whole goal is reached or a number in it met: "what you set for your Spanish is done", not "you learned Spanish".';
