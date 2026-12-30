@@ -274,7 +274,7 @@ export default function GoalEditScreen() {
         : repeats
           ? 'Only this one goes, and it can’t be undone. The habit itself stays as it is.'
           : takesMissed
-            ? 'Earlier days you haven’t answered go too. This can’t be undone.'
+            ? 'The unanswered days right before it go too. This can’t be undone.'
             : 'This can’t be undone.',
       [
         { text: 'Keep it', style: 'cancel' },

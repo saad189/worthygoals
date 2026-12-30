@@ -63,12 +63,15 @@ export function mondayOf(day: string): string {
   return addDays(day, 1 - isoWeekday(day));
 }
 
-/** A task's due fields for calendar `day`: the day itself + its local midnight. */
+/**
+ * A task's due fields for calendar `day`: the day itself + its local midnight.
+ * Given a day it was not carried over to: only carryOverOneOffs does that.
+ */
 export function dueOnDay(
   day: string,
   tz: string | null | undefined,
-): { dueOn: string; dueDate: Date } {
-  return { dueOn: day, dueDate: zonedMidnight(day, tz) };
+): { dueOn: string; dueDate: Date; carriedOver: boolean } {
+  return { dueOn: day, dueDate: zonedMidnight(day, tz), carriedOver: false };
 }
 
 /** The instant `day` starts in `tz` — the user's local midnight. */

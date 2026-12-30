@@ -1,7 +1,7 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { Goal, Task } from 'src/database/models';
+import { Goal } from 'src/database/models';
 import {
   ExplanationReason,
   GoalStatus,
@@ -209,19 +209,6 @@ export class WeeklyReviewService {
     // still be done until its day is over: a goal made at noon was red by one.
     // Not a one-off that a day of this week has already passed over:
     // carryOverOneOffs moves it to today every night.
-    // ponytail: its first day isn't kept, so it is taken to be the day it was
-    // made, or for a habit set to once the day after the one before it. One made
-    // for a later day (API only) and one on a goal resumed today read as missed
-    // a day early, and one moved up from a longer rhythm on the way to once is
-    // not marked until that rhythm's day; a first-day column would tell.
-    const byId = new Map(tasks.map((t) => [t.id, t]));
-    const firstDay = (t: Task): string => {
-      const before = byId.get(t.parentTaskId ?? '');
-      return before?.dueOn &&
-        before.repeatFrequency !== TaskRepeatFrequency.NONE
-        ? nextDueOn(before.dueOn, before, before.dueOn)
-        : localDay(timezone, t.createdAt);
-    };
     const openToday = tasks.filter(
       (t) => t.dueOn === today && t.status === TaskStatus.PENDING,
     );
@@ -229,7 +216,7 @@ export class WeeklyReviewService {
       (t) =>
         t.repeatFrequency !== TaskRepeatFrequency.NONE ||
         today === monday ||
-        firstDay(t) >= today,
+        !t.carriedOver,
     );
     const noneDue = tasks.every(
       (t) =>

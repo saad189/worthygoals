@@ -40,6 +40,7 @@ import {
   nothingLeft,
   removeOccurrences,
   rhythmOf,
+  rowsAfter,
 } from './task-chain';
 
 export interface TaskReactionResult<T> {
@@ -78,25 +79,31 @@ const lateLine = (day: string, today: string): string | null =>
     ? null
     : `The user is answering for ${day === addDays(today, -1) ? 'yesterday' : 'a day before yesterday'}, not for today. Never say it happened today. What the instructions above say about when the task comes back does not hold here: leave that out.`;
 
+type Due = Pick<Task, 'repeatFrequency' | 'repeatDays' | 'dueOn'>;
+
 /**
- * The day a weekly or monthly task comes back, in words, when that is not
- * tomorrow. Null for a daily one, and for a one-off: a missed one really is
- * back tomorrow.
+ * The day a task comes back, in words, when that is not tomorrow. Null for a
+ * one-off too: a missed one really is back tomorrow. So is a habit that has
+ * ended, which has no day to name.
  *
- * Counted past today, not from it: an answer given late can fall on a day the
- * task comes round again, and that one is already on the list.
+ * Asked of the rows after it, as its own rhythm may be an old one, or the next
+ * day deleted. Counted past today, not from it: an answer given late can fall
+ * on a day the task comes round again, and that one is already on the list.
  */
 export const nextDay = (
-  task: Pick<Task, 'repeatFrequency' | 'repeatDays' | 'dueOn'>,
+  task: Due,
   today: string,
+  /** rowsAfter */
+  after: (Due & Pick<Task, 'status'>)[] = [],
 ): string | null => {
-  if (
-    task.repeatFrequency !== TaskRepeatFrequency.WEEKLY &&
-    task.repeatFrequency !== TaskRepeatFrequency.MONTHLY
-  )
-    return null;
   const tomorrow = addDays(today, 1);
-  const next = nextDueOn(task.dueOn ?? today, task, tomorrow);
+  const newest = after.at(-1) ?? task;
+  const open = after.find(
+    (t) => t.status === TaskStatus.PENDING && t.dueOn && t.dueOn > today,
+  );
+  if (!open && newest.repeatFrequency === TaskRepeatFrequency.NONE) return null;
+  const next =
+    open?.dueOn ?? nextDueOn(newest.dueOn ?? today, newest, tomorrow);
   if (next === tomorrow) return null;
   const week = addDays(today, 7);
   const words = new Intl.DateTimeFormat('en-GB', {
@@ -246,7 +253,7 @@ export const reactionLines = (o: {
   next?: string | null;
   /** dealLine, for a miss they chose. */
   deal?: string | null;
-  /** nothingLeft of the goal once this one is done. */
+  /** nothingLeft of the goal once this one is answered. */
   last?: boolean;
 }): string[] => {
   const task = quoted(o.task, TITLE_MAX, o.unsafe);
@@ -314,6 +321,21 @@ export class TasksService {
       }
       throw error;
     }
+  }
+
+  /**
+   * What is ahead once `task` is answered. Ask before the save: failing after
+   * it would report an error for a saved answer.
+   */
+  private async ahead(task: Task, answer: TaskStatus, today: string) {
+    const rows = await this.taskRepo.find({ where: { goalId: task.goalId } });
+    return {
+      next: nextDay(task, today, rowsAfter(rows, task)),
+      last: nothingLeft(
+        rows.map((t) => (t.id === task.id ? { ...t, status: answer } : t)),
+        today,
+      ),
+    };
   }
 
   constructor(
@@ -502,16 +524,7 @@ export class TasksService {
     const { answeredAt, ...fields } = dto;
     const at = answerTime(answeredAt, task);
     const today = localDay(user.timezone);
-    const next = nextDay(task, today);
-    // Asked first: failing after the save would report an error for a saved answer.
-    const last =
-      task.repeatFrequency === TaskRepeatFrequency.NONE &&
-      nothingLeft(
-        (await this.taskRepo.find({ where: { goalId: goal.id } })).map((t) =>
-          t.id === task.id ? { ...t, status: TaskStatus.COMPLETED } : t,
-        ),
-        today,
-      );
+    const { next, last } = await this.ahead(task, TaskStatus.COMPLETED, today);
     // Each occurrence of a repeating task is its own row, so it completes like
     // any other; materializeRecurringTasks creates the next one. Leaving
     // repeating tasks pending meant the scheduler never rolled them forward.
@@ -570,7 +583,7 @@ export class TasksService {
     const at = answerTime(answeredAt, task);
     const today = localDay(user.timezone);
     const day = localDay(user.timezone, at);
-    const next = nextDay(task, today);
+    const { next, last } = await this.ahead(task, TaskStatus.SKIPPED, today);
 
     // A recurring task's next occurrence rolls forward on its own; a one-off
     // had nothing after it, so its goal was left with no task at all and the
@@ -606,8 +619,9 @@ export class TasksService {
 
     // The plain events end on a stock question the model goes back to over any
     // later line (sampled Dec 26), so a reply that ends otherwise has its own.
+    // A missed day of a habit that has ended has nothing ahead to push for.
     const event =
-      goal.pushLevel > 0
+      goal.pushLevel > 0 && !last
         ? 'task.failed.pushed'
         : deal
           ? 'task.failed.chose_not_to.deal'
@@ -626,6 +640,7 @@ export class TasksService {
         late: lateLine(day, today),
         next,
         deal,
+        last,
       }),
       event,
       // With no free text the reason is all the model has to answer, and it
@@ -744,7 +759,8 @@ export class TasksService {
    * its day passed it simply dropped off the today screen, still pending,
    * with nothing ever asking about it again. Answered ones (completed, or
    * skipped with a reason) are left alone — a skip already scheduled its own
-   * retry. Same zone handling as materializeRecurringTasks.
+   * retry. Same zone handling as materializeRecurringTasks, and lockChains too:
+   * without it an UPDATE of many rows and a resume could wait for each other.
    */
   async carryOverOneOffs(now = new Date()): Promise<number> {
     let moved = 0;
@@ -780,15 +796,23 @@ export class TasksService {
         group.ids.push(row.id);
         byTarget.set(key, group);
       }
-      for (const [key, { tz, ids }] of byTarget) {
-        const today = key.split('|')[1];
-        // Still a one-off: one that repeats by now has been given its day.
-        await this.taskRepo.update(
-          { id: In(ids), repeatFrequency: TaskRepeatFrequency.NONE },
-          dueOnDay(today, tz),
-        );
-        moved += ids.length;
-      }
+      await this.taskRepo.manager.transaction(async (em) => {
+        await lockChains(em);
+        for (const [key, { tz, ids }] of byTarget) {
+          const today = key.split('|')[1];
+          await em.withRepository(this.taskRepo).update(
+            // Still open and a one-off: else it was answered since, on its own
+            // day, or repeats by now and has been given one.
+            {
+              id: In(ids),
+              status: TaskStatus.PENDING,
+              repeatFrequency: TaskRepeatFrequency.NONE,
+            },
+            { ...dueOnDay(today, tz), carriedOver: true },
+          );
+          moved += ids.length;
+        }
+      });
 
       if (page.length < RECURRING_PAGE_SIZE) break;
       afterId = page[page.length - 1].id;

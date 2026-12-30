@@ -432,9 +432,9 @@ describe('NotificationsService', () => {
     ])('quiet, and %s', async (_, tasks, expected) => {
       const goals = { total: 1, active: 1, lastTs: daysAgo(20) };
       await expect(ask(daysAgo(4), goals, tasks)).resolves.toBe(expected);
-      // A one-off still open counts from its day on.
+      // A one-off still open counts once its own day is over.
       expect((tokenRepo.manager as any).query.mock.lastCall[0]).toMatch(
-        /bool_or\(\(t."repeatFrequency" = 'none' AND t."dueOn" <= \$2\)\s+OR/,
+        /WHEN t."repeatFrequency" = 'none'\s+THEN t."carriedOver" OR t."dueOn" < \$2\s/,
       );
     });
   });
@@ -560,6 +560,8 @@ describe('NotificationsService', () => {
       expect(goalSql).toContain('u."dateAdded" + make_interval');
       // Nor one already finished: "The garage awaits".
       expect(goalSql).toContain("t.status = 'pending'");
+      expect(goalSql).toContain('c."parentTaskId" = t.id::text');
+      expect(query().mock.calls[0][1][2]).toBe('2026-12-17');
     });
 
     it('returns the goal alone when there is no reflection', async () => {

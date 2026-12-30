@@ -570,6 +570,14 @@ describe('a repeating habit', () => {
         weekly(1, 4, 5),
         [DAY_1, '2026-10-05'],
       ],
+      [
+        'tomorrow, where today would move to',
+        [],
+        '2026-10-02',
+        DAY_1,
+        weekly(5, 6),
+        ['2026-10-03', '2026-10-09'],
+      ],
     ])(
       'does not bring back %s once deleted',
       async (_name, done, deleted, day, dto, days) => {
@@ -591,6 +599,33 @@ describe('a repeating habit', () => {
       expect(dueDays()[0]).toBe(start);
     });
 
+    // The 28th to the 31st of a month all lead to February 28.
+    it.each([
+      ['28th', '2027-01-28', '2027-01-28', '2027-01-29'],
+      ['30th, the day after', '2027-01-30', '2027-01-31', '2027-01-31'],
+      ['30th of March', '2027-03-30', '2027-03-30', '2027-03-31'],
+    ])('a monthly one of the %s skips no day', async (_, dueOn, day, next) => {
+      rows = [];
+      goTo(dueOn);
+      add({ dueOn, repeatFrequency: MONTHLY });
+      await hourly();
+      goTo(day);
+      if (day !== dueOn) await complete(dueOn);
+      await change(day === dueOn ? dueOn : dueDays()[1]!, {
+        repeatFrequency: DAILY,
+      });
+      expect(dueDays()).toEqual([dueOn, next]);
+    });
+
+    it('a monthly one deleted on the 30th starts on the 31st', async () => {
+      rows = [];
+      goTo('2027-03-30');
+      add({ dueOn: '2027-03-30', repeatFrequency: MONTHLY });
+      await tasks.remove('sub', on('2027-03-30').id);
+      await change('2027-04-30', { repeatFrequency: DAILY });
+      expect(dueDays()).toEqual(['2027-03-31']);
+    });
+
     // Deleted Friday; Tuesday was never a day of it.
     it('starts on a day it did not have before, deleted ones or not', async () => {
       rows = [];
@@ -606,6 +641,13 @@ describe('a repeating habit', () => {
       add({ dueOn: '2026-09-28', repeatFrequency: NONE });
       await change('2026-09-28', { repeatFrequency: DAILY });
       expect(await after(1)).toEqual([DAY_1, '2026-10-02']);
+    });
+
+    it('gives a one-off that was carried over a day of its own', async () => {
+      rows = [];
+      add({ dueOn: DAY_1, repeatFrequency: NONE, carriedOver: true });
+      await change(DAY_1, weekly(5));
+      expect(on('2026-10-02').carriedOver).toBe(false);
     });
 
     it('carries on from the newest one when that is answered', async () => {

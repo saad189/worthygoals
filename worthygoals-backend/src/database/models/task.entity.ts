@@ -9,6 +9,7 @@ import {
   OneToMany,
   JoinColumn,
 } from 'typeorm';
+import { ApiHideProperty } from '@nestjs/swagger';
 import { TaskRepeatFrequency, TaskStatus } from 'src/common/constants';
 import { Goal } from './goal.entity';
 import { TaskCompletion } from './task-completion.entity';
@@ -51,6 +52,11 @@ export class Task {
   @Index('idx_tasks_due_on')
   @Column({ type: 'date', nullable: true })
   dueOn?: string;
+
+  /** Whether `dueOn` is a later day than its own: a one-off left undone. */
+  @ApiHideProperty()
+  @Column({ type: 'boolean', default: false })
+  carriedOver!: boolean;
 
   @Column({ type: 'varchar', length: 16, default: TaskRepeatFrequency.NONE })
   repeatFrequency!: TaskRepeatFrequency;

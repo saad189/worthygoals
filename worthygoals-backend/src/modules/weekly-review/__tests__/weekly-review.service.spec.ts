@@ -617,25 +617,24 @@ describe('WeeklyReviewService', () => {
     // The job moves an unanswered one-off to today every night, so a goal left
     // for weeks read "Nothing to count yet" and was on track.
     describe('an open one-off', () => {
-      const oneOff = (dueOn: string, createdAt: string) => ({
+      const oneOff = (dueOn: string, carriedOver: boolean) => ({
         ...open(dueOn),
         repeatFrequency: 'none',
-        createdAt: new Date(createdAt),
+        carriedOver,
       });
 
       it.each([
-        // now, due, made, missed
-        ['a day passed', '2026-10-06T10:00Z', '10-06', '10-05T10:00Z', true],
-        ['last on Sunday', '2026-10-04T18:59Z', '10-04', '10-02T10:00Z', true],
-        ['new week', '2026-10-04T19:01Z', '10-05', '09-20T10:00Z', false],
-        // Tuesday 00:10 in Karachi, still Monday in UTC.
-        ['made today', '2026-10-06T10:00Z', '10-06', '10-05T19:10Z', false],
+        // now, due, carried over, missed
+        ['a day passed', '2026-10-06T10:00Z', '10-06', true, true],
+        ['last on Sunday', '2026-10-04T18:59Z', '10-04', true, true],
+        ['new week', '2026-10-04T19:01Z', '10-05', true, false],
+        // Made today, or long before: a habit set to once.
+        ['its own day', '2026-10-06T10:00Z', '10-06', false, false],
         // Wednesday 00:01: before the hourly job moves it, and after.
-        ['before the job', '2026-10-06T19:01Z', '10-06', '10-06T10:00Z', true],
-        ['after the job', '2026-10-06T19:01Z', '10-07', '10-06T10:00Z', true],
-      ])('%s', async (_, now, due, made, danger) => {
-        const task = oneOff(`2026-${due}`, `2026-${made}`);
-        const review = await at(now, task);
+        ['before the job', '2026-10-06T19:01Z', '10-06', false, true],
+        ['after the job', '2026-10-06T19:01Z', '10-07', true, true],
+      ])('%s', async (_, now, due, carried, danger) => {
+        const review = await at(now, oneOff(`2026-${due}`, carried));
         expect(review.goals[0].danger).toBe(danger);
       });
 
@@ -650,31 +649,17 @@ describe('WeeklyReviewService', () => {
               { createdAt: new Date('2026-10-04T15:00Z'), reason: 'forgot' },
             ],
           },
-          oneOff('2026-10-05', '2026-10-04T15:00Z'),
+          oneOff('2026-10-05', false),
         );
         expect(review.goals[0].danger).toBe(false);
       });
 
-      // Its row is made the day before it is due, or a week before.
-      it('is not how a repeating task is read', async () => {
+      it('is not how one made to repeat since is read', async () => {
         const review = await at('2026-10-06T10:00:00Z', {
-          ...oneOff('2026-10-06', '2026-09-29T10:00Z'),
+          ...oneOff('2026-10-06', true),
           repeatFrequency: 'weekly',
         });
         expect(review.goals[0].danger).toBe(false);
-      });
-
-      // Thursday's swim, set to once: its row was made the Thursday before.
-      it.each([
-        ['on its day', '2026-10-08', false],
-        ['the day after', '2026-10-09', true],
-      ])('that was a weekly habit, %s', async (_, today, danger) => {
-        const review = await at(
-          `${today}T10:00:00Z`,
-          { ...open('2026-10-01'), id: 'a', repeatFrequency: 'weekly' },
-          { ...oneOff(today, '2026-10-01T10:00Z'), parentTaskId: 'a' },
-        );
-        expect(review.goals[0].danger).toBe(danger);
       });
 
       it('is something the mentor knows can still be done today', async () => {
@@ -682,16 +667,13 @@ describe('WeeklyReviewService', () => {
           JSON.stringify(gateway.chat.mock.lastCall[0].messages).includes(
             'still open today',
           );
-        await at(
-          '2026-10-06T10:00:00Z',
-          oneOff('2026-10-06', '2026-10-05T10:00Z'),
-        );
+        await at('2026-10-06T10:00:00Z', oneOff('2026-10-06', true));
         expect(told()).toBe(true);
         await at('2026-10-06T10:00:00Z', open('2026-10-05'));
         expect(told()).toBe(false);
         // The line says that nothing got done.
         await at('2026-10-06T10:00:00Z', {
-          ...oneOff('2026-10-06', '2026-10-05T10:00Z'),
+          ...oneOff('2026-10-06', true),
           completions: [{ createdAt: new Date('2026-10-05T10:00Z') }],
         });
         expect(told()).toBe(false);

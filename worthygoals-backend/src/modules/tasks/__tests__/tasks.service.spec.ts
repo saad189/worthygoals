@@ -236,6 +236,7 @@ describe('TasksService', () => {
           repeatFrequency,
           dueOn: '2026-09-26',
           dueDate: new Date('2026-09-26T07:00:00Z'),
+          carriedOver: false,
         });
       },
     );
@@ -861,6 +862,46 @@ describe('TasksService', () => {
       expect(nextDay({ ...rhythm, dueOn }, THU)).toBe(expected);
     });
 
+    // Its own rhythm says something else once that was changed.
+    const row = (dueOn: string, rhythm: Partial<Task>, status = 'pending') =>
+      makeTask({ ...rhythm, dueOn, status: status as TaskStatus });
+    it.each<[string, Partial<Task>, string, Task[], string | null]>([
+      [
+        'monthly from tomorrow on',
+        MONTHLY,
+        THU,
+        [row('2026-10-23', MONTHLY)],
+        null,
+      ],
+      [
+        'daily, with tomorrow deleted',
+        DAILY,
+        THU,
+        [row('2026-10-24', DAILY)],
+        'Saturday',
+      ],
+      [
+        'a missed day, with today open too',
+        TUE_THU,
+        '2026-10-20',
+        [row(THU, TUE_THU)],
+        'Tuesday',
+      ],
+      ['ended with today', WEEKLY, '2026-10-20', [row(THU, ONCE)], null],
+      ['ended', WEEKLY, '2026-10-20', [row(THU, ONCE, 'completed')], null],
+      [
+        'ends with one still to come',
+        DAILY,
+        THU,
+        [row('2026-10-24', ONCE)],
+        'Saturday',
+      ],
+    ])('by the rows after it: %s', (_label, rhythm, dueOn, after, expected) => {
+      expect(nextDay({ ...DAILY, ...rhythm, dueOn }, THU, after)).toBe(
+        expected,
+      );
+    });
+
     describe('reaches the mentor', () => {
       beforeEach(() => {
         jest.useFakeTimers().setSystemTime(new Date(`${THU}T09:00:00Z`));
@@ -984,6 +1025,7 @@ describe('TasksService', () => {
   // "Passport renewed. Tomorrow, submit any required documents by 10 AM."
   describe('the last thing left of a goal', () => {
     const ONCE = { repeatFrequency: TaskRepeatFrequency.NONE };
+    const DAILY = { repeatFrequency: TaskRepeatFrequency.DAILY };
     const told = async (task: Partial<Task>, ...others: Partial<Task>[]) => {
       const done = makeTask({ ...ONCE, ...task });
       taskRepo.findOne.mockResolvedValue(done);
@@ -1009,9 +1051,35 @@ describe('TasksService', () => {
       const plain = ['task.completed', pushHarderLine(3, 'done')];
       const other = makeTask({ ...ONCE, id: 'other' });
       expect(await told({}, other)).toEqual(plain);
-      expect(
-        await told({ repeatFrequency: TaskRepeatFrequency.DAILY }),
-      ).toEqual(plain);
+      expect(await told(DAILY)).toEqual(plain);
+    });
+
+    // Set to once and done; then a day missed before that is answered.
+    it('is a missed day of a habit that has ended too', async () => {
+      const missed = { ...DAILY, dueOn: '2026-10-01' };
+      const last = makeTask({
+        ...ONCE,
+        id: 'last',
+        parentTaskId: TASK_ID,
+        status: TaskStatus.COMPLETED,
+      });
+      expect(await told(missed, last)).toEqual(['task.completed.last']);
+
+      explanationRepo.create.mockReturnValue(makeExplanation());
+      explanationRepo.save.mockResolvedValue(makeExplanation());
+      const skipped = async () => {
+        await service.explain(SUB, TASK_ID, {
+          reason: ExplanationReason.FORGOT,
+          personalityId: 'goggs',
+          freeText: 'It slipped my mind.',
+        });
+        const { event, messages } = aiGateway.chat.mock.lastCall[0];
+        return [event, messages.length];
+      };
+      // The task line and their own words, and nothing to push for.
+      expect(await skipped()).toEqual(['task.failed.forgot', 2]);
+      taskRepo.find.mockResolvedValue([makeTask(missed)]);
+      expect(await skipped()).toEqual(['task.failed.pushed', 3]);
     });
   });
 
@@ -1290,8 +1358,12 @@ describe('TasksService', () => {
         'tokyo-also',
       ]);
       expect(tokyo[1].dueDate).toEqual(new Date('2026-09-26T15:00:00Z'));
-      // Not one that was made to repeat since it was read.
-      expect(tokyo[0].repeatFrequency).toBe(TaskRepeatFrequency.NONE);
+      expect(tokyo[1].carriedOver).toBe(true);
+      // Not one that was answered or made to repeat since it was read.
+      expect(tokyo[0]).toMatchObject({
+        status: TaskStatus.PENDING,
+        repeatFrequency: TaskRepeatFrequency.NONE,
+      });
     });
 
     it("leaves a task whose day hasn't ended in the user's zone", async () => {

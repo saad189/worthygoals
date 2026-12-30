@@ -95,6 +95,18 @@ export function nextOccurrence(
   };
 }
 
+/** The rows that follow `task` in its chain, oldest first. */
+export function rowsAfter<T extends Pick<Task, 'id' | 'parentTaskId'>>(
+  rows: T[],
+  task: Pick<Task, 'id'>,
+): T[] {
+  const following = new Map(rows.map((r) => [r.parentTaskId, r]));
+  const after: T[] = [];
+  let row = following.get(task.id);
+  for (; row; row = following.get(row.id)) after.push(row);
+  return after;
+}
+
 /**
  * Deletes occurrences and closes the gap each leaves, so the row after it
  * points at the row before it. Pass them newest first.
@@ -210,7 +222,6 @@ export async function changeRhythm(
     lock: { mode: 'pessimistic_write' },
   });
   const byId = new Map(rows.map((r) => [r.id, r]));
-  const following = new Map(rows.map((r) => [r.parentTaskId, r]));
   const edited = byId.get(task.id);
   if (!edited) throw new NotFoundException(`Task ${task.id} not found`);
 
@@ -231,7 +242,7 @@ export async function changeRhythm(
   // hourly job moves it to today.
   let upcoming: Task[] = [];
   let newest = edited;
-  for (let row: Task | undefined = edited; row; row = following.get(row.id)) {
+  for (const row of [edited, ...rowsAfter(rows, edited)]) {
     newest = row;
     if (row.status !== TaskStatus.PENDING) upcoming = [];
     else if (
@@ -245,17 +256,24 @@ export async function changeRhythm(
     if (day !== row.dueOn)
       await em.update(Task, { id: row.id }, dueOnDay(day, timezone));
   };
-  // A day the old rhythm had before the row it is at now was deleted there.
-  const skipDeleted = (from: string, { dueOn }: Task) => {
-    let d = from;
-    while (
-      dueOn &&
-      d < dueOn &&
-      firstDueOn(d, present) === d &&
-      nextDueOn(d, present, dueOn) === dueOn
-    )
-      d = nextDueOn(d, rhythm, today);
-    return d;
+  // A day the old rhythm had, but no row has while a later one does, was
+  // deleted. With no row before it, one it could have started on.
+  // ponytail: only the days placed here. The job knows of no gap, so it brings
+  // a deleted day back that comes later; a list of skipped days would tell.
+  const days = [byId.get(upcoming[0]?.parentTaskId ?? ''), ...upcoming].flatMap(
+    (r) => r?.dueOn ?? [],
+  );
+  const skipDeleted = (
+    day: string,
+    before = days.filter((d) => d < day).pop(),
+  ): string => {
+    const after = days.find((d) => d >= day);
+    if (!after || after === day) return day;
+    const deleted = before
+      ? nextDueOn(before, present, day) === day
+      : firstDueOn(day, present) === day &&
+        nextDueOn(day, present, after) === after;
+    return deleted ? skipDeleted(nextDueOn(day, rhythm, today), day) : day;
   };
   const [first, second] = upcoming;
   if (first) {
@@ -265,7 +283,7 @@ export async function changeRhythm(
       // Not on the day before it again: that one may be answered already.
       const before = byId.get(first.parentTaskId ?? '')?.dueOn;
       if (before) free.push(addDays(before, 1));
-      day = skipDeleted(firstDueOn(free.sort().pop()!, rhythm), first);
+      day = skipDeleted(firstDueOn(free.sort().pop()!, rhythm));
     }
     // The hourly job only makes the next one once the first one's day is here.
     const kept = once || day > today ? 1 : 2;
@@ -274,7 +292,7 @@ export async function changeRhythm(
     newest = upcoming[kept - 1] ?? first;
     await moveTo(first, day);
     if (newest === second)
-      await moveTo(second, skipDeleted(nextDueOn(day, rhythm, today), second));
+      await moveTo(second, skipDeleted(nextDueOn(day, rhythm, today)));
   }
 
   // The job rolls on from the newest, so that one always carries it. The open

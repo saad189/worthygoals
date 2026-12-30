@@ -225,13 +225,15 @@ export class NotificationsService {
     );
     if (!quiet || !activity?.lastTs || !goals.total) return quiet;
     // Between Thursday's swim and Tuesday's nobody is late: only a day missed
-    // since they were here is a lapse, or a one-off still open: not one that is
-    // for a later day, as a habit set to once can be. With nothing open at all,
-    // "Your commitments await your return" would not be true.
+    // since they were here is a lapse, or a one-off whose own day is over. With
+    // nothing open at all, "Your commitments await your return" would not be
+    // true.
     const [tasks] = await this.tokenRepo.manager.query(
       `
-      SELECT bool_or((t."repeatFrequency" = 'none' AND t."dueOn" <= $2)
-                     OR (t."dueOn" < $2 AND t."dueOn" > $3)) AS missed
+      SELECT bool_or(CASE WHEN t."repeatFrequency" = 'none'
+                          THEN t."carriedOver" OR t."dueOn" < $2
+                          ELSE t."dueOn" < $2 AND t."dueOn" > $3
+                     END) AS missed
         FROM tasks t
         JOIN goals g ON g.id = t."goalId"
        WHERE g."userId" = $1 AND g.status = 'active' AND t.status = 'pending'
@@ -267,9 +269,17 @@ export class NotificationsService {
           AND g."createdAt" < u."dateAdded" + make_interval(hours => $2)
           AND EXISTS (SELECT 1 FROM tasks t
                        WHERE t."goalId" = g.id
-                         AND (t.status = 'pending' OR t."repeatFrequency" <> 'none'))
+                         AND CASE WHEN t."repeatFrequency" = 'none'
+                                  THEN t.status = 'pending'
+                                  -- An older day of a habit since set to once
+                                  -- still repeats, but nothing follows from it.
+                                  ELSE NOT EXISTS (
+                                    SELECT 1 FROM tasks c
+                                     WHERE c."parentTaskId" = t.id::text)
+                                  OR (t.status = 'pending' AND t."dueOn" >= $3)
+                             END)
         ORDER BY g."createdAt" LIMIT 1`,
-      [userId, FIRST_SESSION_HOURS],
+      [userId, FIRST_SESSION_HOURS, localDay(tz, now)],
     );
     if (!goal || !isSecondLocalDay(new Date(goal.createdAt), tz, now)) {
       return null;
