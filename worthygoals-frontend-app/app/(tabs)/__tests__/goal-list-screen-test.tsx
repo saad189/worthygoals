@@ -246,6 +246,18 @@ describe('GoalListScreen', () => {
       expect(screen.getByText('yesterday')).toBeTruthy();
     });
 
+    // Set to once since, the habit was still called daily.
+    it('says how often it comes back from today on, not on a missed day', () => {
+      mockTasks = [
+        { ...on('2026-10-20'), id: 'a', repeatFrequency: 'daily' },
+        { ...on('2026-10-22'), id: 'b', repeatFrequency: 'daily' },
+      ];
+      render(<GoalListScreen />);
+      openGoal();
+      expect(screen.getAllByText('Daily')).toHaveLength(1);
+      expect(screen.getByLabelText(`${TASK.title}, tomorrow, Daily`)).toBeTruthy();
+    });
+
     it('calls no one-off missed: it moves to today', () => {
       mockTasks = [{ ...on('2026-10-18'), repeatFrequency: 'none' }];
       render(<GoalListScreen />);

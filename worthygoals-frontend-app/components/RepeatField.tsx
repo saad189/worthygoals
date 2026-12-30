@@ -134,7 +134,7 @@ export default function RepeatField({
       ) : null}
       <Text variant="muted">
         {existing
-          ? `${value.frequency === 'none' ? 'Nothing comes after this one. ' : ''}Days you’ve already answered stay as they were.`
+          ? `${value.frequency === 'none' ? 'It doesn’t repeat. ' : ''}Days you’ve already answered stay as they were.`
           : `Starts ${startsOn(value)}.`}
       </Text>
     </View>

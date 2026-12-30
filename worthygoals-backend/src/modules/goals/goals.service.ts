@@ -328,6 +328,8 @@ export class GoalsService {
     // The hourly job may have added the next days. Not if they have answered
     // one, or written one themselves meanwhile: that one follows no other.
     const first = tasks.pop();
+    const { frequency, days } = old.repeatRule ?? {};
+    const rhythm = rhythmOf(frequency, days);
     if (
       first &&
       tasks.every((t) => t.parentTaskId) &&
@@ -335,7 +337,9 @@ export class GoalsService {
         (t) =>
           t.status === TaskStatus.PENDING &&
           t.title === old.title &&
-          (t.description ?? null) === old.description,
+          (t.description ?? null) === old.description &&
+          t.repeatFrequency === rhythm.repeatFrequency &&
+          isDeepStrictEqual(t.repeatDays ?? null, rhythm.repeatDays ?? null),
       )
     ) {
       first.deletedDays = deletedFrom(localDay(timezone), [first, ...tasks]);

@@ -1,8 +1,17 @@
 import { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { drainOutbox, queuedAnswers } from '@/helpers/taskOutbox';
 import { showTaskStatus } from '@/hooks/useTasks';
+
+/** Sends the answers still waiting on this phone, and refreshes what they change. */
+export async function sendQueuedAnswers(queryClient: QueryClient) {
+  if ((await drainOutbox()) === 0) return;
+  // 'profile' for a queued onboarding choice (tone + mentor).
+  ['tasks', 'dashboard', 'board', 'weekly-review', 'profile'].forEach((key) => {
+    queryClient.invalidateQueries({ queryKey: [key] });
+  });
+}
 
 /**
  * Flushes queued offline completions/explanations on app start, whenever the
@@ -18,13 +27,7 @@ export function useOutboxDrain() {
       if (drainingRef.current) return;
       drainingRef.current = true;
       try {
-        const settled = await drainOutbox();
-        if (settled > 0) {
-          // 'profile' for a queued onboarding choice (tone + mentor).
-          ['tasks', 'dashboard', 'board', 'weekly-review', 'profile'].forEach((key) => {
-            queryClient.invalidateQueries({ queryKey: [key] });
-          });
-        }
+        await sendQueuedAnswers(queryClient);
       } finally {
         drainingRef.current = false;
       }

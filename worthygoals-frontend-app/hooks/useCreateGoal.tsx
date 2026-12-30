@@ -3,6 +3,7 @@ import { goalsApiService } from '@/services/goals.service';
 import type { ApiCreateGoalPayload } from '@/types/api';
 import { track } from '@/services/observability';
 import Storage from '@/helpers/StorageUtilAsync';
+import { sendQueuedAnswers } from '@/hooks/useOutboxDrain';
 import { UNANSWERED_GOAL } from '@/constants/Storage';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -20,6 +21,10 @@ export function useCreateGoal({ onboarding = false }: { onboarding?: boolean } =
       // Before the request, for an app killed during it. The wizard's last step
       // reads this. A phone that can't store it signs all the same.
       if (payload.id) {
+        // Signed again, it may be there. An answer to its task that still waits on
+        // this phone, sent after it is replaced, marked the new task done.
+        const before = await Storage.getItem(UNANSWERED_GOAL).catch(() => null);
+        if (before === payload.id) await sendQueuedAnswers(queryClient).catch(() => undefined);
         await Storage.setItem(UNANSWERED_GOAL, payload.id, DAY_MS).catch(() => undefined);
       }
       const goal = await goalsApiService.create(payload);
@@ -30,17 +35,15 @@ export function useCreateGoal({ onboarding = false }: { onboarding?: boolean } =
       }
       return goal;
     },
-    // It may be saved all the same: show it to someone who goes back instead.
-    onError: () => {
-      queryClient.invalidateQueries({ queryKey: ['goals'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-    },
     onSuccess: (_goal, payload) => {
       track('goal_signed', {
         has_stake: !!payload.stakeAmount,
         has_deadline: !!payload.deadline,
         onboarding,
       });
+    },
+    // After a failed try too: it may be saved all the same, and they go back.
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['goals'] });
       // Signed again, a goal keeps its task's id under a new name and day, so the
       // dashboard would not look for it again: the old one, answered, was another day's.

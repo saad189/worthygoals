@@ -198,6 +198,31 @@ describe('the day of an answer', () => {
   });
 });
 
+// Two days missed, then today's was set to once.
+it.each([
+  ['done', 'completed', 'none', true],
+  ['still open', 'pending', 'none', false],
+  ['done, and it goes on', 'completed', 'daily', false],
+])('tells the sheet whether the habit is over, with the last one %s', (_what, status, rhythm, ended) => {
+  jest.useFakeTimers({ now: new Date(2026, 9, 21, 12) });
+  const missed = { ...mockTask, repeatFrequency: 'daily', dueOn: '2026-10-19' };
+  mockTasks = [
+    { ...missed, id: 't3', parentTaskId: 't2', dueOn: '2026-10-21', status, repeatFrequency: rhythm },
+    { ...missed, id: 't2', parentTaskId: 't1', dueOn: '2026-10-20' },
+    missed,
+  ];
+  render(<GoalListScreen />);
+  fireEvent.press(screen.getByLabelText(`Open goal ${mockGoal.title}`));
+  fireEvent.press(screen.getByLabelText(/^Answer for .*Oct 19$/));
+  act(() => mockAsk.onNotToday?.());
+  act(() => {
+    jest.advanceTimersByTime(300);
+  });
+  expect(mockExplanationProps.taskTitle).toBe(mockTask.title);
+  expect(mockExplanationProps.ended).toBe(ended);
+  jest.useRealTimers();
+});
+
 describe.each(['Yes', 'Not today'])('an answer that comes back late to the "%s" sheet', (which) => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());

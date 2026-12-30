@@ -73,7 +73,12 @@ it('refreshes the lists after a try that failed, and records nothing', async () 
   await act(() =>
     expect(result.current.createGoal({ title: 'Run a 5k' })).rejects.toThrow('timeout'),
   );
-  expect(invalidate.mock.calls.map(([f]) => f?.queryKey?.[0])).toEqual(['goals', 'dashboard']);
+  expect(invalidate.mock.calls.map(([f]) => f?.queryKey?.[0])).toEqual([
+    'goals',
+    'tasks', // replaced behind the time-out, it keeps its task's id
+    'dashboard',
+    'weekly-review',
+  ]);
   expect(track).not.toHaveBeenCalled();
   client.clear();
 });

@@ -60,6 +60,8 @@ interface Props {
   taskDay?: string | null;
   /** It comes back some later day than tomorrow. */
   notTomorrow?: boolean;
+  /** Its habit is over, so there is nothing to ask whether they want it. */
+  ended?: boolean;
   /** The goal's cost and reward, as the user wrote them. */
   costText?: string | null;
   benefitText?: string | null;
@@ -88,6 +90,7 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
       taskTitle,
       taskDay,
       notTomorrow = false,
+      ended = false,
       costText,
       benefitText,
       personalityId,
@@ -170,7 +173,7 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
       triggerPersonalityHaptic(personalityId);
       // The deliberate skip — or the 3rd miss this week, whatever the reason —
       // earns a seriousness check once it's recorded.
-      const asks = reason === 'chose_not_to' || missTriggered;
+      const asks = !ended && (reason === 'chose_not_to' || missTriggered);
       setCheck(asks ? { missNumber, missTriggered } : null);
       setSent(true);
       onSubmit(

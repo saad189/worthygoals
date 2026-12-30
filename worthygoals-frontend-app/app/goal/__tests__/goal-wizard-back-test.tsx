@@ -9,6 +9,7 @@ import { renderRouter } from 'expo-router/testing-library';
 import { ScreenStackItem } from 'react-native-screens';
 
 import { UNANSWERED_GOAL } from '@/constants/Storage';
+import { enqueueComplete, queuedAnswers } from '@/helpers/taskOutbox';
 import { track } from '@/services/observability';
 import GoalCreateScreen from '../goal-create-screen';
 import GoalPersonalityScreen from '../goal-personality-screen';
@@ -33,6 +34,10 @@ jest.mock('@/services/goals.service', () => ({
     create: (goal: unknown) => mockCreateGoal(goal),
     list: () => mockListGoals(),
   },
+}));
+const mockComplete = jest.fn();
+jest.mock('@/services/tasks.service', () => ({
+  tasksService: { complete: (id: string) => mockComplete(id) },
 }));
 
 const RAW = 'learn to swim';
@@ -215,7 +220,7 @@ describe('a goal that timed out, and the wizard started over', () => {
     expect(alert.mock.calls[0][1]).toContain(`“${TITLE}”`);
     // The server leaves all its tasks alone once one was touched.
     expect(alert.mock.calls[0][1]).toContain(
-      'answered, changed or added a task there, its tasks stay as they are',
+      'a task there was answered, changed or added, its tasks stay',
     );
     // Nothing is signed until they say which it is.
     expect(mockCreateGoal).toHaveBeenCalledTimes(1);
@@ -227,6 +232,30 @@ describe('a goal that timed out, and the wizard started over', () => {
     expect(app.getPathname()).toBe('/goal-list-screen');
     expect(await AsyncStorage.getItem(UNANSWERED_GOAL)).toBeNull();
   });
+
+  // Sent after the goal is replaced, it marked the new goal's day done.
+  it.each(['in a new wizard', 'in the same one'])(
+    'gets an answer still waiting on the phone before it is replaced, %s',
+    async (where) => {
+      const order: string[] = [];
+      mockComplete.mockImplementation(async (id) => void order.push(id));
+      if (where === 'in a new wizard') {
+        await timedOut();
+      } else {
+        await onStep2();
+        await link('Looks right →');
+        mockCreateGoal.mockRejectedValueOnce(new Error('timeout'));
+        await link('Sign me up');
+      }
+      saved();
+      await enqueueComplete('t1', { moodScore: 3 });
+      mockCreateGoal.mockImplementation(async () => void order.push('signed'));
+      await link('Sign me up');
+      if (where === 'in a new wizard') await answer('Replace it');
+      expect(order).toEqual(['t1', 'signed']);
+      expect(await queuedAnswers()).toEqual([]);
+    },
+  );
 
   it('is asked about again after "Not yet", which signs nothing', async () => {
     await timedOut();

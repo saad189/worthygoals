@@ -149,9 +149,10 @@ export async function removeOccurrences(
 
 /**
  * Whether nothing of a goal is left to do: all its tasks are given, and the
- * newest of every chain is a one-off that was done. Not one that was skipped:
- * that comes back as a new row. A missed day of a habit stays pending for
- * good, so once its day is over it does not count.
+ * newest of every chain is a one-off that was answered. One that was skipped
+ * comes back as a new row, so as the newest its retry was deleted, or its habit
+ * is over. A missed day of a habit stays pending for good, so once its day is
+ * over it does not count.
  */
 export function nothingLeft(
   tasks: Pick<
@@ -166,7 +167,7 @@ export function nothingLeft(
     newest.length > 0 &&
     newest.every(
       (t) =>
-        t.status === TaskStatus.COMPLETED &&
+        t.status !== TaskStatus.PENDING &&
         t.repeatFrequency === TaskRepeatFrequency.NONE,
     ) &&
     !tasks.some(

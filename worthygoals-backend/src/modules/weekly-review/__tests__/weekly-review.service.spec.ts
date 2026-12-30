@@ -392,8 +392,8 @@ describe('WeeklyReviewService', () => {
 
       it.each([
         ['marcus', /come to its end\. Let it rest/],
-        ['lyra', /come to its end\. You did the last of it/],
-        ['goggs', /LAST ONE DONE/],
+        ['lyra', /come to its end\. Enjoy the quiet/],
+        ['goggs', /SET HERE IS OVER/],
       ])('says so in the words of %s', async (id, line) => {
         jest.useFakeTimers({ now: new Date(wed) });
         const task = { id: 't1', status: 'completed', ...once };
@@ -433,7 +433,13 @@ describe('WeeklyReviewService', () => {
           'a one-off skipped, its retry deleted',
           once,
           [{ ...once, id: 't2', status: 'skipped', dueOn: '2026-10-06' }],
-          false,
+          true,
+        ],
+        [
+          'a habit that ended after a "Not today"',
+          daily,
+          [next({ ...once, status: 'skipped' })],
+          true,
         ],
         [
           'a one-off skipped, then done',

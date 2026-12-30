@@ -483,6 +483,8 @@ describe('GoalsService', () => {
       id: 'task-1',
       title: 'Swim',
       status: TaskStatus.PENDING,
+      repeatFrequency: TaskRepeatFrequency.WEEKLY,
+      repeatDays: [2, 4],
     };
 
     beforeEach(() => {
@@ -582,6 +584,17 @@ describe('GoalsService', () => {
     it.each([
       ['given a name of its own', [{ ...first, title: 'Buy goggles' }]],
       ['given a detail', [{ ...first, description: 'At the lake' }]],
+      [
+        'given another rhythm',
+        [
+          {
+            ...first,
+            repeatFrequency: TaskRepeatFrequency.DAILY,
+            repeatDays: null,
+          },
+        ],
+      ],
+      ['given other days', [{ ...first, repeatDays: [2] }]],
       ['answered', [{ ...first, status: TaskStatus.COMPLETED }]],
       ['no longer the only one', [first, { ...first, id: 'task-2' }]],
       [

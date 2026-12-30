@@ -183,7 +183,7 @@ describe('GoalEditScreen', () => {
       expect(screen.getByText('Days you’ve already answered stay as they were.')).toBeTruthy();
       expect(screen.queryByText(/^Starts/)).toBeNull();
       tap('Once');
-      expect(screen.getByText(/^Nothing comes after this one\. /)).toBeTruthy();
+      expect(screen.getByText(/^It doesn’t repeat\. /)).toBeTruthy();
       tap('Weekly');
       tap('Monday');
       tap('Thursday');

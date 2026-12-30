@@ -352,14 +352,7 @@ export class TasksService {
     return {
       next: nextDay(task, today, after),
       last: nothingLeft(
-        rows.map((t) =>
-          t.id === task.id
-            ? { ...t, status: answer }
-            : // Skipped, and what came after it deleted: not coming back either.
-              ended && t === newest
-              ? { ...t, status: TaskStatus.COMPLETED }
-              : t,
-        ),
+        rows.map((t) => (t.id === task.id ? { ...t, status: answer } : t)),
         today,
       ),
       ended,

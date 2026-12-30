@@ -162,7 +162,7 @@ export default function GoalPersonalityScreen() {
     };
     Alert.alert(
       'Is this the same goal?',
-      `“${earlier.title}”, which you signed before, was saved after all. Replace it with this one, or keep both? If you already answered, changed or added a task there, its tasks stay as they are.`,
+      `“${earlier.title}” was saved after all. Replace it with this one, or keep both? If a task there was answered, changed or added, its tasks stay and none is added.`,
       [
         { text: 'Not yet', style: 'cancel' },
         { text: 'Keep both', onPress: signAs(id) },

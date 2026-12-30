@@ -31,7 +31,8 @@ import {
  * completions: 0-vs-0 is trend `flat`, and Lyra's flat line ("A steady week")
  * was shown on a goal with nothing done and two skips (QA-34). `soFar` is a
  * running week that the whole of last week can't be held against yet.
- * `finished` is a goal with nothing left to do. These answer
+ * `finished` is a goal with nothing left to do, and always used for one: the
+ * model is not asked. These answer
  * someone who may be in a bad week without a model to notice it, so they talk
  * about the count, never about the person. `personalityId === slug` on
  * the WG roster, so the same id drives the YAML persona and the frontend avatar.
@@ -54,8 +55,7 @@ const FALLBACK: Record<
     flat: 'A steady week. That counts too.',
     down: 'A quieter week. Be gentle, then begin again.',
     soFar: 'You showed up, and the week is still open.',
-    finished:
-      'What you set here has come to its end. You did the last of it. Enjoy that.',
+    finished: 'What you set here has come to its end. Enjoy the quiet.',
   },
   goggs: {
     none: 'ZERO THIS WEEK. ONE REP CHANGES THAT.',
@@ -63,7 +63,7 @@ const FALLBACK: Record<
     flat: 'SAME AS LAST WEEK. BUILD ON IT.',
     down: 'FEWER THAN LAST WEEK. THE NEXT REP COUNTS.',
     soFar: "REPS ON THE BOARD. WEEK ISN'T OVER.",
-    finished: 'LAST ONE DONE. WHAT YOU SET HERE IS OVER.',
+    finished: 'WHAT YOU SET HERE IS OVER. STAND DOWN.',
   },
 };
 
@@ -269,7 +269,7 @@ export class WeeklyReviewService {
     // mentor nor a fallback line about reps should comment on it.
     const safetyFlag =
       (!nothingDue || finished) && this.safety.isCrisisSignal(goal.title);
-    // A finished goal gets a set line, true with a day missed before it too: the
+    // A finished goal gets a set line, true with a day missed or deleted too: the
     // personas demand more next week, and still did when told not to.
     const commentary = safetyFlag
       ? this.safety.getCrisisResponse()

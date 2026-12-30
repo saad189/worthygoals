@@ -93,6 +93,13 @@ const rhythmWords = ({ repeatDays, repeatFrequency }: TaskItem): string | null =
   return names.length ? `${names.join(', ')} and ${last}` : `${last}`;
 };
 
+/** A day of a habit that was set to once since, with that last one given too. */
+const isEnded = (task: TaskItem, tasks: TaskItem[]): boolean => {
+  let last = task;
+  for (let next; (next = tasks.find((t) => t.parentTaskId === last.id)); ) last = next;
+  return last !== task && last.repeatFrequency === 'none' && last.status !== 'pending';
+};
+
 /** "50" and "1,250.50": cents both or not at all. */
 const money = (n: number) =>
   n.toLocaleString(undefined, { minimumFractionDigits: Number.isInteger(n) ? 0 : 2 });
@@ -532,8 +539,9 @@ export default function GoalListScreen() {
   const renderTask = useCallback(({ item }: { item: TaskItem }) => {
     const answerable = canAnswer(item);
     const day = dayWords(item, today);
-    // Not on the ones already answered: there it says nothing about that day.
-    const rhythm = item.status === 'pending' ? rhythmWords(item) : null;
+    // Not on the ones already answered, nor on a missed day: its habit may be over.
+    const rhythm =
+      item.status === 'pending' && (daysAway(item, today) ?? 0) >= 0 ? rhythmWords(item) : null;
     // Yesterday's is still open on the today screen, and a one-off nobody
     // answered moves to today.
     const missed =
@@ -787,6 +795,7 @@ export default function GoalListScreen() {
                 (t: TaskItem) => t.parentTaskId === activeTask.id && daysAway(t, today) !== 1,
               ))
           }
+          ended={!!activeTask && isEnded(activeTask, tasks)}
           costText={selectedGoal.costText}
           benefitText={selectedGoal.benefitText}
           personalityId={personalityId}
