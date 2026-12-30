@@ -443,37 +443,35 @@ export class TasksService {
     const found = await this.taskRepo.findOne({ where: { id: taskId } });
     if (!found) throw new NotFoundException(`Task ${taskId} not found`);
     const user = await this.assertGoalOwnership(sub, found.goalId);
+    const today = localDay(user.timezone);
     await this.taskRepo.manager.transaction(async (em) => {
       await lockChains(em);
       const tasks = em.withRepository(this.taskRepo);
-      const task = await tasks.findOne({ where: { id: taskId } });
+      // As in resumeTasks: an answer may be landing, and "Not today" adds a row.
+      const locked = (id: string) =>
+        tasks.findOne({ where: { id }, lock: { mode: 'pessimistic_write' } });
+      const task = await locked(taskId);
       if (!task) throw new NotFoundException(`Task ${taskId} not found`);
       const isNewest = !(await tasks.existsBy({ parentTaskId: task.id }));
       const gone = [task];
       // The newest one is what the habit rolls forward from, so its successor
       // has to exist before it goes.
       if (isNewest && task.repeatFrequency !== TaskRepeatFrequency.NONE) {
-        const today = localDay(user.timezone);
         const dueOn = nextDueOn(task.dueOn ?? today, task, today);
         await tasks.save(
           tasks.create(nextOccurrence(task, dueOn, user.timezone)),
         );
       } else if (isNewest) {
         // A habit that was set to once ends with this one. The day before still
-        // repeats, and as the newest it would bring the habit back. Days left
-        // unanswered go too: as a one-off, a missed one would move to today.
+        // repeats, and as the newest it would bring the habit back. Missed days
+        // go too: as a one-off, one would move to today.
         const before = ({ parentTaskId }: Task) =>
-          parentTaskId
-            ? tasks.findOne({
-                where: { id: parentTaskId },
-                // As in resumeTasks: an answer may be landing.
-                lock: { mode: 'pessimistic_write' },
-              })
-            : null;
+          parentTaskId ? locked(parentTaskId) : null;
         let last = await before(task);
         while (
           last?.status === TaskStatus.PENDING &&
-          last.repeatFrequency !== TaskRepeatFrequency.NONE
+          last.repeatFrequency !== TaskRepeatFrequency.NONE &&
+          (last.dueOn ?? today) < today
         ) {
           gone.push(last);
           last = await before(last);

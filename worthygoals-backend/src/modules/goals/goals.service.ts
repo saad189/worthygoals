@@ -320,17 +320,24 @@ export class GoalsService {
     await em.save(Object.assign(goal, content));
     const tasks = await em.find(Task, {
       where: { goalId: goal.id },
+      order: { occurrenceIndex: 'DESC' },
       // As in resumeTasks: an answer may be landing.
       lock: { mode: 'pessimistic_write' },
     });
-    // Not one they have answered, or written themselves meanwhile.
-    const [first] = tasks;
+    // The hourly job may have added the next days. Not if they have answered
+    // one, or written one themselves meanwhile: that one follows no other.
+    const first = tasks.pop();
     if (
-      tasks.length === 1 &&
-      first.status === TaskStatus.PENDING &&
-      first.title === old.title &&
-      (first.description ?? null) === old.description
+      first &&
+      tasks.every((t) => t.parentTaskId) &&
+      [first, ...tasks].every(
+        (t) =>
+          t.status === TaskStatus.PENDING &&
+          t.title === old.title &&
+          (t.description ?? null) === old.description,
+      )
     ) {
+      if (tasks.length) await removeOccurrences(em, tasks);
       await this.seedFirstTask(goal, timezone, em, first);
     }
     return goal;

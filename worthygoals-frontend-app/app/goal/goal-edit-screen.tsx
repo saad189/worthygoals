@@ -14,6 +14,7 @@
 import React, { useRef, useState } from 'react';
 import { Alert, Keyboard, StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
+import { format } from 'date-fns';
 
 import RepeatField, { Repeat, repeatRule, toRepeat } from '@/components/RepeatField';
 import { Button, Card, Field, Header, MentorAvatar, Screen, Text } from '@/components/ui';
@@ -109,8 +110,13 @@ export default function GoalEditScreen() {
     oldTask?.dueOn,
   );
   const repeat = newRepeat ?? oldRepeat;
-  // Not on an answered one: that day is over, and the next one has its own page.
-  const canRepeat = adding || oldTask?.status === 'pending';
+  // Each occurrence of a repeating task is its own row.
+  const repeats = !!oldTask && oldTask.repeatFrequency !== 'none';
+  const today = format(new Date(), 'yyyy-MM-dd');
+  const isOver = (t: typeof oldTask) => !!t?.dueOn && t.dueOn < today;
+  // Not on an answered or missed day: that one is over, and the next one has its
+  // own page.
+  const canRepeat = adding || (oldTask?.status === 'pending' && !(repeats && isOver(oldTask)));
   const newRule = repeatRule(repeat);
   const repeatEdited =
     canRepeat && JSON.stringify(newRule) !== JSON.stringify(repeatRule(oldRepeat));
@@ -219,7 +225,9 @@ export default function GoalEditScreen() {
       failed(
         'save',
         answered
-          ? new Error('You’ve already answered this one. Change how often on the next one.')
+          ? new Error(
+              'You’ve already answered this one, so how often it repeats can’t change here.',
+            )
           : e,
       );
       // It may be there all the same: show it to someone who goes back instead.
@@ -247,11 +255,17 @@ export default function GoalEditScreen() {
     }
   };
 
-  // Each occurrence of a repeating task is its own row, so deleting one skips
-  // that day only. The habit may not carry on: a missed day can be of one that
-  // was set to once since.
-  const repeats = !!oldTask && oldTask.repeatFrequency !== 'none';
+  // A habit set to once ends when that one is deleted, and its missed days go too.
+  const parent = tasks.find((t) => t.id === oldTask?.parentTaskId);
+  const takesMissed =
+    !repeats &&
+    parent?.status === 'pending' &&
+    parent.repeatFrequency !== 'none' &&
+    isOver(parent) &&
+    !tasks.some((t) => t.parentTaskId === id);
 
+  // Deleting one of a habit skips that day only. The habit may not carry on: a
+  // missed day can be of one that was set to once since.
   const confirmRemove = () =>
     Alert.alert(
       `Delete this ${noun}?`,
@@ -259,7 +273,9 @@ export default function GoalEditScreen() {
         ? 'Its tasks, streak and reflections go with it. This can’t be undone.'
         : repeats
           ? 'Only this one goes, and it can’t be undone. The habit itself stays as it is.'
-          : 'This can’t be undone.',
+          : takesMissed
+            ? 'Earlier days you haven’t answered go too. This can’t be undone.'
+            : 'This can’t be undone.',
       [
         { text: 'Keep it', style: 'cancel' },
         { text: 'Delete', style: 'destructive', onPress: remove },

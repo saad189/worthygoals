@@ -546,11 +546,37 @@ describe('GoalsService', () => {
       expect(query.mock.calls[0][0]).toContain('pg_advisory_xact_lock');
     });
 
+    it('takes the days the hourly job added meanwhile with it', async () => {
+      const next = { ...first, id: 'task-2', parentTaskId: 'task-1' };
+      taskRepo.find.mockResolvedValue([next, first]);
+      await service.create(USER_SUB, { ...dto, title: 'Read' });
+      expect(taskRepo.find).toHaveBeenCalledWith(
+        expect.objectContaining({ order: { occurrenceIndex: 'DESC' } }),
+      );
+      expect(taskRepo.remove).toHaveBeenCalledWith([next]);
+      expect(taskRepo.update).toHaveBeenLastCalledWith(
+        { id: 'task-1' },
+        expect.objectContaining({ title: 'Read' }),
+      );
+    });
+
     it.each([
       ['given a name of its own', [{ ...first, title: 'Buy goggles' }]],
       ['given a detail', [{ ...first, description: 'At the lake' }]],
       ['answered', [{ ...first, status: TaskStatus.COMPLETED }]],
       ['no longer the only one', [first, { ...first, id: 'task-2' }]],
+      [
+        'followed by an answered one',
+        [
+          {
+            ...first,
+            id: 'task-2',
+            parentTaskId: 'task-1',
+            status: TaskStatus.COMPLETED,
+          },
+          first,
+        ],
+      ],
     ])('leaves the first task alone once it is %s', async (_, tasks) => {
       taskRepo.find.mockResolvedValue(tasks);
       await service.create(USER_SUB, { ...dto, title: 'Read' });
@@ -558,8 +584,8 @@ describe('GoalsService', () => {
       expect(taskRepo.find).toHaveBeenCalledWith(
         expect.objectContaining({ lock: { mode: 'pessimistic_write' } }),
       );
-      expect(taskRepo.save).not.toHaveBeenCalled();
-      expect(taskRepo.update).not.toHaveBeenCalled();
+      for (const write of [taskRepo.save, taskRepo.update, taskRepo.remove])
+        expect(write).not.toHaveBeenCalled();
     });
 
     it("answers 409 for someone else's, and changes nothing", async () => {

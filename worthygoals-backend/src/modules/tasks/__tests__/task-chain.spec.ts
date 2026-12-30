@@ -529,14 +529,76 @@ describe('a repeating habit', () => {
       goTo('2026-10-03');
       await hourly(); // the 1st and the 2nd were missed
       await change('2026-10-03', { repeatFrequency: NONE });
+      const findOne = jest.spyOn((tasks as any).taskRepo, 'findOne');
       await tasks.remove('sub', on('2026-10-03').id);
       expect(await after(3)).toEqual(['2026-09-30']);
+      // The one deleted and the three before it: an answer may be landing.
+      const lock = { mode: 'pessimistic_write' };
+      expect(
+        findOne.mock.calls.filter(([o]: any) => o.lock?.mode === lock.mode),
+      ).toHaveLength(4);
     });
 
-    it('does not bring back a day that was deleted', async () => {
-      await tasks.remove('sub', on(DAY_1).id);
-      await change('2026-10-02', weekly(1, 4)); // the 1st is a Thursday
-      expect(await after(4)).toEqual(['2026-09-30', '2026-10-05']);
+    it('set to once tomorrow and deleted, still has today', async () => {
+      await change('2026-10-02', { repeatFrequency: NONE });
+      await tasks.remove('sub', on('2026-10-02').id);
+      expect(dueDays()).toEqual(['2026-09-30', DAY_1]);
+      expect(on(DAY_1)).toMatchObject({
+        status: TaskStatus.PENDING,
+        repeatFrequency: NONE,
+      });
+      await complete(DAY_1);
+      expect(await after(3)).toEqual(['2026-09-30', DAY_1]);
+    });
+
+    // The 1st is a Thursday.
+    it.each<[string, string[], string, string, UpdateTaskDto, string[]]>([
+      ['today', [], DAY_1, '2026-10-02', weekly(1, 4), ['2026-10-05']],
+      [
+        'tomorrow, today done',
+        [DAY_1],
+        '2026-10-02',
+        '2026-10-03',
+        weekly(1, 5),
+        [DAY_1, '2026-10-05'],
+      ],
+      [
+        'tomorrow, today open',
+        [],
+        '2026-10-02',
+        DAY_1,
+        weekly(1, 4, 5),
+        [DAY_1, '2026-10-05'],
+      ],
+    ])(
+      'does not bring back %s once deleted',
+      async (_name, done, deleted, day, dto, days) => {
+        for (const d of done) await complete(d);
+        await tasks.remove('sub', on(deleted).id);
+        await change(day, dto);
+        expect(await after(4)).toEqual(['2026-09-30', ...days]);
+      },
+    );
+
+    it.each([
+      ['deleted today, starts tomorrow', DAY_1, '2026-10-02'],
+      ['not due yet, starts today', '2026-10-20', DAY_1],
+    ])('a monthly one %s when it becomes daily', async (_, dueOn, start) => {
+      rows = [];
+      add({ dueOn, repeatFrequency: MONTHLY });
+      if (dueOn === DAY_1) await tasks.remove('sub', on(DAY_1).id);
+      await change(dueDays()[0], { repeatFrequency: DAILY });
+      expect(dueDays()[0]).toBe(start);
+    });
+
+    // Deleted Friday; Tuesday was never a day of it.
+    it('starts on a day it did not have before, deleted ones or not', async () => {
+      rows = [];
+      goTo('2026-10-06');
+      add({ dueOn: '2026-10-09', ...weekly(1, 5) });
+      await tasks.remove('sub', on('2026-10-09').id);
+      await change('2026-10-12', { repeatFrequency: DAILY });
+      expect(dueDays()[0]).toBe('2026-10-06');
     });
 
     it('makes an overdue one-off a habit from today', async () => {

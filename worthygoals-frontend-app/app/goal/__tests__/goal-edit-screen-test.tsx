@@ -146,6 +146,27 @@ describe('GoalEditScreen', () => {
     );
   });
 
+  // The server ends a habit that was set to once, and its missed days with it.
+  it.each([
+    ['a missed day before it', {}, [], true],
+    ['today still open before it', { dueOn: '2999-01-01' }, [], false],
+    ['an answered day before it', { status: 'completed' }, [], false],
+    ['its retry after it', {}, [{ id: 't3', parentTaskId: 't1', status: 'pending' }], false],
+  ])('deleting a habit set to once, with %s', async (_, before, after, warns) => {
+    mockTasks = [
+      { ...TASKS[0], parentTaskId: 't2' },
+      { ...TASKS[1], dueOn: '2026-10-02', ...before },
+      ...after,
+    ];
+    mockParams = { kind: 'task', id: 't1', goalId: 'g1' };
+    render(<GoalEditScreen />);
+    expect(await deleteAndConfirm()).toBe(
+      warns
+        ? 'Earlier days you haven’t answered go too. This can’t be undone.'
+        : 'This can’t be undone.',
+    );
+  });
+
   describe('how often a task repeats', () => {
     const open = (more: Record<string, unknown> = {}) => {
       mockTasks = [{ ...TASKS[1], ...more }];
@@ -170,9 +191,9 @@ describe('GoalEditScreen', () => {
       expect(sent()).toEqual({ repeatFrequency: 'weekly', repeatDays: [1, 2] });
     });
 
-    // 2026-10-02 is a Friday, whatever day it is now.
+    // 2999-01-04 is a Friday, and never over.
     it('opens a weekly one without days on the day it is due', async () => {
-      open({ repeatFrequency: 'weekly', repeatDays: null, dueOn: '2026-10-02' });
+      open({ repeatFrequency: 'weekly', repeatDays: null, dueOn: '2999-01-04' });
       expect(chosen()).toEqual(['Weekly', 'Friday']);
       tap('Daily');
       tap('Weekly');
@@ -181,11 +202,19 @@ describe('GoalEditScreen', () => {
     });
 
     it('sends nothing for a daily one put on all seven days', async () => {
-      open({ dueOn: '2026-10-02' });
+      open({ dueOn: '2999-01-04' });
       tap('Weekly');
       ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Saturday', 'Sunday'].forEach(tap);
       await press('Save');
       expect(sent()).toEqual({});
+    });
+
+    it('is not offered on a missed day, but is on a one-off left over', () => {
+      open({ dueOn: '2026-10-02' });
+      expect(screen.queryByText('HOW OFTEN')).toBeNull();
+      screen.unmount();
+      open({ dueOn: '2026-10-02', repeatFrequency: 'none' });
+      expect(chosen()).toEqual(['Once']);
     });
 
     it('shows what it is for a task that arrives after the screen opened', () => {
@@ -211,7 +240,9 @@ describe('GoalEditScreen', () => {
       tap('Once');
       await press('Save');
       expect(
-        screen.getByText('You’ve already answered this one. Change how often on the next one.'),
+        screen.getByText(
+          'You’ve already answered this one, so how often it repeats can’t change here.',
+        ),
       ).toBeTruthy();
       expect(refreshed()).toEqual(['dashboard', 'tasks']);
     });

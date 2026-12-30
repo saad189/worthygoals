@@ -29,7 +29,8 @@ import {
  * pg_try_advisory_lock, so holding this can't make the job skip its run.
  *
  * ponytail: one lock for every user, held for a page of the job or one
- * delete/resume/rename/change of rhythm. Key it on the goal if those ever queue up.
+ * delete/resume/rename/change of rhythm/second signing. Key it on the goal if
+ * those ever queue up.
  */
 export async function lockChains(em: EntityManager): Promise<void> {
   await em.query('SELECT pg_advisory_xact_lock($1, 0)', [
@@ -244,6 +245,18 @@ export async function changeRhythm(
     if (day !== row.dueOn)
       await em.update(Task, { id: row.id }, dueOnDay(day, timezone));
   };
+  // A day the old rhythm had before the row it is at now was deleted there.
+  const skipDeleted = (from: string, { dueOn }: Task) => {
+    let d = from;
+    while (
+      dueOn &&
+      d < dueOn &&
+      firstDueOn(d, present) === d &&
+      nextDueOn(d, present, dueOn) === dueOn
+    )
+      d = nextDueOn(d, rhythm, today);
+    return d;
+  };
   const [first, second] = upcoming;
   if (first) {
     let day = first.dueOn && first.dueOn > today ? first.dueOn : today;
@@ -252,14 +265,7 @@ export async function changeRhythm(
       // Not on the day before it again: that one may be answered already.
       const before = byId.get(first.parentTaskId ?? '')?.dueOn;
       if (before) free.push(addDays(before, 1));
-      // Nor on today if it was deleted there, which only the old rhythm tells.
-      if (
-        day > today &&
-        isByDay(present) &&
-        firstDueOn(today, present) === today
-      )
-        free.push(addDays(today, 1));
-      day = firstDueOn(free.sort().pop()!, rhythm);
+      day = skipDeleted(firstDueOn(free.sort().pop()!, rhythm), first);
     }
     // The hourly job only makes the next one once the first one's day is here.
     const kept = once || day > today ? 1 : 2;
@@ -267,7 +273,8 @@ export async function changeRhythm(
     if (gone.length) await removeOccurrences(em, gone);
     newest = upcoming[kept - 1] ?? first;
     await moveTo(first, day);
-    if (newest === second) await moveTo(second, nextDueOn(day, rhythm, today));
+    if (newest === second)
+      await moveTo(second, skipDeleted(nextDueOn(day, rhythm, today), second));
   }
 
   // The job rolls on from the newest, so that one always carries it. The open
