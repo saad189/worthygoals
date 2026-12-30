@@ -626,6 +626,39 @@ describe('a repeating habit', () => {
       expect(dueDays()).toEqual(['2027-03-31']);
     });
 
+    // The row before is a daily one: monthly never led from there to today.
+    it.each<[string, UpdateTaskDto, string]>([
+      ['daily', { repeatFrequency: DAILY }, '2026-10-02'],
+      ['Thu and Sat', weekly(4, 6), '2026-10-03'],
+    ])(
+      'made monthly, deleted, then %s, leaves that day out',
+      async (_, dto, start) => {
+        await change(DAY_1, { repeatFrequency: MONTHLY });
+        await tasks.remove('sub', on(DAY_1).id);
+        await change('2026-11-01', dto);
+        expect(dueDays()).toEqual(['2026-09-30', start]);
+      },
+    );
+
+    // Done on Sep 4, resumed on Oct 10, that one deleted: Nov 4 is no day of it.
+    it('starts on a day that only a pause ago would have been one', async () => {
+      rows = [];
+      goTo('2026-11-04');
+      const done = add({
+        dueOn: '2026-09-04',
+        repeatFrequency: MONTHLY,
+        status: TaskStatus.COMPLETED,
+      });
+      add({
+        dueOn: '2026-11-10',
+        repeatFrequency: MONTHLY,
+        parentTaskId: done.id,
+        occurrenceIndex: 1,
+      });
+      await change('2026-11-10', weekly(3));
+      expect(dueDays()).toEqual(['2026-09-04', '2026-11-04']);
+    });
+
     // Deleted Friday; Tuesday was never a day of it.
     it('starts on a day it did not have before, deleted ones or not', async () => {
       rows = [];
@@ -648,6 +681,10 @@ describe('a repeating habit', () => {
       add({ dueOn: DAY_1, repeatFrequency: NONE, carriedOver: true });
       await change(DAY_1, weekly(5));
       expect(on('2026-10-02').carriedOver).toBe(false);
+      rows = [];
+      add({ dueOn: DAY_1, repeatFrequency: NONE, carriedOver: true });
+      await change(DAY_1, { dueDate: '2026-10-08T16:00:00Z' });
+      expect(on('2026-10-08').carriedOver).toBe(false);
     });
 
     it('carries on from the newest one when that is answered', async () => {

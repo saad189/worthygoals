@@ -432,6 +432,7 @@ export class TasksService {
         ? {
             dueDate: new Date(dueDate),
             dueOn: localDay(user.timezone, new Date(dueDate)),
+            carriedOver: false,
           }
         : {}),
     };

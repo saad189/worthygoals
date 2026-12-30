@@ -257,7 +257,9 @@ export async function changeRhythm(
       await em.update(Task, { id: row.id }, dueOnDay(day, timezone));
   };
   // A day the old rhythm had, but no row has while a later one does, was
-  // deleted. With no row before it, one it could have started on.
+  // deleted. Counted from the row before, if the old rhythm leads from that one
+  // to the later one: else (none, an older rhythm, a pause) any day it could
+  // have started on.
   // ponytail: only the days placed here. The job knows of no gap, so it brings
   // a deleted day back that comes later; a list of skipped days would tell.
   const days = [byId.get(upcoming[0]?.parentTaskId ?? ''), ...upcoming].flatMap(
@@ -269,10 +271,11 @@ export async function changeRhythm(
   ): string => {
     const after = days.find((d) => d >= day);
     if (!after || after === day) return day;
-    const deleted = before
-      ? nextDueOn(before, present, day) === day
-      : firstDueOn(day, present) === day &&
-        nextDueOn(day, present, after) === after;
+    const deleted =
+      before && nextDueOn(before, present, after) === after
+        ? nextDueOn(before, present, day) === day
+        : firstDueOn(day, present) === day &&
+          nextDueOn(day, present, after) === after;
     return deleted ? skipDeleted(nextDueOn(day, rhythm, today), day) : day;
   };
   const [first, second] = upcoming;
