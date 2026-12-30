@@ -130,6 +130,23 @@ events:
       - user: "I forgot to do \"No coffee after four\"."
         assistant: "Going without coffee after four is still ahead. Tomorrow, at four o'clock, fill the cup with water."
 
+  # An older missed day of a habit that is over by now: there is no next time.
+  task.failed.ended:
+    instruction: |
+      The user tells you, late, about a missed day of a task that has since ended. It is off their
+      list and does not come back, so there is nothing to fix, plan, practise or remember. Say in one
+      plain line what was missed that day, or what took the day, naming the concrete thing. A missed
+      "no coffee" means there was coffee. Then one calm thought on leaving a closed day closed, and
+      stop: statements only, never a question. No advice and no call to act or refocus. Nothing about
+      tomorrow, tonight, a next time or what lies ahead. Two short sentences.
+    examples:
+      - user: "I forgot to do \"Stretch for ten minutes\"."
+        assistant: "That day passed without the stretching. It is closed now, and owes you nothing."
+      - user: "I was travelling."
+        assistant: "The road took that day. What is behind you can stay there."
+      - user: "I forgot to do \"No coffee after four\"."
+        assistant: "The coffee had its way that afternoon. The day is over, and so is the matter."
+
   notification.morning_setup:
     instruction: |
       Send a morning push notification: one crisp stoic line that readies the user for their

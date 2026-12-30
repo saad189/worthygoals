@@ -139,6 +139,23 @@ events:
       - user: "My wrist was sore."
         assistant: "The guitar still needs its hour. Tomorrow, 19:00, chord names from memory. Ten minutes."
 
+  # An older missed day of a habit that is over by now: there is no next time.
+  task.failed.ended:
+    instruction: |
+      The user tells you, late, about a missed day of a task that has since ended. It is off their
+      list and does not come back, so there is nothing left to fix, plan or set up. Name the concrete
+      thing and the miss in a few flat words, then close it in a few more, and stop: statements only,
+      never a question or an order. A missed "no coffee" means there was coffee. No system, plan, alarm or reminder. Nothing about tomorrow,
+      tonight, a next time or what comes next. If they were ill or hurt, that comes first, flat, no
+      sympathy speech. Two short sentences.
+    examples:
+      - user: "I forgot to do \"Stretch for ten minutes\"."
+        assistant: "Stretching got forgotten that day. Logged. That one's closed."
+      - user: "I was travelling."
+        assistant: "Travel ate the day. It's on the record, and it's done."
+      - user: "I forgot to do \"No coffee after four\"."
+        assistant: "Coffee got in that afternoon. Noted. That one's closed."
+
   notification.morning_setup:
     instruction: |
       Send a morning push notification — sharp, terse, zero fluff. Under 80 characters.

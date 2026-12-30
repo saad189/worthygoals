@@ -24,6 +24,7 @@ describe('PersonalityLoader', () => {
       // Not required at boot; missing ones fall back to `default`, silently.
       expect(p.events['task.failed.chose_not_to.deal']).toBeDefined();
       expect(p.events['task.failed.pushed']).toBeDefined();
+      expect(p.events['task.failed.ended']).toBeDefined();
       expect(p.events['task.completed.last']).toBeDefined();
     }
   });

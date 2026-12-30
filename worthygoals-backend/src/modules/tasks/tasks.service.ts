@@ -138,13 +138,6 @@ const sayDay = (reply: string, day: string): string =>
     word[0] === 'T' ? day[0].toUpperCase() + day.slice(1) : day,
   );
 
-/**
- * Caller system line for a missed day of a habit that is over by now: the event
- * instructions say when the task is back.
- */
-const ENDED_LINE =
-  'This task has ended: after today it does not come round again. What the instructions and examples above say about when it comes back, about tomorrow and about next time does not hold here: leave all of it out.';
-
 type Unsafe = (text: string) => boolean;
 
 /**
@@ -271,10 +264,8 @@ export const reactionLines = (o: {
   next?: string | null;
   /** dealLine, for a miss they chose. */
   deal?: string | null;
-  /** nothingLeft of the goal once this one is answered. */
+  /** Nothing ahead to push for: the goal is finished, or its habit is over. */
   last?: boolean;
-  /** An older day of a habit that is over by now. */
-  ended?: boolean;
 }): string[] => {
   const task = quoted(o.task, TITLE_MAX, o.unsafe);
   const miss = o.deal ? 'deal' : task ? 'open' : 'untold';
@@ -284,11 +275,10 @@ export const reactionLines = (o: {
     o.late,
     // A finished task is only told about tomorrow by the push line.
     o.next && (!o.done || o.goal.pushLevel > 0) ? nextLine(o.next) : null,
-    o.ended && !o.done ? ENDED_LINE : null,
     o.deal,
     // The push line is all about tomorrow, and nothing is left to push for:
     // "Passport renewed. Tomorrow, submit any documents by 10 AM."
-    o.goal.pushLevel > 0 && !o.last && !o.ended
+    o.goal.pushLevel > 0 && !o.last
       ? pushHarderLine(o.goal.pushLevel, o.done ? 'done' : miss, o.next)
       : null,
   ].filter((line): line is string => !!line);
@@ -591,8 +581,7 @@ export class TasksService {
         unsafe: this.unsafe,
         late: lateLine(localDay(user.timezone, at), today),
         next,
-        last,
-        ended,
+        last: last || ended,
       }),
       event: last ? 'task.completed.last' : 'task.completed',
       userMessage: dto.reflection || 'I completed the task.',
@@ -657,15 +646,15 @@ export class TasksService {
     // Only for a choice. "Couldn't" and "forgot" are the body, an emergency or
     // a slip, and what the goal takes is no answer to those.
     const deal =
-      dto.reason === ExplanationReason.CHOSE_NOT_TO
+      dto.reason === ExplanationReason.CHOSE_NOT_TO && !ended
         ? dealLine(goal, this.unsafe)
         : null;
 
     // The plain events end on a stock question the model goes back to over any
     // later line (sampled Dec 26), so a reply that ends otherwise has its own.
-    // A missed day of a habit that has ended has nothing ahead to push for.
-    const event =
-      goal.pushLevel > 0 && !ended
+    const event = ended
+      ? 'task.failed.ended'
+      : goal.pushLevel > 0
         ? 'task.failed.pushed'
         : deal
           ? 'task.failed.chose_not_to.deal'
@@ -684,7 +673,7 @@ export class TasksService {
         late: lateLine(day, today),
         next,
         deal,
-        ended,
+        last: ended,
       }),
       event,
       // With no free text the reason is all the model has to answer, and it
@@ -693,11 +682,14 @@ export class TasksService {
         dto.freeText ||
         MISS_LINE[dto.reason](
           quoted(task.title, TITLE_MAX, this.unsafe) ?? 'the task',
-          day === today
-            ? 'today'
-            : day === addDays(today, -1)
-              ? 'yesterday'
-              : 'that day',
+          // Never today's: an answer over a week late counts as today's.
+          ended
+            ? 'that day'
+            : day === today
+              ? 'today'
+              : day === addDays(today, -1)
+                ? 'yesterday'
+                : 'that day',
         ),
     });
 

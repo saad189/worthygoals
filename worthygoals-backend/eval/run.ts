@@ -184,7 +184,7 @@ async function run(): Promise<void> {
             task,
             goal,
             done: gf.event.startsWith('task.completed'),
-            last: gf.event === 'task.completed.last',
+            last: /\.(last|ended)$/.test(gf.event),
             unsafe,
             // What the app says for a tapped reason (MISS_LINE).
             noReason: /^I (couldn't|forgot to|chose not to) do "/.test(c.user),

@@ -1,0 +1,21 @@
+personality: lyra
+event: task.failed.ended
+context: {}
+cases:
+  - id: ly-fe-01
+    task: Evening run
+    goal: { title: 'Run a 5k', pushLevel: 0 }
+    user: I forgot to do "Evening run".
+    reference: "The run slipped by that day, and that's all right. You can put that one down now."
+
+  - id: ly-fe-02
+    task: Evening run
+    goal: { title: 'Run a 5k', pushLevel: 2 }
+    user: I was ill that week.
+    reference: 'Being ill was more than enough for one week. That one is behind you, and it can rest there.'
+
+  - id: ly-fe-03
+    task: No coffee after four
+    goal: { title: 'Sleep better', pushLevel: 0 }
+    user: I chose not to do "No coffee after four" that day.
+    reference: "So there was a coffee that afternoon, and that's fine. You can let that one go."

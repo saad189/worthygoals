@@ -8,6 +8,7 @@ import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { CreateTaskDto } from '../dto/create-task.dto';
 import { UpdateTaskDto } from '../dto/update-task.dto';
+import { ExplainTaskDto } from '../dto/explain-task.dto';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import {
   ExplanationReason,
@@ -1083,8 +1084,8 @@ describe('TasksService', () => {
         const { event, messages } = aiGateway.chat.mock.lastCall[0];
         return [event, messages.length];
       };
-      // The task line, that it has ended, and their own words: nothing to push for.
-      expect(await skipped()).toEqual(['task.failed.forgot', 3]);
+      // The task line and their own words: nothing to push for.
+      expect(await skipped()).toEqual(['task.failed.ended', 2]);
       taskRepo.find.mockResolvedValue([makeTask(missed)]);
       expect(await skipped()).toEqual(['task.failed.pushed', 3]);
     });
@@ -1097,7 +1098,6 @@ describe('TasksService', () => {
     const after = (dueOn: string, status: TaskStatus) =>
       makeTask({ ...ONCE, id: 'last', parentTaskId: TASK_ID, dueOn, status });
     const other = makeTask({ ...ONCE, id: 'other', dueOn: TODAY });
-    const ENDED = expect.stringContaining('This task has ended');
 
     beforeEach(() => {
       jest.useFakeTimers().setSystemTime(new Date(`${TODAY}T09:00:00Z`));
@@ -1112,7 +1112,7 @@ describe('TasksService', () => {
     const told = async (
       others: Task[],
       goal: Partial<Goal>,
-      miss?: { reason?: ExplanationReason; answeredAt?: string },
+      miss?: Partial<ExplainTaskDto>,
     ) => {
       const missed = makeTask({
         repeatFrequency: TaskRepeatFrequency.DAILY,
@@ -1149,10 +1149,10 @@ describe('TasksService', () => {
         'has nothing about tomorrow at push level %i',
         async (pushLevel) => {
           expect(await told(others, { pushLevel })).toEqual(['task.completed']);
-          expect(await told(others, { pushLevel }, {})).toEqual([
-            'task.failed.forgot',
-            ENDED,
-          ]);
+          for (const reason of Object.values(ExplanationReason))
+            expect(await told(others, { pushLevel }, { reason })).toEqual([
+              'task.failed.ended',
+            ]);
         },
       );
     });
@@ -1176,29 +1176,31 @@ describe('TasksService', () => {
       const answered = (answeredAt: string) =>
         told(others, { pushLevel: 3 }, { answeredAt });
       expect(await answered('2026-10-20T09:00:00Z')).toEqual([
-        'task.failed.forgot',
+        'task.failed.ended',
         expect.stringContaining('not for today'),
-        ENDED,
       ]);
       expect(await answered('2026-10-05T09:00:00Z')).toEqual([
-        'task.failed.forgot',
-        ENDED,
+        'task.failed.ended',
       ]);
     });
 
-    it('keeps what they wrote about the goal', async () => {
+    // What the goal takes comes with a question about when it gets done next.
+    it('leaves out what they wrote about the goal', async () => {
       const others = [after('2026-10-06', TaskStatus.COMPLETED), other];
-      expect(
-        await told(
-          others,
-          { pushLevel: 3, costText: 'Quiet evenings' },
-          { reason: ExplanationReason.CHOSE_NOT_TO },
-        ),
-      ).toEqual([
-        'task.failed.chose_not_to.deal',
-        ENDED,
-        expect.stringContaining('Quiet evenings'),
-      ]);
+      const chose = { reason: ExplanationReason.CHOSE_NOT_TO };
+      for (const pushLevel of [0, 3])
+        expect(
+          await told(others, { pushLevel, costText: 'Quiet evenings' }, chose),
+        ).toEqual(['task.failed.ended']);
+    });
+
+    it('never says for them that it was today', async () => {
+      const others = [after('2026-10-06', TaskStatus.COMPLETED), other];
+      const reason = ExplanationReason.COULDNT;
+      await told(others, {}, { reason, freeText: undefined });
+      expect(aiGateway.chat.mock.lastCall[0].messages.at(-1).content).toMatch(
+        /^I couldn't do ".+" that day\.$/,
+      );
     });
   });
 

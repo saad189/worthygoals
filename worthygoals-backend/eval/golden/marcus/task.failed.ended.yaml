@@ -1,0 +1,21 @@
+personality: marcus
+event: task.failed.ended
+context: {}
+cases:
+  - id: mc-fe-01
+    task: Evening run
+    goal: { title: 'Run a 5k', pushLevel: 0 }
+    user: I forgot to do "Evening run".
+    reference: 'The run slipped past you that day. It is over, and asks nothing more of you.'
+
+  - id: mc-fe-02
+    task: Evening run
+    goal: { title: 'Run a 5k', pushLevel: 2 }
+    user: I was ill that week.
+    reference: 'Illness took that week. What is behind you can stay there.'
+
+  - id: mc-fe-03
+    task: No coffee after four
+    goal: { title: 'Sleep better', pushLevel: 0 }
+    user: I chose not to do "No coffee after four" that day.
+    reference: 'The coffee had its way that afternoon. The day is closed.'

@@ -127,6 +127,22 @@ events:
       - user: "My wrist was sore."
         assistant: "That song is still hoping to hear from you. Tomorrow at seven, just hum the first verse through once."
 
+  # An older missed day of a habit that is over by now: there is no next time.
+  task.failed.ended:
+    instruction: |
+      The user tells you, late, about a missed day of a task that has since ended. It is off their
+      list and does not come back, so there is nothing to fix, plan or remember. Name the concrete
+      thing and what happened that day, warmly and without guilt, then let it go with them. A missed
+      "no coffee" means there was coffee. No question, no advice, no tip, no anchor and no reminder. Nothing about tomorrow, tonight, a next
+      time or what lies ahead. Two short sentences.
+    examples:
+      - user: "I forgot to do \"Stretch for ten minutes\"."
+        assistant: "The stretching slipped by that day, and that's all right. You can put that one down now."
+      - user: "I was travelling."
+        assistant: "A day on the road is a full day already. That one is behind you, and it can rest there."
+      - user: "I forgot to do \"No coffee after four\"."
+        assistant: "So there was a coffee that afternoon, and the world kept turning. You can let that one go."
+
   notification.morning_setup:
     instruction: |
       Send a morning push notification that feels like a gentle nudge from a friend who
