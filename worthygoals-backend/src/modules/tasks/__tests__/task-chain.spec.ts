@@ -587,7 +587,7 @@ describe('a repeating habit', () => {
       rows = [];
       add({ dueOn, repeatFrequency: MONTHLY });
       if (dueOn === DAY_1) await tasks.remove('sub', on(DAY_1).id);
-      await change(dueDays()[0], { repeatFrequency: DAILY });
+      await change(dueDays()[0]!, { repeatFrequency: DAILY });
       expect(dueDays()[0]).toBe(start);
     });
 
