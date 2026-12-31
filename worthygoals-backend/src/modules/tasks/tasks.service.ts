@@ -644,7 +644,8 @@ export class TasksService {
       [TaskStatus.PENDING],
       TaskStatus.SKIPPED,
       'Task already answered',
-      goal.status === GoalStatus.ACTIVE ? retry : undefined,
+      // Of a paused goal too: resumed, it had no task left.
+      retry,
     );
 
     // Only for a choice. "Couldn't" and "forgot" are the body, an emergency or

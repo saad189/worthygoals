@@ -1,12 +1,38 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import axios from 'axios';
 import { goalsApiService } from '@/services/goals.service';
+import { tasksService } from '@/services/tasks.service';
 import type { ApiCreateGoalPayload } from '@/types/api';
 import { track } from '@/services/observability';
 import Storage from '@/helpers/StorageUtilAsync';
+import { queuedAnswers } from '@/helpers/taskOutbox';
 import { sendQueuedAnswers } from '@/hooks/useOutboxDrain';
 import { UNANSWERED_GOAL } from '@/constants/Storage';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const SEND_WAIT_MS = 15_000;
+
+/**
+ * An answer to this goal's task that still waits on this phone, sent after the
+ * goal is replaced, marked the new task done. Throws when it can't be sent now.
+ * Those of other goals hold nothing up: the wizard can't be left meanwhile, and
+ * each may take a minute.
+ */
+async function sendAnswersOf(goalId: string, queryClient: QueryClient) {
+  if (!(await queuedAnswers()).length) return;
+  const tasks = await tasksService.list(goalId).catch((err) => {
+    if (axios.isAxiosError(err) && err.response?.status === 404) return []; // never saved
+    throw err;
+  });
+  const isWaiting = async () =>
+    (await queuedAnswers()).some(({ taskId }) => tasks.some((t) => t.id === taskId));
+  if (!(await isWaiting())) return;
+  await Promise.race([
+    sendQueuedAnswers(queryClient),
+    new Promise((resolve) => setTimeout(resolve, SEND_WAIT_MS)),
+  ]);
+  if (await isWaiting()) throw new Error('An answer to this goal is not sent yet');
+}
 
 /**
  * Creating a goal must refresh the goals list AND the dashboard (today screen),
@@ -21,10 +47,8 @@ export function useCreateGoal({ onboarding = false }: { onboarding?: boolean } =
       // Before the request, for an app killed during it. The wizard's last step
       // reads this. A phone that can't store it signs all the same.
       if (payload.id) {
-        // Signed again, it may be there. An answer to its task that still waits on
-        // this phone, sent after it is replaced, marked the new task done.
         const before = await Storage.getItem(UNANSWERED_GOAL).catch(() => null);
-        if (before === payload.id) await sendQueuedAnswers(queryClient).catch(() => undefined);
+        if (before === payload.id) await sendAnswersOf(payload.id, queryClient);
         await Storage.setItem(UNANSWERED_GOAL, payload.id, DAY_MS).catch(() => undefined);
       }
       const goal = await goalsApiService.create(payload);

@@ -548,6 +548,37 @@ describe('GoalsService', () => {
       expect(query.mock.calls[0][0]).toContain('pg_advisory_xact_lock');
     });
 
+    // The column is null where the goal's own rule has no days at all.
+    it('replaces the first task of a plain daily one', async () => {
+      const daily = { frequency: 'daily' };
+      repo.findOne.mockResolvedValue({ ...stored(), repeatRule: daily });
+      taskRepo.find.mockResolvedValue([
+        {
+          ...first,
+          repeatFrequency: TaskRepeatFrequency.DAILY,
+          repeatDays: null,
+        },
+      ]);
+      await service.create(USER_SUB, {
+        ...dto,
+        title: 'Read',
+        repeatRule: daily,
+      });
+      expect(taskRepo.update).toHaveBeenCalledWith(
+        { id: 'task-1' },
+        expect.objectContaining({ title: 'Read' }),
+      );
+    });
+
+    it('gives it a task again when they deleted the only one', async () => {
+      taskRepo.find.mockResolvedValue([]);
+      await service.create(USER_SUB, { ...dto, title: 'Read' });
+      expect(taskRepo.update).not.toHaveBeenCalled();
+      expect(taskRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'Read', goalId: ID }),
+      );
+    });
+
     it('takes the days the hourly job added meanwhile with it', async () => {
       const next = { ...first, id: 'task-2', parentTaskId: 'task-1' };
       taskRepo.find.mockResolvedValue([next, first]);
@@ -586,13 +617,7 @@ describe('GoalsService', () => {
       ['given a detail', [{ ...first, description: 'At the lake' }]],
       [
         'given another rhythm',
-        [
-          {
-            ...first,
-            repeatFrequency: TaskRepeatFrequency.DAILY,
-            repeatDays: null,
-          },
-        ],
+        [{ ...first, repeatFrequency: TaskRepeatFrequency.MONTHLY }],
       ],
       ['given other days', [{ ...first, repeatDays: [2] }]],
       ['answered', [{ ...first, status: TaskStatus.COMPLETED }]],

@@ -21,6 +21,7 @@ import { useProfile } from '@/hooks/useProfile';
 import { useCreateGoal } from '@/hooks/useCreateGoal';
 import { goalsApiService } from '@/services/goals.service';
 import Storage from '@/helpers/StorageUtilAsync';
+import { isHelpShownSince } from '@/helpers/taskOutbox';
 import { ROUTE_NAMES } from '@/constants/Routes';
 import { UNANSWERED_GOAL } from '@/constants/Storage';
 import { optCategory } from '@/constants/Goals';
@@ -162,7 +163,7 @@ export default function GoalPersonalityScreen() {
     };
     Alert.alert(
       'Is this the same goal?',
-      `“${earlier.title}” was saved after all. Replace it with this one, or keep both? If a task there was answered, changed or added, its tasks stay and none is added.`,
+      `“${earlier.title}” was saved after all. Replace it, or keep both? If you answered or changed a task there, its tasks stay.`,
       [
         { text: 'Not yet', style: 'cancel' },
         { text: 'Keep both', onPress: signAs(id) },
@@ -186,6 +187,7 @@ export default function GoalPersonalityScreen() {
       return;
     }
 
+    const started = Date.now();
     try {
       const signedId = await idToSign();
       if (!signedId) return;
@@ -214,6 +216,8 @@ export default function GoalPersonalityScreen() {
         );
       }
     } catch {
+      // Not over the help that an answer sent just before called up.
+      if (isHelpShownSince(started)) return;
       Alert.alert('Could not save', 'Something went wrong saving your goal. Please try again.');
     }
   };

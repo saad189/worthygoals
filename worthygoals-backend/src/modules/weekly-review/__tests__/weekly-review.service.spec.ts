@@ -393,7 +393,7 @@ describe('WeeklyReviewService', () => {
       it.each([
         ['marcus', /come to its end\. Let it rest/],
         ['lyra', /come to its end\. Enjoy the quiet/],
-        ['goggs', /SET HERE IS OVER/],
+        ['goggs', /^WHAT YOU SET HERE IS OVER/],
       ])('says so in the words of %s', async (id, line) => {
         jest.useFakeTimers({ now: new Date(wed) });
         const task = { id: 't1', status: 'completed', ...once };

@@ -93,10 +93,15 @@ const rhythmWords = ({ repeatDays, repeatFrequency }: TaskItem): string | null =
   return names.length ? `${names.join(', ')} and ${last}` : `${last}`;
 };
 
+/** The newest one of a habit's days, which alone says how it goes on. */
+const newestOf = (task: TaskItem, tasks: TaskItem[]): TaskItem => {
+  const next = tasks.find((t) => t.parentTaskId === task.id);
+  return next ? newestOf(next, tasks) : task;
+};
+
 /** A day of a habit that was set to once since, with that last one given too. */
 const isEnded = (task: TaskItem, tasks: TaskItem[]): boolean => {
-  let last = task;
-  for (let next; (next = tasks.find((t) => t.parentTaskId === last.id)); ) last = next;
+  const last = newestOf(task, tasks);
   return last !== task && last.repeatFrequency === 'none' && last.status !== 'pending';
 };
 
@@ -539,9 +544,8 @@ export default function GoalListScreen() {
   const renderTask = useCallback(({ item }: { item: TaskItem }) => {
     const answerable = canAnswer(item);
     const day = dayWords(item, today);
-    // Not on the ones already answered, nor on a missed day: its habit may be over.
-    const rhythm =
-      item.status === 'pending' && (daysAway(item, today) ?? 0) >= 0 ? rhythmWords(item) : null;
+    // Not on the ones already answered: there it says nothing about that day.
+    const rhythm = item.status === 'pending' ? rhythmWords(newestOf(item, tasks)) : null;
     // Yesterday's is still open on the today screen, and a one-off nobody
     // answered moves to today.
     const missed =
@@ -623,7 +627,7 @@ export default function GoalListScreen() {
         </TouchableOpacity>
       </View>
     );
-  }, [s, space, colors, goalInPlay, today]);
+  }, [s, space, colors, goalInPlay, tasks, today]);
 
   // ── Drilled-in view: one goal's tasks ──
   if (selectedGoal) {

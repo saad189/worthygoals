@@ -330,8 +330,10 @@ export class GoalsService {
     const first = tasks.pop();
     const { frequency, days } = old.repeatRule ?? {};
     const rhythm = rhythmOf(frequency, days);
-    if (
-      first &&
+    if (!first) {
+      // They deleted it: the new goal would have nothing to do.
+      await this.seedFirstTask(goal, timezone, em);
+    } else if (
       tasks.every((t) => t.parentTaskId) &&
       [first, ...tasks].every(
         (t) =>

@@ -3,7 +3,8 @@ import React from 'react';
 import { Alert, Text } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, screen } from '@testing-library/react-native';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { AxiosError, type AxiosResponse } from 'axios';
 import { router, Stack } from 'expo-router';
 import { renderRouter } from 'expo-router/testing-library';
 import { ScreenStackItem } from 'react-native-screens';
@@ -36,8 +37,12 @@ jest.mock('@/services/goals.service', () => ({
   },
 }));
 const mockComplete = jest.fn();
+const mockListTasks = jest.fn();
 jest.mock('@/services/tasks.service', () => ({
-  tasksService: { complete: (id: string) => mockComplete(id) },
+  tasksService: {
+    complete: (id: string) => mockComplete(id),
+    list: (goalId: string) => mockListTasks(goalId),
+  },
 }));
 
 const RAW = 'learn to swim';
@@ -81,6 +86,8 @@ beforeEach(async () => {
   alert.mockClear();
   mockCreateGoal.mockReset();
   mockListGoals.mockReset();
+  mockComplete.mockReset();
+  mockListTasks.mockReset().mockResolvedValue([{ id: 't1' }]);
   await AsyncStorage.clear();
 });
 
@@ -219,9 +226,7 @@ describe('a goal that timed out, and the wizard started over', () => {
     expect(titles()).toEqual(['Is this the same goal?']);
     expect(alert.mock.calls[0][1]).toContain(`“${TITLE}”`);
     // The server leaves all its tasks alone once one was touched.
-    expect(alert.mock.calls[0][1]).toContain(
-      'a task there was answered, changed or added, its tasks stay',
-    );
+    expect(alert.mock.calls[0][1]).toContain('answered or changed a task there, its tasks stay');
     // Nothing is signed until they say which it is.
     expect(mockCreateGoal).toHaveBeenCalledTimes(1);
 
@@ -256,6 +261,73 @@ describe('a goal that timed out, and the wizard started over', () => {
       expect(await queuedAnswers()).toEqual([]);
     },
   );
+
+  describe('and signed again with an answer waiting on the phone', () => {
+    const again = async () => {
+      await timedOut();
+      saved();
+      await enqueueComplete('t1', { moodScore: 3 });
+      await link('Sign me up');
+      await answer('Replace it');
+    };
+
+    it('is not replaced when that answer cannot be sent', async () => {
+      mockComplete.mockRejectedValue(new AxiosError('Network Error', 'ERR_NETWORK'));
+      await again();
+      expect(titles()).toEqual(['Is this the same goal?', 'Could not save']);
+      expect(mockCreateGoal).toHaveBeenCalledTimes(1);
+      expect(await queuedAnswers()).toHaveLength(1);
+    });
+
+    // Each may take a minute, with no way out of the wizard.
+    it.each([
+      ['is for another goal', () => mockListTasks.mockResolvedValue([{ id: 't2' }])],
+      [
+        'cannot be for one that was never saved',
+        () =>
+          mockListTasks.mockRejectedValue(
+            new AxiosError('', '', undefined, null, { status: 404 } as AxiosResponse),
+          ),
+      ],
+    ])('does not wait for one that %s', async (_what, arrange) => {
+      arrange();
+      await again();
+      expect(mockComplete).not.toHaveBeenCalled();
+      expect(mockCreateGoal).toHaveBeenCalledTimes(2);
+    });
+
+    it('gives up on one that hangs, and is replaced once that is through', async () => {
+      let arrive = () => {};
+      mockComplete.mockReturnValue(new Promise<void>((resolve) => (arrive = resolve)));
+      await again();
+      await act(async () => void jest.advanceTimersByTime(14_000)); // expo-router fakes them
+      expect(screen.getByRole('button', { name: 'Go back', disabled: true })).toBeTruthy();
+      expect(titles()).toEqual(['Is this the same goal?']);
+      await act(async () => void jest.advanceTimersByTime(1_000));
+      expect(titles()).toEqual(['Is this the same goal?', 'Could not save']);
+      expect(mockCreateGoal).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole('button', { name: 'Go back', disabled: false })).toBeTruthy();
+
+      await act(async () => arrive());
+      await link('Sign me up');
+      await waitFor(() => expect(mockCreateGoal).toHaveBeenCalledTimes(2));
+      expect(await queuedAnswers()).toEqual([]);
+    });
+
+    // On Android the later alert takes the place of the one before it.
+    it('says nothing over the help that answer called up', async () => {
+      mockComplete.mockResolvedValue({ safetyFlag: true, mentorReaction: 'Call or text 988' });
+      await timedOut();
+      saved();
+      await enqueueComplete('t1', { moodScore: 1 });
+      mockCreateGoal.mockRejectedValueOnce(new Error('timeout'));
+      await link('Sign me up');
+      await answer('Replace it');
+      await waitFor(() => expect(mockCreateGoal).toHaveBeenCalledTimes(2));
+      expect(titles()).toEqual(['Is this the same goal?', 'You matter more than any goal']);
+      expect(screen.getByRole('button', { name: 'Go back', disabled: false })).toBeTruthy();
+    });
+  });
 
   it('is asked about again after "Not yet", which signs nothing', async () => {
     await timedOut();

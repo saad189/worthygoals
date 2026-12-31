@@ -657,12 +657,13 @@ describe('TasksService', () => {
       expect(taskRepo.create).not.toHaveBeenCalled();
     });
 
-    it('does not reschedule on a goal that is no longer active', async () => {
+    // Answered offline, sent after the pause: resumed, the goal had no task left.
+    it('reschedules on a paused goal too', async () => {
       goalRepo.findOne.mockResolvedValue(
         makeGoal({ status: GoalStatus.PAUSED }),
       );
       await service.explain(SUB, TASK_ID, { reason: ExplanationReason.FORGOT });
-      expect(taskRepo.create).not.toHaveBeenCalled();
+      expect(taskRepo.create).toHaveBeenCalledTimes(1);
     });
   });
 

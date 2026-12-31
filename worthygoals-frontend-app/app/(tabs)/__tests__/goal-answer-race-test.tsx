@@ -213,7 +213,7 @@ it.each([
   ];
   render(<GoalListScreen />);
   fireEvent.press(screen.getByLabelText(`Open goal ${mockGoal.title}`));
-  fireEvent.press(screen.getByLabelText(/^Answer for .*Oct 19$/));
+  fireEvent.press(screen.getByLabelText(/^Answer for .*Oct 19/));
   act(() => mockAsk.onNotToday?.());
   act(() => {
     jest.advanceTimersByTime(300);
