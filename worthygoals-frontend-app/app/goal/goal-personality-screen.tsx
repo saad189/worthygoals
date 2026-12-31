@@ -146,14 +146,14 @@ export default function GoalPersonalityScreen() {
       gone.current = true;
     };
   }, []);
-  /** Null when it is asked, or the wizard is gone. */
-  const idToSign = async (): Promise<string | null> => {
+  /** Null when it is asked, the wizard is gone, or help is on screen. */
+  const idToSign = async (started: number): Promise<string | null> => {
     if (agreedId.current) return agreedId.current;
     const earlierId = await Storage.getItem(UNANSWERED_GOAL).catch(() => null);
     if (!earlierId || earlierId === id) return id;
     const goals = await goalsApiService.list();
     // Signed out meanwhile: the next user would be asked about this one's goal.
-    if (gone.current) return null;
+    if (gone.current || isHelpShownSince(started)) return null;
     // Paused or let go, they have seen it.
     const earlier = goals.find((g) => g.id === earlierId && g.status === 'active');
     if (!earlier) return id;
@@ -189,7 +189,7 @@ export default function GoalPersonalityScreen() {
 
     const started = Date.now();
     try {
-      const signedId = await idToSign();
+      const signedId = await idToSign(started);
       if (!signedId) return;
       await createGoal({ ...parsedGoal, id: signedId, mentorId });
       // A notification tapped meanwhile opened its page over the wizard, and the
@@ -216,7 +216,7 @@ export default function GoalPersonalityScreen() {
         );
       }
     } catch {
-      // Not over the help that an answer sent just before called up.
+      // Not over the help that an answer sent meanwhile called up.
       if (isHelpShownSince(started)) return;
       Alert.alert('Could not save', 'Something went wrong saving your goal. Please try again.');
     }

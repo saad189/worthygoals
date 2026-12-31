@@ -10,7 +10,7 @@ import { renderRouter } from 'expo-router/testing-library';
 import { ScreenStackItem } from 'react-native-screens';
 
 import { UNANSWERED_GOAL } from '@/constants/Storage';
-import { enqueueComplete, queuedAnswers } from '@/helpers/taskOutbox';
+import { drainOutbox, enqueueComplete, queuedAnswers } from '@/helpers/taskOutbox';
 import { track } from '@/services/observability';
 import GoalCreateScreen from '../goal-create-screen';
 import GoalPersonalityScreen from '../goal-personality-screen';
@@ -326,6 +326,24 @@ describe('a goal that timed out, and the wizard started over', () => {
       await waitFor(() => expect(mockCreateGoal).toHaveBeenCalledTimes(2));
       expect(titles()).toEqual(['Is this the same goal?', 'You matter more than any goal']);
       expect(screen.getByRole('button', { name: 'Go back', disabled: false })).toBeTruthy();
+    });
+
+    it('asks nothing over that help either, until the next tap', async () => {
+      mockComplete.mockResolvedValue({ safetyFlag: true, mentorReaction: 'Call or text 988' });
+      await timedOut();
+      saved();
+      await enqueueComplete('t1', { moodScore: 1 });
+      // Sent as the app came back to the front, while the goals are fetched.
+      mockListGoals.mockImplementationOnce(async () => {
+        await drainOutbox();
+        return [{ id: signedIds()[0], title: TITLE, status: 'active' }];
+      });
+      await link('Sign me up');
+      expect(titles()).toEqual(['You matter more than any goal']);
+      act(() => void jest.advanceTimersByTime(1)); // the help is now a while ago
+      await link('Sign me up');
+      expect(titles()).toEqual(['You matter more than any goal', 'Is this the same goal?']);
+      expect(mockCreateGoal).toHaveBeenCalledTimes(1);
     });
   });
 
