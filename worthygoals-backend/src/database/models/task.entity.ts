@@ -9,6 +9,7 @@ import {
   OneToMany,
   JoinColumn,
 } from 'typeorm';
+import { ApiHideProperty } from '@nestjs/swagger';
 import { TaskRepeatFrequency, TaskStatus } from 'src/common/constants';
 import { Goal } from './goal.entity';
 import { TaskCompletion } from './task-completion.entity';
@@ -51,6 +52,19 @@ export class Task {
   @Index('idx_tasks_due_on')
   @Column({ type: 'date', nullable: true })
   dueOn?: string;
+
+  /** Whether `dueOn` is a later day than its own: a one-off left undone. */
+  @ApiHideProperty()
+  @Column({ type: 'boolean', default: false })
+  carriedOver!: boolean;
+
+  /**
+   * The days of this habit still to come that the user deleted ("YYYY-MM-DD"),
+   * kept on the row that follows the gap: nothing places a task on them again.
+   * Text, as the driver turns a date[] into Dates.
+   */
+  @Column({ type: 'text', array: true, nullable: true })
+  deletedDays?: string[] | null;
 
   @Column({ type: 'varchar', length: 16, default: TaskRepeatFrequency.NONE })
   repeatFrequency!: TaskRepeatFrequency;

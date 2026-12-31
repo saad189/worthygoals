@@ -1,7 +1,13 @@
 import { Alert } from 'react-native';
 import { AxiosError } from 'axios';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { clearOutbox, enqueueComplete, enqueueExplain, drainOutbox } from '@/helpers/taskOutbox';
+import {
+  clearOutbox,
+  enqueueComplete,
+  enqueueExplain,
+  drainOutbox,
+  isHelpShownSince,
+} from '@/helpers/taskOutbox';
 import { tasksService } from '@/services/tasks.service';
 
 jest.mock('@/services/tasks.service', () => ({
@@ -125,7 +131,10 @@ describe('taskOutbox', () => {
       .mockResolvedValueOnce({ mentorReaction: 'Call or text 988', safetyFlag: true } as any);
     await enqueueExplain('task-1', { reason: 'forgot' });
     await enqueueExplain('task-2', { reason: 'couldnt', freeText: "can't go on" });
+    const before = Date.now();
+    expect(isHelpShownSince(before)).toBe(false);
     await drainOutbox();
+    expect(isHelpShownSince(before)).toBe(true);
     expect(alert.mock.calls).toEqual([['You matter more than any goal', 'Call or text 988']]);
     alert.mockRestore();
   });

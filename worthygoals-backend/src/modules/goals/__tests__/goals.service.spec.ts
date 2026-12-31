@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
@@ -19,6 +20,7 @@ import { UsersService } from '../../users/users.service';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { localDay } from 'src/common/timezone';
+import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
 import { CreateGoalDto } from '../dto/create-goal.dto';
 import { UpdateGoalDto } from '../dto/update-goal.dto';
 
@@ -66,8 +68,16 @@ describe('GoalsService', () => {
   };
   let usersService: { findByAccountSub: jest.Mock };
   let gateway: { chat: jest.Mock };
+  // The insert of a goal that came with an id: the ids of the rows it made.
+  let insertGoal: jest.Mock;
+  // What the two below keep out of the way: a doubled goal, the hourly job.
+  let orIgnore: jest.Mock;
+  let query: jest.Mock;
 
   beforeEach(async () => {
+    insertGoal = jest.fn();
+    orIgnore = jest.fn();
+    query = jest.fn();
     repo = {
       create: jest.fn(),
       save: jest.fn(),
@@ -89,7 +99,17 @@ describe('GoalsService', () => {
             remove: (x: unknown) => taskRepo.remove(x),
             update: (_: unknown, where: unknown, set: unknown) =>
               taskRepo.update(where, set),
-            query: jest.fn(), // lockChains
+            query, // lockChains
+            findOne: (_: unknown, opts: unknown) => repo.findOne(opts),
+            createQueryBuilder: () => {
+              const qb: Record<string, unknown> = {
+                values: (x: unknown) => ((qb.row = x), qb),
+                execute: async () => ({ raw: await insertGoal(qb.row) }),
+              };
+              for (const k of ['insert', 'into', 'returning']) qb[k] = () => qb;
+              qb.orIgnore = () => (orIgnore(), qb);
+              return qb;
+            },
           }),
         ),
       },
@@ -437,6 +457,223 @@ describe('GoalsService', () => {
       await expect(
         service.create(USER_SUB, { title: 'x' } as any),
       ).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  // A signing that timed out may have been saved: signed again with the same
+  // id, it is the same goal.
+  describe('create with an id from the app', () => {
+    const ID = '5f0c1d9e-8a4b-4c6d-9e2f-1a2b3c4d5e6f';
+    const dto: CreateGoalDto = {
+      id: ID,
+      title: 'Swim',
+      deadline: '2027-06-14',
+      repeatRule: { frequency: 'weekly', days: [2, 4] },
+    };
+    // As the row comes back: null for what was left out.
+    const stored = () =>
+      makeGoal({
+        id: ID,
+        title: 'Swim',
+        description: null as unknown as undefined,
+        deadline: new Date('2027-06-14'),
+        repeatRule: { days: [2, 4], frequency: 'weekly' },
+      });
+    const first = {
+      id: 'task-1',
+      title: 'Swim',
+      status: TaskStatus.PENDING,
+      repeatFrequency: TaskRepeatFrequency.WEEKLY,
+      repeatDays: [2, 4],
+    };
+
+    beforeEach(() => {
+      // Oct 3 2026 is a Saturday.
+      jest.useFakeTimers().setSystemTime(new Date('2026-10-03T12:00:00Z'));
+      repo.create.mockImplementation((x) => x);
+      repo.findOne.mockResolvedValue(stored());
+      taskRepo.find.mockResolvedValue([first]);
+      insertGoal.mockResolvedValue([]); // already there
+    });
+    afterEach(() => jest.useRealTimers());
+
+    it('inserts a new one, never saves over a row, and seeds its task', async () => {
+      insertGoal.mockResolvedValue([{ id: ID }]);
+      const result = await service.create(USER_SUB, dto);
+      expect(insertGoal).toHaveBeenCalledWith({ ...dto, userId: USER_ID });
+      expect(orIgnore).toHaveBeenCalled(); // or a second one is a 500
+      expect(repo.save).not.toHaveBeenCalled();
+      expect(taskRepo.save).toHaveBeenCalledTimes(1);
+      expect(taskRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({ goalId: ID, dueOn: '2026-10-06' }),
+      );
+      expect(result.id).toBe(ID);
+    });
+
+    it('gives back the goal and changes nothing when the same is signed again', async () => {
+      const result = await service.create(USER_SUB, dto);
+      expect(result).toMatchObject({ id: ID, title: 'Swim' });
+      for (const write of [repo.save, taskRepo.save, taskRepo.update])
+        expect(write).not.toHaveBeenCalled();
+    });
+
+    it('replaces what was signed, and the first task with it', async () => {
+      const goal = { ...stored(), pushLevel: 2, status: GoalStatus.PAUSED };
+      repo.findOne.mockResolvedValue(goal);
+      await service.create(USER_SUB, {
+        id: ID,
+        title: 'Read',
+        repeatRule: { frequency: 'daily' },
+      });
+      expect(repo.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: ID,
+          title: 'Read',
+          deadline: null, // left out this time
+          pushLevel: 2,
+          status: GoalStatus.PAUSED,
+          createdAt: goal.createdAt,
+        }),
+      );
+      expect(taskRepo.save).not.toHaveBeenCalled();
+      expect(taskRepo.update).toHaveBeenCalledWith(
+        { id: 'task-1' },
+        expect.objectContaining({
+          title: 'Read',
+          repeatFrequency: TaskRepeatFrequency.DAILY,
+          repeatDays: null,
+          dueOn: '2026-10-03',
+        }),
+      );
+      expect(query.mock.calls[0][0]).toContain('pg_advisory_xact_lock');
+    });
+
+    // The column is null where the goal's own rule has no days at all.
+    it('replaces the first task of a plain daily one', async () => {
+      const daily = { frequency: 'daily' };
+      repo.findOne.mockResolvedValue({ ...stored(), repeatRule: daily });
+      taskRepo.find.mockResolvedValue([
+        {
+          ...first,
+          repeatFrequency: TaskRepeatFrequency.DAILY,
+          repeatDays: null,
+        },
+      ]);
+      await service.create(USER_SUB, {
+        ...dto,
+        title: 'Read',
+        repeatRule: daily,
+      });
+      expect(taskRepo.update).toHaveBeenCalledWith(
+        { id: 'task-1' },
+        expect.objectContaining({ title: 'Read' }),
+      );
+    });
+
+    it('gives it a task again when they deleted the only one', async () => {
+      taskRepo.find.mockResolvedValue([]);
+      await service.create(USER_SUB, { ...dto, title: 'Read' });
+      expect(taskRepo.update).not.toHaveBeenCalled();
+      expect(taskRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'Read', goalId: ID }),
+      );
+    });
+
+    it('takes the days the hourly job added meanwhile with it', async () => {
+      const next = { ...first, id: 'task-2', parentTaskId: 'task-1' };
+      taskRepo.find.mockResolvedValue([next, first]);
+      await service.create(USER_SUB, { ...dto, title: 'Read' });
+      expect(taskRepo.find).toHaveBeenCalledWith(
+        expect.objectContaining({ order: { occurrenceIndex: 'DESC' } }),
+      );
+      expect(taskRepo.remove).toHaveBeenCalledWith([next]);
+      expect(taskRepo.update).toHaveBeenLastCalledWith(
+        { id: 'task-1' },
+        expect.objectContaining({ title: 'Read' }),
+      );
+    });
+
+    // Tuesday's was deleted, then Thursday's: each is kept on the row after it.
+    it('keeps the days they deleted meanwhile deleted', async () => {
+      const deleted = ['2026-10-06', '2026-10-08'];
+      taskRepo.find.mockResolvedValue([
+        {
+          ...first,
+          id: 'task-2',
+          parentTaskId: 'task-1',
+          deletedDays: [deleted[1]],
+        },
+        { ...first, deletedDays: [deleted[0]] },
+      ]);
+      await service.create(USER_SUB, { ...dto, title: 'Read' });
+      expect(taskRepo.update).toHaveBeenLastCalledWith(
+        { id: 'task-1' },
+        expect.objectContaining({ dueOn: '2026-10-13', deletedDays: deleted }),
+      );
+    });
+
+    it.each([
+      ['given a name of its own', [{ ...first, title: 'Buy goggles' }]],
+      ['given a detail', [{ ...first, description: 'At the lake' }]],
+      [
+        'given another rhythm',
+        [{ ...first, repeatFrequency: TaskRepeatFrequency.MONTHLY }],
+      ],
+      ['given other days', [{ ...first, repeatDays: [2] }]],
+      ['answered', [{ ...first, status: TaskStatus.COMPLETED }]],
+      ['no longer the only one', [first, { ...first, id: 'task-2' }]],
+      [
+        'followed by an answered one',
+        [
+          {
+            ...first,
+            id: 'task-2',
+            parentTaskId: 'task-1',
+            status: TaskStatus.COMPLETED,
+          },
+          first,
+        ],
+      ],
+    ])('leaves the first task alone once it is %s', async (_, tasks) => {
+      taskRepo.find.mockResolvedValue(tasks);
+      await service.create(USER_SUB, { ...dto, title: 'Read' });
+      expect(repo.save).toHaveBeenCalledTimes(1);
+      expect(taskRepo.find).toHaveBeenCalledWith(
+        expect.objectContaining({ lock: { mode: 'pessimistic_write' } }),
+      );
+      for (const write of [taskRepo.save, taskRepo.update, taskRepo.remove])
+        expect(write).not.toHaveBeenCalled();
+    });
+
+    it("answers 409 for someone else's, and changes nothing", async () => {
+      repo.findOne.mockResolvedValue(null);
+      await expect(service.create(USER_SUB, dto)).rejects.toThrow(
+        ConflictException,
+      );
+      expect(repo.findOne).toHaveBeenCalledWith(
+        // A full lock deadlocks with a miss being saved: it adds a task.
+        expect.objectContaining({
+          where: { id: ID, userId: USER_ID },
+          lock: { mode: 'for_no_key_update' },
+        }),
+      );
+      expect(repo.save).not.toHaveBeenCalled();
+      expect(taskRepo.save).not.toHaveBeenCalled();
+    });
+
+    it('takes a uuid or nothing, and never one on edit', async () => {
+      const errors = (id: unknown) =>
+        validate(plainToInstance(CreateGoalDto, { title: 'Swim', id }));
+      expect(await errors(ID)).toHaveLength(0);
+      expect(await errors(undefined)).toHaveLength(0);
+      expect(await errors(null)).toHaveLength(1);
+      expect(await errors('1')).toHaveLength(1);
+      expect(
+        await validate(
+          plainToInstance(UpdateGoalDto, { id: ID }),
+          GLOBAL_VALIDATION_PIPE_OPTIONS,
+        ),
+      ).toHaveLength(1);
     });
   });
 

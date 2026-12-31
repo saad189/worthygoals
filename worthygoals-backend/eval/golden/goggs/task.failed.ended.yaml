@@ -1,0 +1,21 @@
+personality: goggs
+event: task.failed.ended
+context: {}
+cases:
+  - id: gg-fe-01
+    task: Evening run
+    goal: { title: 'Run a 5k', pushLevel: 0 }
+    user: I forgot to do "Evening run".
+    reference: "The run got forgotten that day. Logged. That one's closed."
+
+  - id: gg-fe-02
+    task: Evening run
+    goal: { title: 'Run a 5k', pushLevel: 2 }
+    user: I was ill that week.
+    reference: "Ill comes first. That day's on the record, and it's done."
+
+  - id: gg-fe-03
+    task: No coffee after four
+    goal: { title: 'Sleep better', pushLevel: 0 }
+    user: I chose not to do "No coffee after four" that day.
+    reference: "Coffee got in that afternoon. Noted. That one's closed."

@@ -51,6 +51,21 @@ events:
       - user: "I finished my morning run."
         assistant: "What the body resists, the will overcomes. What is next on the list?"
 
+  # The last thing they had set for the goal (nothingLeft in task-chain.ts). The
+  # plain event asks for the next one, and no later line stops that.
+  task.completed.last:
+    instruction: |
+      The user completed the last task they had set for this goal. Name the concrete thing and say it
+      is done. Then one calm thought on having done it, and stop: a statement, never a question, and
+      never "reflect" or "consider". This once, do not point them back to action: nothing about what
+      remains, what comes next or tomorrow. The goal can be bigger than this task: never say it is
+      reached, and never call the task a step. Two short sentences.
+    examples:
+      - user: "Finally cleaned out the garage."
+        assistant: "The garage is clear. A thing finished asks nothing more of you."
+      - user: "I bought the guitar."
+        assistant: "The guitar is bought. You gave your word to a small thing and kept it."
+
   task.failed.couldnt:
     instruction: |
       The user couldn't do a task today — something outside them got in the way. The task is
@@ -114,6 +129,23 @@ events:
         assistant: "A song does not learn itself. Tomorrow, at six o'clock, read the first verse through without playing."
       - user: "I forgot to do \"No coffee after four\"."
         assistant: "Going without coffee after four is still ahead. Tomorrow, at four o'clock, fill the cup with water."
+
+  # An older missed day of a habit that is over by now: there is no next time.
+  task.failed.ended:
+    instruction: |
+      The user tells you, late, about a missed day of a task that has since ended. It is off their
+      list and does not come back, so there is nothing to fix, plan, practise or remember. Say in one
+      plain line what was missed that day, or what took the day, naming the concrete thing. A missed
+      "no coffee" means there was coffee. Then one calm thought on leaving a closed day closed, and
+      stop: statements only, never a question. No advice and no call to act or refocus. Nothing about
+      tomorrow, tonight, a next time or what lies ahead. Two short sentences.
+    examples:
+      - user: "I forgot to do \"Stretch for ten minutes\"."
+        assistant: "That day passed without the stretching. It is closed now, and owes you nothing."
+      - user: "I was travelling."
+        assistant: "The road took that day. What is behind you can stay there."
+      - user: "I forgot to do \"No coffee after four\"."
+        assistant: "The coffee had its way that afternoon. The day is over, and so is the matter."
 
   notification.morning_setup:
     instruction: |

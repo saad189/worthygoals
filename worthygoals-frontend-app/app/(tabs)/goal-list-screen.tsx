@@ -13,7 +13,7 @@ import {
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { ParamListBase } from '@react-navigation/native';
-import { differenceInCalendarDays, format, parseISO, startOfWeek } from 'date-fns';
+import { addDays, differenceInCalendarDays, format, parseISO, startOfWeek } from 'date-fns';
 
 import { Button, Card, Header, Screen, Text } from '@/components/ui';
 import CompletionSheet, { CompletionSheetHandle } from '@/components/CompletionSheet';
@@ -82,13 +82,27 @@ const dayWords = (task: TaskItem, today: string): string | null => {
   );
 };
 
-/** "Tue and Thu", for a task that comes back on chosen weekdays. */
-const weekdayWords = ({ repeatDays }: TaskItem): string | null => {
-  if (!repeatDays?.length) return null;
+/** How often it comes back: "Tue and Thu", "Daily"; nothing for a one-off. */
+const rhythmWords = ({ repeatDays, repeatFrequency }: TaskItem): string | null => {
+  if (!repeatDays?.length) {
+    return { none: null, daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly' }[repeatFrequency];
+  }
   // January 1, 2024 was a Monday, day 1.
   const names = repeatDays.map((d) => format(new Date(2024, 0, d), 'EEE'));
   const last = names.pop();
   return names.length ? `${names.join(', ')} and ${last}` : `${last}`;
+};
+
+/** The newest one of a habit's days, which alone says how it goes on. */
+const newestOf = (task: TaskItem, tasks: TaskItem[]): TaskItem => {
+  const next = tasks.find((t) => t.parentTaskId === task.id);
+  return next ? newestOf(next, tasks) : task;
+};
+
+/** A day of a habit that was set to once since, with that last one given too. */
+const isEnded = (task: TaskItem, tasks: TaskItem[]): boolean => {
+  const last = newestOf(task, tasks);
+  return last !== task && last.repeatFrequency === 'none' && last.status !== 'pending';
 };
 
 /** "50" and "1,250.50": cents both or not at all. */
@@ -531,7 +545,7 @@ export default function GoalListScreen() {
     const answerable = canAnswer(item);
     const day = dayWords(item, today);
     // Not on the ones already answered: there it says nothing about that day.
-    const weekdays = item.status === 'pending' ? weekdayWords(item) : null;
+    const rhythm = item.status === 'pending' ? rhythmWords(newestOf(item, tasks)) : null;
     // Yesterday's is still open on the today screen, and a one-off nobody
     // answered moves to today.
     const missed =
@@ -553,7 +567,7 @@ export default function GoalListScreen() {
       answerable ? `Answer for ${item.title}` : item.title,
       spokenState,
       day,
-      weekdays,
+      rhythm,
     ]
       .filter(Boolean)
       .join(', ');
@@ -566,9 +580,9 @@ export default function GoalListScreen() {
           </Text>
         ) : null}
 
-        {weekdays ? (
+        {rhythm ? (
           <Text variant="muted" style={{ marginTop: space['1'] }}>
-            {weekdays}
+            {rhythm}
           </Text>
         ) : null}
 
@@ -613,7 +627,7 @@ export default function GoalListScreen() {
         </TouchableOpacity>
       </View>
     );
-  }, [s, space, colors, goalInPlay, today]);
+  }, [s, space, colors, goalInPlay, tasks, today]);
 
   // ── Drilled-in view: one goal's tasks ──
   if (selectedGoal) {
@@ -774,8 +788,18 @@ export default function GoalListScreen() {
           taskTitle={activeTask?.title}
           taskDay={activeTask?.dueOn}
           notTomorrow={
-            activeTask?.repeatFrequency === 'weekly' || activeTask?.repeatFrequency === 'monthly'
+            activeTask?.repeatFrequency === 'weekly' ||
+            activeTask?.repeatFrequency === 'monthly' ||
+            // They deleted tomorrow's: the next one is there already, further on,
+            // or, after a change of how often, comes with the next hourly job.
+            (activeTask?.repeatFrequency === 'daily' &&
+              !!activeTask.deletedDays?.includes(ymd(addDays(parseISO(today), 1)))) ||
+            (!!activeTask &&
+              tasks.some(
+                (t: TaskItem) => t.parentTaskId === activeTask.id && daysAway(t, today) !== 1,
+              ))
           }
+          ended={!!activeTask && isEnded(activeTask, tasks)}
           costText={selectedGoal.costText}
           benefitText={selectedGoal.benefitText}
           personalityId={personalityId}

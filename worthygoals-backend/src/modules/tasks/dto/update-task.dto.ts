@@ -4,8 +4,9 @@ import { TaskStatus } from 'src/common/constants';
 import { CreateTaskDto } from './create-task.dto';
 
 export class UpdateTaskDto extends PartialType(
-  // Not repeatDays: how often a task repeats is set when it is added.
-  OmitType(CreateTaskDto, ['goalId', 'repeatDays'] as const),
+  // How often it repeats changes the habit from here on, not only this day: see
+  // changeRhythm. What is left out of the two stays as it is.
+  OmitType(CreateTaskDto, ['goalId'] as const),
 ) {
   @IsOptional()
   @IsEnum(TaskStatus)

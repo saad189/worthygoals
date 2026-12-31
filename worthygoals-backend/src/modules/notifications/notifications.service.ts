@@ -223,28 +223,32 @@ export class NotificationsService {
     const quiet = [activity?.lastTs, goals.lastTs].every(
       (ts) => !ts || new Date(ts).getTime() <= quietSince,
     );
-    if (!quiet || !activity?.lastTs) return quiet;
-    // Between Thursday's swim and Tuesday's nobody is late: with a repeating
-    // task still to come, only a day missed since they were here is a lapse.
+    if (!quiet || !activity?.lastTs || !goals.total) return quiet;
+    // Between Thursday's swim and Tuesday's nobody is late: only a day missed
+    // since they were here is a lapse, or a one-off whose own day is over. With
+    // nothing open at all, "Your commitments await your return" would not be
+    // true.
     const [tasks] = await this.tokenRepo.manager.query(
       `
-      SELECT bool_or(t."repeatFrequency" <> 'none' AND t."dueOn" >= $2) AS next,
-             bool_or(t."repeatFrequency" = 'none'
-                     OR (t."dueOn" < $2 AND t."dueOn" > $3)) AS missed
+      SELECT bool_or(CASE WHEN t."repeatFrequency" = 'none'
+                          THEN t."carriedOver" OR t."dueOn" < $2
+                          ELSE t."dueOn" < $2 AND t."dueOn" > $3
+                     END) AS missed
         FROM tasks t
         JOIN goals g ON g.id = t."goalId"
        WHERE g."userId" = $1 AND g.status = 'active' AND t.status = 'pending'
       `,
       [userId, localDay(tz), localDay(tz, new Date(activity.lastTs))],
     );
-    return !tasks.next || tasks.missed;
+    return !!tasks.missed;
   }
 
   /**
    * The user's session one, if today is their second local day — null
    * otherwise. Session one is the oldest goal they still pursue, provided it
    * dates from when they signed up: a goal made weeks later, or one they have
-   * since paused or let go of, is not "yesterday we started".
+   * since paused or let go of, is not "yesterday we started". Nor one with
+   * nothing left to do: "The garage awaits", said of a garage cleared yesterday.
    */
   async sessionOneRecap(
     userId: number,
@@ -263,8 +267,19 @@ export class NotificationsService {
          JOIN users u ON u.id = g."userId"
         WHERE g."userId" = $1 AND g.status = 'active'
           AND g."createdAt" < u."dateAdded" + make_interval(hours => $2)
+          AND EXISTS (SELECT 1 FROM tasks t
+                       WHERE t."goalId" = g.id
+                         AND CASE WHEN t."repeatFrequency" = 'none'
+                                  THEN t.status = 'pending'
+                                  -- An older day of a habit since set to once
+                                  -- still repeats, but nothing follows from it.
+                                  ELSE NOT EXISTS (
+                                    SELECT 1 FROM tasks c
+                                     WHERE c."parentTaskId" = t.id::text)
+                                  OR (t.status = 'pending' AND t."dueOn" >= $3)
+                             END)
         ORDER BY g."createdAt" LIMIT 1`,
-      [userId, FIRST_SESSION_HOURS],
+      [userId, FIRST_SESSION_HOURS, localDay(tz, now)],
     );
     if (!goal || !isSecondLocalDay(new Date(goal.createdAt), tz, now)) {
       return null;

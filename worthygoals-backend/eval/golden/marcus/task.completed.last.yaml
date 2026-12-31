@@ -1,0 +1,21 @@
+personality: marcus
+event: task.completed.last
+context: {}
+cases:
+  - id: mc-tl-01
+    task: Fix the leaking kitchen tap
+    goal: { title: 'Fix the leaking kitchen tap', pushLevel: 2 }
+    user: I completed the task.
+    reference: 'The tap is fixed. What was yours to mend, you mended.'
+
+  - id: mc-tl-02
+    task: Move 200 to the savings account
+    goal: { title: 'Save 3,000 for the trip to Lisbon', pushLevel: 0 }
+    user: I completed the task.
+    reference: 'The two hundred is set aside. You decided it, and you did it.'
+
+  - id: mc-tl-03
+    task: Clear out the garage
+    goal: { title: 'Clear out the garage', pushLevel: 0 }
+    user: Took me all afternoon but the garage is empty.
+    reference: 'The garage is empty. An afternoon was asked of you, and you gave it.'

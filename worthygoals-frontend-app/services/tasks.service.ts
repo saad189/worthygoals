@@ -1,6 +1,11 @@
 import ApiService, { AI_REQUEST_TIMEOUT_MS } from './api.service';
 import { TaskItem, TaskActionResponse, TaskCompletion, TaskExplanation } from '@/models';
-import type { ApiCompleteTaskPayload, ApiCreateTaskPayload, ApiExplainTaskPayload } from '@/types/api';
+import type {
+  ApiCompleteTaskPayload,
+  ApiCreateTaskPayload,
+  ApiExplainTaskPayload,
+  ApiUpdateTaskPayload,
+} from '@/types/api';
 
 type CreateTaskPayload = ApiCreateTaskPayload;
 type CompleteTaskPayload = ApiCompleteTaskPayload;
@@ -51,10 +56,7 @@ export const tasksService = {
     return data;
   },
 
-  update: async (
-    taskId: string,
-    payload: { title?: string; description?: string },
-  ): Promise<TaskItem> => {
+  update: async (taskId: string, payload: ApiUpdateTaskPayload): Promise<TaskItem> => {
     const { data } = await ApiService.patch<TaskItem>(`${TASKS_BASE}/${taskId}`, payload);
     return data;
   },

@@ -1044,6 +1044,11 @@ export interface components {
             crisisResponse?: string;
         };
         CreateGoalDto: {
+            /**
+             * Format: uuid
+             * @description Made by the app, one for each goal being set up. Sent again with the same id, the goal is not created twice: what is sent now replaces what was signed before
+             */
+            id?: string;
             /** @example 20-minute morning run */
             title: string;
             description?: string;
@@ -1227,6 +1232,12 @@ export interface components {
              *     display.
              */
             dueOn?: string;
+            /**
+             * @description The days of this habit still to come that the user deleted ("YYYY-MM-DD"),
+             *     kept on the row that follows the gap: nothing places a task on them again.
+             *     Text, as the driver turns a date[] into Dates.
+             */
+            deletedDays?: string[] | null;
             /** @enum {string} */
             repeatFrequency: "none" | "daily" | "weekly" | "monthly";
             /**
@@ -1286,6 +1297,14 @@ export interface components {
              * @enum {string}
              */
             repeatFrequency?: "none" | "daily" | "weekly" | "monthly";
+            /**
+             * @description Weekly only: the weekdays it falls on, 1 = Monday to 7 = Sunday. Without them it is every seven days
+             * @example [
+             *       2,
+             *       4
+             *     ]
+             */
+            repeatDays?: number[];
             /** @enum {string} */
             status?: "pending" | "completed" | "skipped";
         };

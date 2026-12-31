@@ -9,7 +9,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, View } from 'react-native';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
-import { usePreventRemove } from '@react-navigation/native';
+import { CommonActions, usePreventRemove } from '@react-navigation/native';
+import { uuid } from 'expo-modules-core';
 import type { ApiCreateGoalPayload } from '@/types/api';
 
 import { Button, Card, Header, MentorAvatar, Screen, StepDots, Text } from '@/components/ui';
@@ -18,10 +19,16 @@ import { PERSONALITIES, PersonalitySlug, personaBySlug } from '@/constants/Perso
 import { useMentors } from '@/hooks/useMentors';
 import { useProfile } from '@/hooks/useProfile';
 import { useCreateGoal } from '@/hooks/useCreateGoal';
+import { goalsApiService } from '@/services/goals.service';
+import Storage from '@/helpers/StorageUtilAsync';
+import { isHelpShownSince } from '@/helpers/taskOutbox';
 import { ROUTE_NAMES } from '@/constants/Routes';
+import { UNANSWERED_GOAL } from '@/constants/Storage';
 import { optCategory } from '@/constants/Goals';
 
-type GoalDraft = Omit<ApiCreateGoalPayload, 'mentorId'>;
+type GoalDraft = Omit<ApiCreateGoalPayload, 'id' | 'mentorId'>;
+
+const UUID_V4 = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i;
 
 const optStr = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
 
@@ -61,7 +68,11 @@ function parseGoalDraft(raw?: string): GoalDraft | null {
 
 export default function GoalPersonalityScreen() {
   const { space, colors } = useAppTheme();
-  const { goalData, mentor, onboarding } = useLocalSearchParams<{ goalData: string; mentor?: string; onboarding?: string }>();
+  const { goalData, goalId, mentor, onboarding } = useLocalSearchParams<{ goalData: string; goalId?: string; mentor?: string; onboarding?: string }>();
+  // Step 1's id, so that a goal signed twice is one goal. A deep link can put
+  // anything here, and the server refuses what is not an id.
+  const [ownId] = useState(() => uuid.v4());
+  const id = goalId && UUID_V4.test(goalId) ? goalId : ownId;
 
   // A deep link can put anything in goalData (the scheme is public). JSON.parse
   // used to run unguarded inside render, so a malformed value threw into the
@@ -121,6 +132,47 @@ export default function GoalPersonalityScreen() {
     }
   }, [navigation, busy]);
 
+  // A try that timed out may have been saved all the same. Signed again from a
+  // new wizard, which has a new id, it was a second goal. Once answered, the
+  // question is not asked again on this screen. Signing does not wait for the
+  // answer, which signs again: Android drops an alert raised while the app is
+  // away, or replaces it by another one, and the button would stay busy for good.
+  // ponytail: a first try that reaches the server only after this look is not seen.
+  const agreedId = useRef<string | null>(null);
+  const gone = useRef(false);
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+    };
+  }, []);
+  /** Null when it is asked, the wizard is gone, or help is on screen. */
+  const idToSign = async (started: number): Promise<string | null> => {
+    if (agreedId.current) return agreedId.current;
+    const earlierId = await Storage.getItem(UNANSWERED_GOAL).catch(() => null);
+    if (!earlierId || earlierId === id) return id;
+    const goals = await goalsApiService.list();
+    // Signed out meanwhile: the next user would be asked about this one's goal.
+    if (gone.current || isHelpShownSince(started)) return null;
+    // Paused or let go, they have seen it.
+    const earlier = goals.find((g) => g.id === earlierId && g.status === 'active');
+    if (!earlier) return id;
+    const signAs = (agreed: string) => () => {
+      agreedId.current = agreed;
+      void handleSign();
+    };
+    Alert.alert(
+      'Is this the same goal?',
+      `“${earlier.title}” was saved after all. Replace it, or keep both? If you answered or changed a task there, its tasks stay.`,
+      [
+        { text: 'Not yet', style: 'cancel' },
+        { text: 'Keep both', onPress: signAs(id) },
+        { text: 'Replace it', onPress: signAs(earlierId) },
+      ],
+    );
+    return null;
+  };
+
   const signGoal = async () => {
     if (!parsedGoal) {
       Alert.alert('Nothing to sign', 'This goal draft is missing its title. Go back and try again.');
@@ -135,11 +187,25 @@ export default function GoalPersonalityScreen() {
       return;
     }
 
+    const started = Date.now();
     try {
-      await createGoal({
-        ...parsedGoal,
-        mentorId,
-      });
+      const signedId = await idToSign(started);
+      if (!signedId) return;
+      await createGoal({ ...parsedGoal, id: signedId, mentorId });
+      // A notification tapped meanwhile opened its page over the wizard, and the
+      // moves below change only the page on top. Take the wizard out from under
+      // it: left there, its next goal would replace this one.
+      if (!navigation.isFocused()) {
+        const wizard = navigation.getState()?.key;
+        navigation.getParent()?.dispatch((root) => {
+          const routes = root.routes.filter((r) => r.state?.key !== wizard);
+          return {
+            ...CommonActions.reset({ ...root, routes, index: routes.length - 1 }),
+            target: root.key,
+          };
+        });
+        return;
+      }
       // The onboarding wizard sits on top of today: pop back to it rather than
       // stacking a second copy of the tabs.
       if (onboarding === 'true') {
@@ -150,6 +216,8 @@ export default function GoalPersonalityScreen() {
         );
       }
     } catch {
+      // Not over the help that an answer sent meanwhile called up.
+      if (isHelpShownSince(started)) return;
       Alert.alert('Could not save', 'Something went wrong saving your goal. Please try again.');
     }
   };

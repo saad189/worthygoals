@@ -209,7 +209,17 @@ describe('a task from an earlier day', () => {
   it('is not put on tomorrow when it is back some later day', () => {
     show({ taskDay: '2026-10-19', notTomorrow: true });
     expect(screen.queryByText(/tomorrow/)).toBeNull();
+    // Read out as well: the button's name is only its first line.
+    expect(screen.getByLabelText('Forgot').props.accessibilityHint).toBe('It happens. Light ribbing.');
     expect(screen.getByText(/NOT TODAY/)).toBeTruthy();
+  });
+
+  // "Do you actually want this?" and "Push harder", of a habit with no day left.
+  it('asks nothing more about a habit that is over', () => {
+    const { onSubmit } = show({ taskDay: '2026-10-18', ended: true });
+    pick('Chose not to');
+    tap("That's the truth");
+    expect(onSubmit).toHaveBeenCalledWith(expect.anything(), false);
   });
 
   it("keeps today's words for today's task", () => {

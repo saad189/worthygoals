@@ -17,6 +17,14 @@ jest.mock('@/services/tasks.service', () => ({
   tasksService: { complete: jest.fn(), explain: jest.fn() },
 }));
 
+beforeEach(() => {
+  jest.useFakeTimers({
+    now: new Date(2026, 11, 23, 12), // a Wednesday
+    doNotFake: ['setTimeout', 'setInterval', 'setImmediate'],
+  });
+});
+afterEach(() => jest.useRealTimers());
+
 it('keeps the tick on a refreshed day until the server has the answer', async () => {
   const client = new QueryClient();
   const wrapper = ({ children }: { children: React.ReactNode }) => (
@@ -24,7 +32,9 @@ it('keeps the tick on a refreshed day until the server has the answer', async ()
   );
   renderHook(() => useOutboxDrain(), { wrapper });
   await act(async () => undefined);
-  await enqueueComplete('t1', { moodScore: 3 } as never);
+  // Answered yesterday; the server has moved it to today since.
+  const yesterday = Date.now() - 24 * 60 * 60 * 1000;
+  await enqueueComplete('t1', { moodScore: 3 } as never, yesterday);
   await enqueueExplain('t2', { reason: 'forgot' } as never);
   let reply!: (v: object) => void;
   (tasksService.complete as jest.Mock).mockReturnValue(new Promise((r) => (reply = r)));
@@ -35,7 +45,11 @@ it('keeps the tick on a refreshed day until the server has the answer', async ()
     await client.fetchQuery({ queryKey: ['tasks', 'g1'], queryFn: async () => rows });
     await client.fetchQuery({
       queryKey: ['dashboard'],
-      queryFn: async () => ({ todaysTasks: rows, todayProgress: { completed: 0, total: 3 } }),
+      queryFn: async () => ({
+        todaysTasks: rows,
+        weekCompletions: [1, 0, 0, 0, 0, 0, 0],
+        todayProgress: { completed: 0, total: 3 },
+      }),
     });
   });
 
@@ -43,6 +57,7 @@ it('keeps the tick on a refreshed day until the server has the answer', async ()
   const day = client.getQueryData<any>(['dashboard']);
   expect(day.todaysTasks.map((t: { id: string }) => t.id)).toEqual(['t3']);
   expect(day.todayProgress).toEqual({ completed: 1, total: 2 });
+  expect(day.weekCompletions).toEqual([1, 1, 0, 0, 0, 0, 0]);
   expect(client.getQueryData<any>(['tasks', 'g1']).map((t: { status: string }) => t.status)).toEqual([
     'completed',
     'skipped',

@@ -7,6 +7,8 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { CreateTaskDto } from '../dto/create-task.dto';
+import { UpdateTaskDto } from '../dto/update-task.dto';
+import { ExplainTaskDto } from '../dto/explain-task.dto';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import {
   ExplanationReason,
@@ -103,7 +105,7 @@ describe('TasksService', () => {
     taskRepo = {
       create: jest.fn(),
       save: jest.fn(),
-      find: jest.fn(),
+      find: jest.fn().mockResolvedValue([]),
       findOne: jest.fn(),
       merge: jest.fn(),
       remove: jest.fn(),
@@ -235,6 +237,7 @@ describe('TasksService', () => {
           repeatFrequency,
           dueOn: '2026-09-26',
           dueDate: new Date('2026-09-26T07:00:00Z'),
+          carriedOver: false,
         });
       },
     );
@@ -281,6 +284,9 @@ describe('TasksService', () => {
         repeatDays,
       });
       expect(await validate(dto)).toHaveLength(errors);
+      const change = plainToInstance(UpdateTaskDto, { repeatDays });
+      expect(await validate(change, { whitelist: true })).toHaveLength(errors);
+      if (!errors) expect(change.repeatDays).toEqual(repeatDays);
     });
 
     it.each([GoalStatus.PAUSED, GoalStatus.ARCHIVED, GoalStatus.COMPLETED])(
@@ -651,12 +657,13 @@ describe('TasksService', () => {
       expect(taskRepo.create).not.toHaveBeenCalled();
     });
 
-    it('does not reschedule on a goal that is no longer active', async () => {
+    // Answered offline, sent after the pause: resumed, the goal had no task left.
+    it('reschedules on a paused goal too', async () => {
       goalRepo.findOne.mockResolvedValue(
         makeGoal({ status: GoalStatus.PAUSED }),
       );
       await service.explain(SUB, TASK_ID, { reason: ExplanationReason.FORGOT });
-      expect(taskRepo.create).not.toHaveBeenCalled();
+      expect(taskRepo.create).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -857,6 +864,53 @@ describe('TasksService', () => {
       expect(nextDay({ ...rhythm, dueOn }, THU)).toBe(expected);
     });
 
+    it('is not one the user deleted', () => {
+      const deletedDays = ['2026-10-23'];
+      expect(nextDay({ ...DAILY, dueOn: THU, deletedDays }, THU)).toBe(
+        'Saturday',
+      );
+    });
+
+    // Its own rhythm says something else once that was changed.
+    const row = (dueOn: string, rhythm: Partial<Task>, status = 'pending') =>
+      makeTask({ ...rhythm, dueOn, status: status as TaskStatus });
+    it.each<[string, Partial<Task>, string, Task[], string | null]>([
+      [
+        'monthly from tomorrow on',
+        MONTHLY,
+        THU,
+        [row('2026-10-23', MONTHLY)],
+        null,
+      ],
+      [
+        'daily, with tomorrow deleted',
+        DAILY,
+        THU,
+        [row('2026-10-24', DAILY)],
+        'Saturday',
+      ],
+      [
+        'a missed day, with today open too',
+        TUE_THU,
+        '2026-10-20',
+        [row(THU, TUE_THU)],
+        'Tuesday',
+      ],
+      ['ended with today', WEEKLY, '2026-10-20', [row(THU, ONCE)], null],
+      ['ended', WEEKLY, '2026-10-20', [row(THU, ONCE, 'completed')], null],
+      [
+        'ends with one still to come',
+        DAILY,
+        THU,
+        [row('2026-10-24', ONCE)],
+        'Saturday',
+      ],
+    ])('by the rows after it: %s', (_label, rhythm, dueOn, after, expected) => {
+      expect(nextDay({ ...DAILY, ...rhythm, dueOn }, THU, after)).toBe(
+        expected,
+      );
+    });
+
     describe('reaches the mentor', () => {
       beforeEach(() => {
         jest.useFakeTimers().setSystemTime(new Date(`${THU}T09:00:00Z`));
@@ -974,6 +1028,200 @@ describe('TasksService', () => {
           expect(rest).toEqual([]);
         }
       });
+    });
+  });
+
+  // "Passport renewed. Tomorrow, submit any required documents by 10 AM."
+  describe('the last thing left of a goal', () => {
+    const ONCE = { repeatFrequency: TaskRepeatFrequency.NONE };
+    const DAILY = { repeatFrequency: TaskRepeatFrequency.DAILY };
+    const told = async (task: Partial<Task>, ...others: Partial<Task>[]) => {
+      const done = makeTask({ ...ONCE, ...task });
+      taskRepo.findOne.mockResolvedValue(done);
+      taskRepo.find.mockResolvedValue([done, ...others]);
+      goalRepo.findOne.mockResolvedValue(makeGoal({ pushLevel: 3 }));
+      completionRepo.create.mockReturnValue(makeCompletion());
+      completionRepo.save.mockResolvedValue(makeCompletion());
+      await service.complete(SUB, TASK_ID, {
+        moodScore: 3,
+        personalityId: 'goggs',
+      });
+      const { event, messages } = aiGateway.chat.mock.lastCall[0];
+      // Without the task line and the user's own message.
+      const lines = (messages as ChatMessage[]).slice(1, -1);
+      return [event, ...lines.map((m) => m.content)];
+    };
+
+    it('has its own event, with nothing more to push for', async () => {
+      expect(await told({})).toEqual(['task.completed.last']);
+    });
+
+    it('is not a task with another one open, nor a habit', async () => {
+      const plain = ['task.completed', pushHarderLine(3, 'done')];
+      const other = makeTask({ ...ONCE, id: 'other' });
+      expect(await told({}, other)).toEqual(plain);
+      expect(await told(DAILY)).toEqual(plain);
+    });
+
+    // Set to once and done; then a day missed before that is answered.
+    it('is a missed day of a habit that has ended too', async () => {
+      const missed = { ...DAILY, dueOn: '2026-10-01' };
+      const last = makeTask({
+        ...ONCE,
+        id: 'last',
+        parentTaskId: TASK_ID,
+        status: TaskStatus.COMPLETED,
+      });
+      expect(await told(missed, last)).toEqual(['task.completed.last']);
+
+      explanationRepo.create.mockReturnValue(makeExplanation());
+      explanationRepo.save.mockResolvedValue(makeExplanation());
+      const skipped = async () => {
+        await service.explain(SUB, TASK_ID, {
+          reason: ExplanationReason.FORGOT,
+          personalityId: 'goggs',
+          freeText: 'It slipped my mind.',
+        });
+        const { event, messages } = aiGateway.chat.mock.lastCall[0];
+        return [event, messages.length];
+      };
+      // The task line and their own words: nothing to push for.
+      expect(await skipped()).toEqual(['task.failed.ended', 2]);
+      taskRepo.find.mockResolvedValue([makeTask(missed)]);
+      expect(await skipped()).toEqual(['task.failed.pushed', 3]);
+    });
+  });
+
+  // Its own rhythm still says that it is back tomorrow.
+  describe('a missed day of a habit that is over', () => {
+    const TODAY = '2026-10-22';
+    const ONCE = { repeatFrequency: TaskRepeatFrequency.NONE };
+    const after = (dueOn: string, status: TaskStatus) =>
+      makeTask({ ...ONCE, id: 'last', parentTaskId: TASK_ID, dueOn, status });
+    const other = makeTask({ ...ONCE, id: 'other', dueOn: TODAY });
+
+    beforeEach(() => {
+      jest.useFakeTimers().setSystemTime(new Date(`${TODAY}T09:00:00Z`));
+      explanationRepo.create.mockReturnValue(makeExplanation());
+      explanationRepo.save.mockResolvedValue(makeExplanation());
+      completionRepo.create.mockReturnValue(makeCompletion());
+      completionRepo.save.mockResolvedValue(makeCompletion());
+    });
+    afterEach(() => jest.useRealTimers());
+
+    /** The event and the lines after the task's own. */
+    const told = async (
+      others: Task[],
+      goal: Partial<Goal>,
+      miss?: Partial<ExplainTaskDto>,
+      task: Partial<Task> = {},
+    ) => {
+      const missed = makeTask({
+        repeatFrequency: TaskRepeatFrequency.DAILY,
+        dueOn: '2026-10-05',
+        ...task,
+      });
+      taskRepo.findOne.mockResolvedValue(missed);
+      taskRepo.find.mockResolvedValue([missed, ...others]);
+      goalRepo.findOne.mockResolvedValue(makeGoal(goal));
+      await (miss
+        ? service.explain(SUB, TASK_ID, {
+            reason: ExplanationReason.FORGOT,
+            personalityId: 'goggs',
+            freeText: 'It slipped my mind.',
+            ...miss,
+          })
+        : service.complete(SUB, TASK_ID, {
+            moodScore: 3,
+            personalityId: 'goggs',
+          }));
+      const { event, messages } = aiGateway.chat.mock.lastCall[0];
+      const lines = (messages as ChatMessage[]).slice(1, -1);
+      return [event, ...lines.map((m) => m.content)];
+    };
+
+    describe.each<[string, Task[], string]>([
+      [
+        'another task open',
+        [after('2026-10-06', TaskStatus.COMPLETED), other],
+        'task.completed',
+      ],
+      // Nothing else is left either, and a skipped one comes back as a new row.
+      [
+        'its last day deleted, the one before skipped',
+        [after('2026-10-06', TaskStatus.SKIPPED)],
+        'task.completed.last',
+      ],
+    ])('%s', (_label, others, done) => {
+      it.each([0, 3])(
+        'has nothing about tomorrow at push level %i',
+        async (pushLevel) => {
+          expect(await told(others, { pushLevel })).toEqual([done]);
+          for (const reason of Object.values(ExplanationReason))
+            expect(await told(others, { pushLevel }, { reason })).toEqual([
+              'task.failed.ended',
+            ]);
+        },
+      );
+    });
+
+    // Open today, it is still to be done, and back tomorrow if it is not.
+    it.each([
+      ['tomorrow', '2026-10-23'],
+      ['today, still open', TODAY],
+    ])('is not one over when its last day is %s', async (_label, day) => {
+      const others = [after(day, TaskStatus.PENDING), other];
+      expect(await told(others, {})).toEqual(['task.completed']);
+      expect(await told(others, {}, {})).toEqual(['task.failed.forgot']);
+      expect(await told(others, { pushLevel: 3 })).toEqual([
+        'task.completed',
+        pushHarderLine(3, 'done'),
+      ]);
+      expect(await told(others, { pushLevel: 3 }, {})).toEqual([
+        'task.failed.pushed',
+        pushHarderLine(3, 'open'),
+      ]);
+    });
+
+    // Skipped, and done after all: its retry is open.
+    it('is not a one-off with another try', async () => {
+      const retry = after(TODAY, TaskStatus.COMPLETED);
+      const oneOff = { repeatFrequency: TaskRepeatFrequency.NONE };
+      expect(
+        await told([retry, other], { pushLevel: 3 }, undefined, oneOff),
+      ).toEqual(['task.completed', pushHarderLine(3, 'done')]);
+    });
+
+    it('is told that it is late too, but not more than 7 days on', async () => {
+      const others = [after('2026-10-06', TaskStatus.COMPLETED), other];
+      const answered = (answeredAt: string) =>
+        told(others, { pushLevel: 3 }, { answeredAt });
+      expect(await answered('2026-10-20T09:00:00Z')).toEqual([
+        'task.failed.ended',
+        expect.stringContaining('not for today'),
+      ]);
+      expect(await answered('2026-10-05T09:00:00Z')).toEqual([
+        'task.failed.ended',
+      ]);
+    });
+
+    // What the goal takes comes with a question about when it gets done next.
+    it('leaves out what they wrote about the goal', async () => {
+      const others = [after('2026-10-06', TaskStatus.COMPLETED), other];
+      const chose = { reason: ExplanationReason.CHOSE_NOT_TO };
+      for (const pushLevel of [0, 3])
+        expect(
+          await told(others, { pushLevel, costText: 'Quiet evenings' }, chose),
+        ).toEqual(['task.failed.ended']);
+    });
+
+    it('never says for them that it was today', async () => {
+      const others = [after('2026-10-06', TaskStatus.COMPLETED), other];
+      const reason = ExplanationReason.COULDNT;
+      await told(others, {}, { reason, freeText: undefined });
+      expect(aiGateway.chat.mock.lastCall[0].messages.at(-1).content).toMatch(
+        /^I couldn't do ".+" that day\.$/,
+      );
     });
   });
 
@@ -1174,6 +1422,21 @@ describe('TasksService', () => {
       expect(sql).toContain('p."repeatDays"');
     });
 
+    it('passes over a day the user deleted', async () => {
+      taskRepo.query.mockResolvedValueOnce([
+        {
+          ...parent('p1', 'daily', '2026-09-27'),
+          deletedDays: ['2026-09-28', '2026-09-30'],
+        },
+      ]);
+      await service.materializeRecurringTasks(NOW);
+      expect(taskRepo.insert.mock.calls[0][0][0]).toMatchObject({
+        dueOn: '2026-09-29',
+        deletedDays: ['2026-09-28', '2026-09-30'],
+      });
+      expect(taskRepo.query.mock.calls[0][0]).toContain('p."deletedDays"');
+    });
+
     it("waits for the day to arrive in the user's own zone", async () => {
       taskRepo.query.mockResolvedValueOnce([
         parent('la', 'daily', '2026-09-27', 'America/Los_Angeles'),
@@ -1252,6 +1515,12 @@ describe('TasksService', () => {
         'tokyo-also',
       ]);
       expect(tokyo[1].dueDate).toEqual(new Date('2026-09-26T15:00:00Z'));
+      expect(tokyo[1].carriedOver).toBe(true);
+      // Not one that was answered or made to repeat since it was read.
+      expect(tokyo[0]).toMatchObject({
+        status: TaskStatus.PENDING,
+        repeatFrequency: TaskRepeatFrequency.NONE,
+      });
     });
 
     it("leaves a task whose day hasn't ended in the user's zone", async () => {

@@ -154,7 +154,7 @@ describe('misses this week', () => {
   });
 });
 
-describe("an answer for yesterday's task", () => {
+describe('the day of an answer', () => {
   beforeEach(() => jest.useFakeTimers({ now: new Date(2026, 9, 21, 0, 30) }));
   afterEach(() => jest.useRealTimers());
 
@@ -175,6 +175,52 @@ describe("an answer for yesterday's task", () => {
     act(() => mockCompletionProps.onSubmit({ moodScore: 3 }));
     expect(mockComplete).toHaveBeenCalledWith('t1', { moodScore: 3 }, '2026-10-20');
   });
+
+  // "It's back tomorrow" was said with tomorrow's deleted.
+  it.each([
+    ['there tomorrow', '2026-10-22', null, false],
+    ['only there later', '2026-10-23', null, true],
+    // Until the hourly job has made it, after a change of how often.
+    ['not made yet, with tomorrow deleted', null, ['2026-10-22'], true],
+    ['not made yet, with a later day deleted', null, ['2026-10-23'], false],
+  ])('tells the sheet whether the next one is %s', (_what, dueOn, deletedDays, notTomorrow) => {
+    const today = { ...mockTask, repeatFrequency: 'daily', dueOn: '2026-10-21', deletedDays };
+    mockTasks = dueOn ? [today, { ...today, id: 't2', parentTaskId: 't1', dueOn }] : [today];
+    render(<GoalListScreen />);
+    fireEvent.press(screen.getByLabelText(`Open goal ${mockGoal.title}`));
+    fireEvent.press(screen.getByLabelText(`Answer for ${mockTask.title}, today, Daily`));
+    act(() => mockAsk.onNotToday?.());
+    act(() => {
+      jest.advanceTimersByTime(300);
+    });
+    expect(mockExplanationProps.taskTitle).toBe(mockTask.title);
+    expect(mockExplanationProps.notTomorrow).toBe(notTomorrow);
+  });
+});
+
+// Two days missed, then today's was set to once.
+it.each([
+  ['done', 'completed', 'none', true],
+  ['still open', 'pending', 'none', false],
+  ['done, and it goes on', 'completed', 'daily', false],
+])('tells the sheet whether the habit is over, with the last one %s', (_what, status, rhythm, ended) => {
+  jest.useFakeTimers({ now: new Date(2026, 9, 21, 12) });
+  const missed = { ...mockTask, repeatFrequency: 'daily', dueOn: '2026-10-19' };
+  mockTasks = [
+    { ...missed, id: 't3', parentTaskId: 't2', dueOn: '2026-10-21', status, repeatFrequency: rhythm },
+    { ...missed, id: 't2', parentTaskId: 't1', dueOn: '2026-10-20' },
+    missed,
+  ];
+  render(<GoalListScreen />);
+  fireEvent.press(screen.getByLabelText(`Open goal ${mockGoal.title}`));
+  fireEvent.press(screen.getByLabelText(/^Answer for .*Oct 19/));
+  act(() => mockAsk.onNotToday?.());
+  act(() => {
+    jest.advanceTimersByTime(300);
+  });
+  expect(mockExplanationProps.taskTitle).toBe(mockTask.title);
+  expect(mockExplanationProps.ended).toBe(ended);
+  jest.useRealTimers();
 });
 
 describe.each(['Yes', 'Not today'])('an answer that comes back late to the "%s" sheet', (which) => {

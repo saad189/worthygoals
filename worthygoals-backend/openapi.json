@@ -2919,6 +2919,11 @@
       "CreateGoalDto": {
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Made by the app, one for each goal being set up. Sent again with the same id, the goal is not created twice: what is sent now replaces what was signed before"
+          },
           "title": {
             "type": "string",
             "maxLength": 255,
@@ -3367,6 +3372,14 @@
             "type": "string",
             "description": "The user's calendar day this task belongs to (\"YYYY-MM-DD\"). \"Today\" is\n`dueOn = localDay(user.timezone)`, so a timezone change can't push a task\nonto a neighbouring day; `dueDate` stays as that day's local midnight for\ndisplay."
           },
+          "deletedDays": {
+            "nullable": true,
+            "description": "The days of this habit still to come that the user deleted (\"YYYY-MM-DD\"),\nkept on the row that follows the gap: nothing places a task on them again.\nText, as the driver turns a date[] into Dates.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "repeatFrequency": {
             "enum": [
               "none",
@@ -3550,6 +3563,21 @@
             ],
             "type": "string",
             "default": "none"
+          },
+          "repeatDays": {
+            "minItems": 1,
+            "uniqueItems": true,
+            "example": [
+              2,
+              4
+            ],
+            "description": "Weekly only: the weekdays it falls on, 1 = Monday to 7 = Sunday. Without them it is every seven days",
+            "type": "array",
+            "items": {
+              "type": "number",
+              "maximum": 7,
+              "minimum": 1
+            }
           },
           "status": {
             "type": "string",

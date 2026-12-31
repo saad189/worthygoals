@@ -1,0 +1,21 @@
+personality: lyra
+event: task.completed.last
+context: {}
+cases:
+  - id: ly-tl-01
+    task: Fix the leaking kitchen tap
+    goal: { title: 'Fix the leaking kitchen tap', pushLevel: 2 }
+    user: I completed the task.
+    reference: 'The tap is fixed, and your kitchen is quiet again because of you. How did it feel to hear it stop?'
+
+  - id: ly-tl-02
+    task: Move 200 to the savings account
+    goal: { title: 'Save 3,000 for the trip to Lisbon', pushLevel: 0 }
+    user: I completed the task.
+    reference: "The two hundred is in your savings, and you're the one who put it there. How did it feel to move it?"
+
+  - id: ly-tl-03
+    task: Clear out the garage
+    goal: { title: 'Clear out the garage', pushLevel: 0 }
+    user: Took me all afternoon but the garage is empty.
+    reference: 'The garage is empty, and that whole afternoon was yours to give. How did it feel to stand in it?'

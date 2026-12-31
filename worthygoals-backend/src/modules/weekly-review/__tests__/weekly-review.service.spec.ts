@@ -153,7 +153,7 @@ describe('WeeklyReviewService', () => {
       jest.useRealTimers();
       return {
         row,
-        prompt: JSON.stringify(gateway.chat.mock.lastCall[0].messages),
+        prompt: JSON.stringify(gateway.chat.mock.lastCall?.[0].messages),
       };
     };
     const threeThenOne = [
@@ -312,7 +312,6 @@ describe('WeeklyReviewService', () => {
       ['weekly', [1, 2], true],
       ['weekly', [1, 5], false],
       ['monthly', undefined, true],
-      ['none', undefined, true],
     ])(
       'knows when a %s task (%p) done on Monday is done for the week',
       async (repeatFrequency, repeatDays, doneForNow) => {
@@ -367,6 +366,144 @@ describe('WeeklyReviewService', () => {
       expect(
         await wednesday({ repeatFrequency: 'none' }, { ...oneOff, dueOn }),
       ).toBe(more);
+    });
+
+    // "One day. That's progress, but it's not enough. Push harder next week.",
+    // said of a passport renewed on Monday, and "KEEP THAT UP." when told not to.
+    describe('with nothing of the goal left to do', () => {
+      const FINISHED = 'What you set here has come to its end. Let it rest.';
+      const once = { repeatFrequency: 'none' };
+      const wed = '2026-10-07T10:00:00Z';
+      const monday = ['2026-10-05T10:00Z'];
+
+      it.each([
+        ['midweek', wed],
+        ['on Sunday', '2026-10-11T10:00:00Z'],
+      ])('says so without asking the mentor, %s', async (_, now) => {
+        const { row } = await told(now, monday, once);
+        expect(gateway.chat).not.toHaveBeenCalled();
+        expect(row).toMatchObject({
+          commentary: FINISHED,
+          delta: 1,
+          trend: 'up',
+          danger: false,
+        });
+      });
+
+      it.each([
+        ['marcus', /come to its end\. Let it rest/],
+        ['lyra', /come to its end\. Enjoy the quiet/],
+        ['goggs', /^WHAT YOU SET HERE IS OVER/],
+      ])('says so in the words of %s', async (id, line) => {
+        jest.useFakeTimers({ now: new Date(wed) });
+        const task = { id: 't1', status: 'completed', ...once };
+        goalRepo.find.mockResolvedValue([
+          {
+            ...goal('g1', 'Renew my passport', [], {
+              personalityId: id,
+              name: id,
+            }),
+            tasks: [{ ...task, completions: [{ createdAt: monday[0] }] }],
+          },
+        ]);
+        const { goals } = await service.getReview(USER_SUB);
+        jest.useRealTimers();
+        expect(goals[0].commentary).toMatch(line);
+      });
+
+      const daily = { repeatFrequency: 'daily' };
+      const next = (task: object) => ({
+        id: 't2',
+        parentTaskId: 't1',
+        dueOn: '2026-10-06',
+        ...task,
+      });
+      it.each([
+        // the task done on Monday, another row, finished
+        ['a habit', daily, [], false],
+        ['a one-off still open', once, [{ ...open('10-12'), ...once }], false],
+        ['a habit beside it', once, [open('10-08')], false],
+        [
+          'a one-off skipped, with its retry',
+          { ...once, status: 'skipped' },
+          [next({ ...once, status: 'pending' })],
+          false,
+        ],
+        [
+          'a one-off skipped, its retry deleted',
+          once,
+          [{ ...once, id: 't2', status: 'skipped', dueOn: '2026-10-06' }],
+          true,
+        ],
+        [
+          'a habit that ended after a "Not today"',
+          daily,
+          [next({ ...once, status: 'skipped' })],
+          true,
+        ],
+        [
+          'a one-off skipped, then done',
+          { ...once, status: 'skipped' },
+          [next({ ...once, status: 'completed' })],
+          true,
+        ],
+        [
+          'a habit turned to once and done, with a day missed',
+          { ...daily, status: 'pending' },
+          [next({ ...once, status: 'completed' })],
+          true,
+        ],
+        [
+          'the same, with today still open',
+          { ...daily, status: 'pending', dueOn: '2026-10-07' },
+          [next({ ...once, status: 'completed', dueOn: '2026-10-08' })],
+          false,
+        ],
+      ])('knows %s', async (_, task, others, finished) => {
+        const { row } = await told(wed, monday, task, ...others);
+        expect(row.commentary === FINISHED).toBe(finished);
+      });
+
+      it.each([
+        ['last week', '2026-10-05'],
+        // Done on Sunday, but the answer came in after the hourly job.
+        ['on Sunday and sent on Monday', '2026-10-12'],
+      ])('says so without a mentor when done %s', async (_, dueOn) => {
+        jest.useFakeTimers({ now: new Date('2026-10-14T10:00:00Z') });
+        const done = { ...once, id: 't1', status: 'completed', dueOn };
+        goalRepo.find.mockResolvedValue([
+          {
+            ...goal('g1', 'Renew my passport', []),
+            tasks: [{ ...done, completions: [{ createdAt: '2026-10-11' }] }],
+          },
+        ]);
+        const [row] = (await service.getReview(USER_SUB)).goals;
+        jest.useRealTimers();
+        expect(row).toMatchObject({
+          commentary: FINISHED,
+          danger: false,
+        });
+        expect(gateway.chat).not.toHaveBeenCalled();
+      });
+
+      it('never says so under a title that reads as a crisis', async () => {
+        jest.useFakeTimers({ now: new Date('2026-10-14T10:00:00Z') });
+        const done = {
+          ...once,
+          id: 't1',
+          status: 'completed',
+          dueOn: '2026-10-05',
+        };
+        goalRepo.find.mockResolvedValue([
+          { ...goal('g1', 'Stop thinking I want to die', []), tasks: [done] },
+        ]);
+        const [row] = (await service.getReview(USER_SUB)).goals;
+        jest.useRealTimers();
+        expect(row).toMatchObject({
+          safetyFlag: true,
+          commentary: expect.stringContaining('988'),
+        });
+      });
     });
 
     it("counts the user's days, not UTC's", async () => {
@@ -488,25 +625,24 @@ describe('WeeklyReviewService', () => {
     // The job moves an unanswered one-off to today every night, so a goal left
     // for weeks read "Nothing to count yet" and was on track.
     describe('an open one-off', () => {
-      const oneOff = (dueOn: string, createdAt: string) => ({
+      const oneOff = (dueOn: string, carriedOver: boolean) => ({
         ...open(dueOn),
         repeatFrequency: 'none',
-        createdAt: new Date(createdAt),
+        carriedOver,
       });
 
       it.each([
-        // now, due, made, missed
-        ['a day passed', '2026-10-06T10:00Z', '10-06', '10-05T10:00Z', true],
-        ['last on Sunday', '2026-10-04T18:59Z', '10-04', '10-02T10:00Z', true],
-        ['new week', '2026-10-04T19:01Z', '10-05', '09-20T10:00Z', false],
-        // Tuesday 00:10 in Karachi, still Monday in UTC.
-        ['made today', '2026-10-06T10:00Z', '10-06', '10-05T19:10Z', false],
+        // now, due, carried over, missed
+        ['a day passed', '2026-10-06T10:00Z', '10-06', true, true],
+        ['last on Sunday', '2026-10-04T18:59Z', '10-04', true, true],
+        ['new week', '2026-10-04T19:01Z', '10-05', true, false],
+        // Made today, or long before: a habit set to once.
+        ['its own day', '2026-10-06T10:00Z', '10-06', false, false],
         // Wednesday 00:01: before the hourly job moves it, and after.
-        ['before the job', '2026-10-06T19:01Z', '10-06', '10-06T10:00Z', true],
-        ['after the job', '2026-10-06T19:01Z', '10-07', '10-06T10:00Z', true],
-      ])('%s', async (_, now, due, made, danger) => {
-        const task = oneOff(`2026-${due}`, `2026-${made}`);
-        const review = await at(now, task);
+        ['before the job', '2026-10-06T19:01Z', '10-06', false, true],
+        ['after the job', '2026-10-06T19:01Z', '10-07', true, true],
+      ])('%s', async (_, now, due, carried, danger) => {
+        const review = await at(now, oneOff(`2026-${due}`, carried));
         expect(review.goals[0].danger).toBe(danger);
       });
 
@@ -521,15 +657,14 @@ describe('WeeklyReviewService', () => {
               { createdAt: new Date('2026-10-04T15:00Z'), reason: 'forgot' },
             ],
           },
-          oneOff('2026-10-05', '2026-10-04T15:00Z'),
+          oneOff('2026-10-05', false),
         );
         expect(review.goals[0].danger).toBe(false);
       });
 
-      // Its row is made the day before it is due, or a week before.
-      it('is not how a repeating task is read', async () => {
+      it('is not how one made to repeat since is read', async () => {
         const review = await at('2026-10-06T10:00:00Z', {
-          ...oneOff('2026-10-06', '2026-09-29T10:00Z'),
+          ...oneOff('2026-10-06', true),
           repeatFrequency: 'weekly',
         });
         expect(review.goals[0].danger).toBe(false);
@@ -540,16 +675,13 @@ describe('WeeklyReviewService', () => {
           JSON.stringify(gateway.chat.mock.lastCall[0].messages).includes(
             'still open today',
           );
-        await at(
-          '2026-10-06T10:00:00Z',
-          oneOff('2026-10-06', '2026-10-05T10:00Z'),
-        );
+        await at('2026-10-06T10:00:00Z', oneOff('2026-10-06', true));
         expect(told()).toBe(true);
         await at('2026-10-06T10:00:00Z', open('2026-10-05'));
         expect(told()).toBe(false);
         // The line says that nothing got done.
         await at('2026-10-06T10:00:00Z', {
-          ...oneOff('2026-10-06', '2026-10-05T10:00Z'),
+          ...oneOff('2026-10-06', true),
           completions: [{ createdAt: new Date('2026-10-05T10:00Z') }],
         });
         expect(told()).toBe(false);

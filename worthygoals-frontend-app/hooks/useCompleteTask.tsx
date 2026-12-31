@@ -22,7 +22,8 @@ export function useCompleteTask(
   const mutation = useMutation({
     mutationFn: ({ taskId, payload }: { taskId: string; payload: CompleteTaskPayload; answeredAt: number }) =>
       tasksService.complete(taskId, payload),
-    onMutate: ({ taskId }) => markTaskStatus(queryClient, taskId, 'completed'),
+    onMutate: ({ taskId, payload, answeredAt }) =>
+      markTaskStatus(queryClient, taskId, 'completed', payload.answeredAt ?? answeredAt),
     onSuccess: (response, { taskId, answeredAt }) => {
       // Prime push permission after a value moment — the OS shows the dialog
       // only once, and syncPushToken no-ops if already granted/registered.
@@ -51,7 +52,7 @@ export function useCompleteTask(
       if (isRetryable(err)) {
         if (await enqueueComplete(taskId, payload, answeredAt)) {
           // A first load of the day may have come in since, without this answer.
-          showTaskStatus(queryClient, taskId, 'completed');
+          showTaskStatus(queryClient, taskId, 'completed', payload.answeredAt ?? answeredAt);
           showInfoMessage(ANSWER_QUEUED);
         }
       } else {

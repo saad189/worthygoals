@@ -4,6 +4,7 @@ import { AppState, RefreshControl, Settings, StyleSheet } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
+import { markTaskStatus } from '@/hooks/useTasks';
 import { useTimezoneSync } from '@/hooks/useTimezoneSync';
 import DashboardService, { DashboardData } from '@/services/dashboard.service';
 import { personaBySlug } from '@/constants/Personalities';
@@ -250,7 +251,10 @@ it('reads the week out by day, and says how much of it is done', async () => {
   // A Wednesday.
   jest.useFakeTimers({ now: new Date(2026, 11, 23, 12), advanceTimers: true });
   try {
-    getDashboard.mockResolvedValue({ ...EMPTY_DAY, weekCompletions: [2, 0, 0, 0, 0, 0, 0] });
+    getDashboard.mockResolvedValue({
+      ...dayWith(new Date(2026, 11, 23)),
+      weekCompletions: [2, 0, 0, 0, 0, 0, 0],
+    });
     show();
     expect(
       await screen.findByRole('button', { name: 'Open the weekly review, 1 of 7 days done' }),
@@ -258,6 +262,11 @@ it('reads the week out by day, and says how much of it is done', async () => {
     ['Monday, done', 'Tuesday, not done', 'Wednesday, today, not done', 'Thursday', 'Sunday'].forEach(
       (label) => expect(screen.getByLabelText(label)).toBeTruthy(),
     );
+
+    // An answer shows before the server has it.
+    await act(() => markTaskStatus(client, 't1', 'completed'));
+    expect(await screen.findByLabelText('Wednesday, today, done')).toBeTruthy();
+    expect(screen.getByText('2 of 7')).toBeTruthy();
   } finally {
     jest.useRealTimers();
   }

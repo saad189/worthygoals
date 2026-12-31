@@ -14,8 +14,9 @@
 import React, { useRef, useState } from 'react';
 import { Alert, Keyboard, StyleSheet, View } from 'react-native';
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
+import { format } from 'date-fns';
 
-import RepeatField, { repeatRule, toRepeat } from '@/components/RepeatField';
+import RepeatField, { Repeat, repeatRule, toRepeat } from '@/components/RepeatField';
 import { Button, Card, Field, Header, MentorAvatar, Screen, Text } from '@/components/ui';
 import { DEAL_KEYS, DEAL_LABELS, DealKey, PUSH_MAX } from '@/constants/Goals';
 import { PERSONALITIES, PersonalitySlug, personaBySlug } from '@/constants/Personalities';
@@ -69,7 +70,8 @@ export default function GoalEditScreen() {
   const { tasks } = useTasks(isGoal ? null : (goalId ?? null));
   const { mentors, resolveMentorId } = useMentors();
   const goal = isGoal ? goals.find((g) => g.id === id) : undefined;
-  const item = isGoal ? goal : tasks.find((t) => t.id === id);
+  const oldTask = isGoal ? undefined : tasks.find((t) => t.id === id);
+  const item = goal ?? oldTask;
 
   // Only what was changed, on top of the item: one that loads after the screen
   // opened isn't shown empty, and Save can't clear a field nobody touched.
@@ -80,7 +82,7 @@ export default function GoalEditScreen() {
   const [stakeRefused, setStakeRefused] = useState(0);
   const [mentor, setMentor] = useState<PersonalitySlug>();
   const [easedOff, setEasedOff] = useState(false);
-  const [repeat, setRepeat] = useState(() => toRepeat());
+  const [newRepeat, setRepeat] = useState<Repeat>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   // The tasks there were before the first try at adding one.
@@ -103,6 +105,21 @@ export default function GoalEditScreen() {
   const badStake = stakeProblem(onLine, amount);
   const goalMentor = mentors.find((m) => m.id === goal?.mentorId)?.slug;
   const pushLevel = goal?.pushLevel ?? 0;
+  const oldRepeat = toRepeat(
+    { frequency: oldTask?.repeatFrequency, days: oldTask?.repeatDays },
+    oldTask?.dueOn,
+  );
+  const repeat = newRepeat ?? oldRepeat;
+  // Each occurrence of a repeating task is its own row.
+  const repeats = !!oldTask && oldTask.repeatFrequency !== 'none';
+  const today = format(new Date(), 'yyyy-MM-dd');
+  const isOver = (t: typeof oldTask) => !!t?.dueOn && t.dueOn < today;
+  // Not on an answered or missed day: that one is over, and the next one has its
+  // own page.
+  const canRepeat = adding || (oldTask?.status === 'pending' && !(repeats && isOver(oldTask)));
+  const newRule = repeatRule(repeat);
+  const repeatEdited =
+    canRepeat && JSON.stringify(newRule) !== JSON.stringify(repeatRule(oldRepeat));
 
   const gone = !adding && (!id || !item);
   const edited =
@@ -114,7 +131,7 @@ export default function GoalEditScreen() {
     (onLine && amount !== oldAmount) ||
     (!!mentor && mentor !== goalMentor) ||
     easedOff ||
-    repeat.frequency !== 'none';
+    repeatEdited;
   // Not once it is being saved or deleted: that leaves by itself.
   useAskBeforeBack(edited && !busy && !gone);
 
@@ -171,9 +188,13 @@ export default function GoalEditScreen() {
     );
     try {
       if (isGoal) await saveGoal(id!, changed);
-      else if (id) await tasksService.update(id, changed);
+      else if (id)
+        await tasksService.update(id, {
+          ...changed,
+          ...(repeatEdited && { repeatFrequency: newRule.frequency, repeatDays: newRule.days }),
+        });
       else {
-        const { frequency, days } = repeatRule(repeat);
+        const { frequency, days } = newRule;
         const task = {
           goalId: goalId!,
           title: title.trim(),
@@ -199,9 +220,18 @@ export default function GoalEditScreen() {
       await refreshEverywhere();
       done();
     } catch (e: any) {
-      failed('save', e);
+      // Answered meanwhile, on another phone: trying again won't help.
+      const answered = !adding && repeatEdited && e?.response?.status === 409;
+      failed(
+        'save',
+        answered
+          ? new Error(
+              'You’ve already answered this one, so how often it repeats can’t change here.',
+            )
+          : e,
+      );
       // It may be there all the same: show it to someone who goes back instead.
-      if (adding) {
+      if (!isGoal) {
         for (const key of ['tasks', 'dashboard']) {
           void queryClient.invalidateQueries({ queryKey: [key] });
         }
@@ -225,18 +255,29 @@ export default function GoalEditScreen() {
     }
   };
 
-  // Each occurrence of a repeating task is its own row, so deleting one skips
-  // that day only.
-  const repeats = !isGoal && tasks.some((t) => t.id === id && t.repeatFrequency !== 'none');
+  // A habit set to once ends when that one is deleted, and its missed days go too.
+  const parent = tasks.find((t) => t.id === oldTask?.parentTaskId);
+  const endsHabit =
+    !repeats &&
+    !!parent &&
+    parent.repeatFrequency !== 'none' &&
+    !tasks.some((t) => t.parentTaskId === id);
+  const takesMissed = endsHabit && parent.status === 'pending' && isOver(parent);
 
+  // Deleting one of a habit skips that day only. The habit may not carry on: a
+  // missed day can be of one that was set to once since.
   const confirmRemove = () =>
     Alert.alert(
       `Delete this ${noun}?`,
       isGoal
         ? 'Its tasks, streak and reflections go with it. This can’t be undone.'
         : repeats
-          ? 'Only this one goes, and it can’t be undone. The habit carries on until you pause or delete the goal.'
-          : 'This can’t be undone.',
+          ? 'Only this one goes, and it can’t be undone. The habit itself stays as it is.'
+          : takesMissed
+            ? 'The habit ends here, and the unanswered days right before it go too. This can’t be undone.'
+            : endsHabit
+              ? 'The habit ends here. This can’t be undone.'
+              : 'This can’t be undone.',
       [
         { text: 'Keep it', style: 'cancel' },
         { text: 'Delete', style: 'destructive', onPress: remove },
@@ -275,7 +316,9 @@ export default function GoalEditScreen() {
           disabled={busy}
           style={styles.noMargin}
         />
-        {adding ? <RepeatField value={repeat} onChange={setRepeat} /> : null}
+        {canRepeat ? (
+          <RepeatField value={repeat} onChange={setRepeat} existing={!adding} />
+        ) : null}
         {goal ? (
           <>
             {DEAL_KEYS.map((key) => (

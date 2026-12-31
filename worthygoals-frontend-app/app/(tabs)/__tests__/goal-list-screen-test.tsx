@@ -246,6 +246,21 @@ describe('GoalListScreen', () => {
       expect(screen.getByText('yesterday')).toBeTruthy();
     });
 
+    // Set to once since, its days before that were still called daily.
+    it.each([
+      ['daily', 3],
+      ['none', 0],
+    ])('goes by the newest day for how often it comes back: %s', (repeatFrequency, count) => {
+      mockTasks = [
+        { ...on('2026-10-20'), id: 'a', repeatFrequency: 'daily' },
+        { ...on('2026-10-21'), id: 'b', parentTaskId: 'a', repeatFrequency: 'daily' },
+        { ...on('2026-10-22'), id: 'c', parentTaskId: 'b', repeatFrequency },
+      ];
+      render(<GoalListScreen />);
+      openGoal();
+      expect(screen.queryAllByText('Daily')).toHaveLength(count);
+    });
+
     it('calls no one-off missed: it moves to today', () => {
       mockTasks = [{ ...on('2026-10-18'), repeatFrequency: 'none' }];
       render(<GoalListScreen />);
@@ -266,6 +281,19 @@ describe('GoalListScreen', () => {
     fireEvent.press(screen.getByLabelText(`Open goal ${GOAL.title}`));
     expect(screen.getAllByText(words)).toHaveLength(1);
     expect(screen.getByLabelText(`Answer for ${TASK.title}, ${words}`)).toBeTruthy();
+  });
+
+  // Changed from daily to monthly, the page stayed the same to the pixel.
+  it.each([
+    ['daily', ', Daily'],
+    ['weekly', ', Weekly'],
+    ['monthly', ', Monthly'],
+    ['none', ''],
+  ])('says how often a %s task comes back', (repeatFrequency, words) => {
+    mockTasks = [{ ...TASK, repeatFrequency }];
+    render(<GoalListScreen />);
+    fireEvent.press(screen.getByLabelText(`Open goal ${GOAL.title}`));
+    expect(screen.getByLabelText(`Answer for ${TASK.title}${words}`)).toBeTruthy();
   });
 
   // VoiceOver reads a button as one thing: inside the row's, Edit was not there.

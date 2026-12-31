@@ -39,14 +39,12 @@ jest.mock('@/hooks/useMentors', () => ({
   }),
 }));
 jest.mock('@react-native-community/datetimepicker', () => () => null);
-jest.mock('@/hooks/useTasks', () => ({
-  useTasks: () => ({
-    tasks: [
-      { id: 't1', goalId: 'g1', title: 'Run 5k today', repeatFrequency: 'none' },
-      { id: 't2', goalId: 'g1', title: 'Stretch', repeatFrequency: 'daily' },
-    ],
-  }),
-}));
+const TASKS = [
+  { id: 't1', goalId: 'g1', title: 'Run 5k today', repeatFrequency: 'none', status: 'pending' },
+  { id: 't2', goalId: 'g1', title: 'Stretch', repeatFrequency: 'daily', status: 'pending' },
+];
+let mockTasks: Array<Record<string, unknown>> = [];
+jest.mock('@/hooks/useTasks', () => ({ useTasks: () => ({ tasks: mockTasks }) }));
 jest.mock('@/services/goals.service', () => ({
   goalsApiService: { update: jest.fn().mockResolvedValue({}), remove: jest.fn() },
 }));
@@ -71,6 +69,7 @@ describe('GoalEditScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockGoals = [GOAL];
+    mockTasks = TASKS;
   });
 
   it('saves a smaller task and goes back', async () => {
@@ -139,12 +138,114 @@ describe('GoalEditScreen', () => {
     expect(router.back).toHaveBeenCalled();
   });
 
-  it('says the habit carries on when one repeating task is deleted', async () => {
+  it('says the habit stays when one repeating task is deleted', async () => {
     mockParams = { kind: 'task', id: 't2', goalId: 'g1' };
     render(<GoalEditScreen />);
     expect(await deleteAndConfirm()).toBe(
-      'Only this one goes, and it can’t be undone. The habit carries on until you pause or delete the goal.',
+      'Only this one goes, and it can’t be undone. The habit itself stays as it is.',
     );
+  });
+
+  // The server ends a habit that was set to once, and its missed days with it.
+  it.each([
+    ['a missed day before it', {}, [], 'The habit ends here, and the unanswered days right before it go too. '],
+    ['today still open before it', { dueOn: '2999-01-01' }, [], 'The habit ends here. '],
+    ['an answered day before it', { status: 'completed' }, [], 'The habit ends here. '],
+    ['only a one-off before it', { repeatFrequency: 'none' }, [], ''],
+    ['its retry after it', {}, [{ id: 't3', parentTaskId: 't1', status: 'pending' }], ''],
+  ])('deleting a habit set to once, with %s', async (_, before, after, warning) => {
+    mockTasks = [
+      { ...TASKS[0], parentTaskId: 't2' },
+      { ...TASKS[1], dueOn: '2026-10-02', ...before },
+      ...after,
+    ];
+    mockParams = { kind: 'task', id: 't1', goalId: 'g1' };
+    render(<GoalEditScreen />);
+    expect(await deleteAndConfirm()).toBe(`${warning}This can’t be undone.`);
+  });
+
+  describe('how often a task repeats', () => {
+    const open = (more: Record<string, unknown> = {}) => {
+      mockTasks = [{ ...TASKS[1], ...more }];
+      mockParams = { kind: 'task', id: 't2', goalId: 'g1' };
+      return render(<GoalEditScreen />);
+    };
+    const tap = (name: string) => fireEvent.press(screen.getByRole('button', { name }));
+    const chosen = () =>
+      screen
+        .getAllByRole('button', { selected: true })
+        .map((b) => b.props.accessibilityLabel as string);
+    const sent = () => (tasksService.update as jest.Mock).mock.calls[0][1];
+
+    it('opens on what it is, and sends what it becomes', async () => {
+      open({ repeatFrequency: 'weekly', repeatDays: [2, 4] });
+      expect(chosen()).toEqual(['Weekly', 'Tuesday', 'Thursday']);
+      expect(screen.getByText('Days you’ve already answered stay as they were.')).toBeTruthy();
+      expect(screen.queryByText(/^Starts/)).toBeNull();
+      tap('Once');
+      expect(screen.getByText(/^It doesn’t repeat\. /)).toBeTruthy();
+      tap('Weekly');
+      tap('Monday');
+      tap('Thursday');
+      await press('Save');
+      expect(sent()).toEqual({ repeatFrequency: 'weekly', repeatDays: [1, 2] });
+    });
+
+    // 2999-01-04 is a Friday, and never over.
+    it('opens a weekly one without days on the day it is due', async () => {
+      open({ repeatFrequency: 'weekly', repeatDays: null, dueOn: '2999-01-04' });
+      expect(chosen()).toEqual(['Weekly', 'Friday']);
+      tap('Daily');
+      tap('Weekly');
+      await press('Save');
+      expect(sent()).toEqual({});
+    });
+
+    it('sends nothing for a daily one put on all seven days', async () => {
+      open({ dueOn: '2999-01-04' });
+      tap('Weekly');
+      ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Saturday', 'Sunday'].forEach(tap);
+      await press('Save');
+      expect(sent()).toEqual({});
+    });
+
+    it('is not offered on a missed day, but is on a one-off left over', () => {
+      open({ dueOn: '2026-10-02' });
+      expect(screen.queryByText('HOW OFTEN')).toBeNull();
+      screen.unmount();
+      open({ dueOn: '2026-10-02', repeatFrequency: 'none' });
+      expect(chosen()).toEqual(['Once']);
+    });
+
+    it('shows what it is for a task that arrives after the screen opened', () => {
+      const { rerender } = open({ id: 'other' });
+      mockTasks = TASKS;
+      rerender(<GoalEditScreen />);
+      expect(chosen()).toEqual(['Daily']);
+    });
+
+    it('is not offered on an answered one, nor sent when it was answered meanwhile', async () => {
+      const { rerender } = open();
+      tap('Once');
+      mockTasks = [{ ...TASKS[1], status: 'completed' }];
+      rerender(<GoalEditScreen />);
+      expect(screen.queryByText('HOW OFTEN')).toBeNull();
+      await press('Save');
+      expect(sent()).toEqual({});
+    });
+
+    it('says why when the server knows it is answered, and looks again', async () => {
+      (tasksService.update as jest.Mock).mockRejectedValueOnce({ response: { status: 409 } });
+      open();
+      tap('Once');
+      await press('Save');
+      expect(
+        screen.getByText(
+          'You’ve already answered this one, so how often it repeats can’t change here.',
+        ),
+      ).toBeTruthy();
+      expect(refreshed()).toEqual(['dashboard', 'tasks']);
+    });
   });
 
   describe('the rest of a goal', () => {

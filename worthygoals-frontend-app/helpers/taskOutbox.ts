@@ -60,6 +60,11 @@ function withLock<T>(fn: () => Promise<T>): Promise<T> {
  */
 let clearedAt = 0;
 
+/** When the crisis words for a late answer were last put on screen. */
+let helpShownAt = 0;
+/** Android shows one alert at a time: a later one takes this one's place. */
+export const isHelpShownSince = (time: number) => helpShownAt >= time;
+
 /** Called on sign-out: the queue holds the previous user's reflections and
  * onboarding choice, and would otherwise replay them under the next user. */
 export function clearOutbox(): Promise<void> {
@@ -113,14 +118,21 @@ export function enqueueExplain(
 }
 
 /**
- * What each answer in the queue makes of its task. Not behind the lock: a drain
- * holds that for as long as the mentors take to reply.
+ * What each answer in the queue makes of its task, and the time it is sent
+ * with. Not behind the lock: a drain holds that for as long as the mentors take
+ * to reply.
  */
 export async function queuedAnswers() {
   return (await readQueue()).flatMap((e) =>
     e.type === 'onboarding'
       ? []
-      : [{ taskId: e.taskId, status: e.type === 'complete' ? ('completed' as const) : ('skipped' as const) }],
+      : [
+          {
+            taskId: e.taskId,
+            status: e.type === 'complete' ? ('completed' as const) : ('skipped' as const),
+            answeredAt: e.payload.answeredAt ?? e.queuedAt,
+          },
+        ],
   );
 }
 
@@ -194,7 +206,10 @@ export async function drainOutbox(): Promise<number> {
     await writeQueue(remaining);
     // The mentor's reaction to a late answer is dropped, but not this: the sheet
     // it was written in closed offline, before anyone had read the words.
-    if (resources) Alert.alert('You matter more than any goal', resources);
+    if (resources) {
+      helpShownAt = Date.now();
+      Alert.alert('You matter more than any goal', resources);
+    }
     return settled;
   });
 }

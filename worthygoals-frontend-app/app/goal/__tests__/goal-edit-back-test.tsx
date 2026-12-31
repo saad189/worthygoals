@@ -21,7 +21,8 @@ jest.mock('@/hooks/useMentors', () => ({
     resolveMentorId: async () => 2,
   }),
 }));
-jest.mock('@/hooks/useTasks', () => ({ useTasks: () => ({ tasks: [] }) }));
+const mockTask = { id: 't1', title: 'Stretch', repeatFrequency: 'daily', status: 'pending' };
+jest.mock('@/hooks/useTasks', () => ({ useTasks: () => ({ tasks: [mockTask] }) }));
 jest.mock('@/services/goals.service', () => ({
   goalsApiService: { update: jest.fn(), remove: jest.fn() },
 }));
@@ -113,6 +114,17 @@ it('asks before a new task goes', async () => {
   await press('Go back');
   expect(app.getPathname()).toBe('/goal/goal-edit-screen');
   expect(alert).toHaveBeenCalledTimes(1);
+});
+
+it('asks before another way to repeat goes, not when it is as it was', async () => {
+  const app = await onEdit('kind=task&id=t1&goalId=g1');
+  await press('Monthly');
+  await press('Go back');
+  expect(alert).toHaveBeenCalledTimes(1);
+  await press('Daily');
+  await press('Go back');
+  expect(alert).toHaveBeenCalledTimes(1);
+  expect(app.getPathname()).toBe('/goal-list-screen');
 });
 
 it('leaves by itself after Save, but asks again when that failed', async () => {

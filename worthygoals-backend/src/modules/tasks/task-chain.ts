@@ -1,12 +1,14 @@
-import { EntityManager } from 'typeorm';
+import { ConflictException, NotFoundException } from '@nestjs/common';
+import { EntityManager, In } from 'typeorm';
 import { Task } from 'src/database/models';
-import { TaskRepeatFrequency } from 'src/common/constants';
+import { TaskRepeatFrequency, TaskStatus } from 'src/common/constants';
 import { CRON_LOCK } from 'src/common/cron/run-exclusive';
 import {
   addDays,
   addMonthsClamped,
   dueOnDay,
   isoWeekday,
+  localDay,
 } from 'src/common/timezone';
 
 /*
@@ -27,7 +29,8 @@ import {
  * pg_try_advisory_lock, so holding this can't make the job skip its run.
  *
  * ponytail: one lock for every user, held for a page of the job or one
- * delete/resume/rename. Key it on the goal if those ever queue up.
+ * delete/resume/rename/change of rhythm/second signing. Key it on the goal if
+ * those ever queue up.
  */
 export async function lockChains(em: EntityManager): Promise<void> {
   await em.query('SELECT pg_advisory_xact_lock($1, 0)', [
@@ -35,7 +38,12 @@ export async function lockChains(em: EntityManager): Promise<void> {
   ]);
 }
 
-type Rhythm = Pick<Task, 'repeatFrequency' | 'repeatDays'>;
+/** A row is one too, and knows the days that were deleted. */
+type Rhythm = Pick<Task, 'repeatFrequency' | 'repeatDays' | 'deletedDays'>;
+
+/** Whether the calendar alone says which days it falls on. */
+const isByDay = ({ repeatFrequency, repeatDays }: Rhythm): boolean =>
+  repeatFrequency === TaskRepeatFrequency.DAILY || !!repeatDays?.length;
 
 /**
  * How often a task comes back, from a request or the AI draft. Days that are
@@ -62,6 +70,21 @@ export function rhythmOf(frequency: unknown, days?: unknown): Rhythm {
     : { repeatFrequency, repeatDays: chosen };
 }
 
+/**
+ * The days that these rows know were deleted, null for none. The last two
+ * before `day` as well: a flight west can bring those round again.
+ */
+export function deletedFrom(
+  day: string,
+  rows: Pick<Task, 'deletedDays'>[],
+): string[] | null {
+  const from = addDays(day, -2);
+  const days = rows
+    .flatMap((r) => r.deletedDays ?? [])
+    .filter((d) => d >= from);
+  return days.length ? [...new Set(days)].sort() : null;
+}
+
 /** The row that follows `task` in its chain, due on `dueOn`. */
 export function nextOccurrence(
   task: Pick<
@@ -71,6 +94,8 @@ export function nextOccurrence(
     | 'title'
     | 'repeatFrequency'
     | 'repeatDays'
+    | 'deletedDays'
+    | 'dueOn'
     | 'occurrenceIndex'
   > & { description?: string | null },
   dueOn: string,
@@ -82,10 +107,23 @@ export function nextOccurrence(
     description: task.description ?? undefined,
     repeatFrequency: task.repeatFrequency,
     repeatDays: task.repeatDays,
+    deletedDays: deletedFrom(addDays(task.dueOn ?? dueOn, 1), [task]),
     occurrenceIndex: task.occurrenceIndex + 1,
     parentTaskId: task.id,
     ...dueOnDay(dueOn, timezone),
   };
+}
+
+/** The rows that follow `task` in its chain, oldest first. */
+export function rowsAfter<T extends Pick<Task, 'id' | 'parentTaskId'>>(
+  rows: T[],
+  task: Pick<Task, 'id'>,
+): T[] {
+  const following = new Map(rows.map((r) => [r.parentTaskId, r]));
+  const after: T[] = [];
+  let row = following.get(task.id);
+  for (; row; row = following.get(row.id)) after.push(row);
+  return after;
 }
 
 /**
@@ -109,15 +147,54 @@ export async function removeOccurrences(
   await em.remove(tasks);
 }
 
-/** The first day the task falls on from `day` on, `day` included. */
+/**
+ * Whether nothing of a goal is left to do: all its tasks are given, and the
+ * newest of every chain is a one-off that was answered. One that was skipped
+ * comes back as a new row, so as the newest its retry was deleted, or its habit
+ * is over. A missed day of a habit stays pending for good, so once its day is
+ * over it does not count.
+ */
+export function nothingLeft(
+  tasks: Pick<
+    Task,
+    'id' | 'parentTaskId' | 'status' | 'repeatFrequency' | 'dueOn'
+  >[],
+  today: string,
+): boolean {
+  const followed = new Set(tasks.map((t) => t.parentTaskId));
+  const newest = tasks.filter((t) => !followed.has(t.id));
+  return (
+    newest.length > 0 &&
+    newest.every(
+      (t) =>
+        t.status !== TaskStatus.PENDING &&
+        t.repeatFrequency === TaskRepeatFrequency.NONE,
+    ) &&
+    !tasks.some(
+      (t) => t.status === TaskStatus.PENDING && t.dueOn && t.dueOn >= today,
+    )
+  );
+}
+
+/**
+ * The first day the task falls on from `day` on, `day` included. Never a day
+ * that was deleted, but a one-off goes wherever it is put.
+ */
 export function firstDueOn(
   day: string,
-  { repeatFrequency, repeatDays }: Rhythm,
+  { repeatFrequency, repeatDays, deletedDays }: Rhythm,
 ): string {
-  if (repeatFrequency !== TaskRepeatFrequency.WEEKLY || !repeatDays?.length)
-    return day;
+  if (repeatFrequency === TaskRepeatFrequency.NONE) return day;
+  const chosen =
+    repeatFrequency === TaskRepeatFrequency.WEEKLY && repeatDays?.length
+      ? repeatDays
+      : null;
   let d = day;
-  while (!repeatDays.includes(isoWeekday(d))) d = addDays(d, 1);
+  while (
+    (chosen && !chosen.includes(isoWeekday(d))) ||
+    deletedDays?.includes(d)
+  )
+    d = addDays(d, 1);
   return d;
 }
 
@@ -125,7 +202,7 @@ export function firstDueOn(
 // missed cron run catches up instead of leaving every later occurrence due
 // in the past (and therefore never on the today screen).
 // All in calendar days ("YYYY-MM-DD"), so DST and timezone changes can't
-// drift it. `today` is the user's local day.
+// drift it. `today` is the user's local day. A deleted day is passed over.
 export function nextDueOn(from: string, rhythm: Rhythm, today: string): string {
   let d = from;
   let months = 0;
@@ -146,6 +223,114 @@ export function nextDueOn(from: string, rhythm: Rhythm, today: string): string {
       default:
         return d;
     }
-  } while (d < today);
+  } while (d < today || rhythm.deletedDays?.includes(d));
   return d;
+}
+
+/**
+ * Changes how often a habit comes back, from the unanswered occurrence `task`
+ * on. Days already answered or missed stay as they were. Call lockChains first.
+ */
+export async function changeRhythm(
+  em: EntityManager,
+  task: Pick<Task, 'id' | 'goalId'>,
+  asked: { repeatFrequency?: unknown; repeatDays?: unknown },
+  timezone: string,
+): Promise<void> {
+  const rows = await em.find(Task, {
+    where: { goalId: task.goalId },
+    // An answer landing meanwhile is waited for and seen, so it wins; one that
+    // comes later waits for this. Without it a day just answered could be moved.
+    lock: { mode: 'pessimistic_write' },
+  });
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const edited = byId.get(task.id);
+  if (!edited) throw new NotFoundException(`Task ${task.id} not found`);
+
+  const rhythm = rhythmOf(
+    asked.repeatFrequency ?? edited.repeatFrequency,
+    asked.repeatDays === undefined ? edited.repeatDays : asked.repeatDays,
+  );
+  const present = rhythmOf(edited.repeatFrequency, edited.repeatDays);
+  if (JSON.stringify(rhythm) === JSON.stringify(present)) return;
+  if (edited.status !== TaskStatus.PENDING)
+    throw new ConflictException(
+      'This task is already answered, so how often it repeats is changed on the next one',
+    );
+
+  const today = localDay(timezone);
+  const once = rhythm.repeatFrequency === TaskRepeatFrequency.NONE;
+  // What is still to come, after the last answer. An overdue one-off is: the
+  // hourly job moves it to today.
+  let upcoming: Task[] = [];
+  let newest = edited;
+  const chain = [edited, ...rowsAfter(rows, edited)];
+  for (const row of chain) {
+    newest = row;
+    if (row.status !== TaskStatus.PENDING) upcoming = [];
+    else if (
+      (row.dueOn ?? today) >= today ||
+      row.repeatFrequency === TaskRepeatFrequency.NONE
+    )
+      upcoming.push(row);
+  }
+
+  const moveTo = async (row: Task, day: string) => {
+    if (day !== row.dueOn)
+      await em.update(Task, { id: row.id }, dueOnDay(day, timezone));
+  };
+  // Not a day that one of them is on all the same: a one-off was moved there,
+  // and must not jump away.
+  const deletedBut = (taken: (string | null | undefined)[]) =>
+    deletedFrom(
+      today,
+      chain.map((r) => ({
+        deletedDays: r.deletedDays?.filter((day) => !taken.includes(day)),
+      })),
+    );
+  const placed = {
+    ...rhythm,
+    deletedDays: deletedBut(upcoming.map((r) => r.dueOn)),
+  };
+  const now: string[] = [];
+  const [first, second] = upcoming;
+  if (first) {
+    let day = first.dueOn && first.dueOn > today ? first.dueOn : today;
+    if (isByDay(rhythm)) {
+      const free = [today];
+      // Not on the day before it again: that one may be answered already.
+      const before = byId.get(first.parentTaskId ?? '')?.dueOn;
+      if (before) free.push(addDays(before, 1));
+      day = free.sort().pop()!;
+    }
+    day = firstDueOn(day, placed);
+    // The hourly job only makes the next one once the first one's day is here.
+    const kept = once || day > today ? 1 : 2;
+    const gone = upcoming.slice(kept).reverse();
+    if (gone.length) await removeOccurrences(em, gone);
+    newest = upcoming[kept - 1] ?? first;
+    now.push(day);
+    if (newest === second) now.push(nextDueOn(day, placed, today));
+    await moveTo(first, day);
+    if (newest === second) await moveTo(second, now[1]);
+  }
+
+  // The job rolls on from the newest, so that one always carries it. The open
+  // days before do too, as they say when the task comes back; but not a "once",
+  // which would bring every missed day back to today.
+  const open: Task[] = [];
+  if (!once) {
+    let row: Task | undefined = newest;
+    while (row) {
+      if (row.status === TaskStatus.PENDING) open.push(row);
+      row = byId.get(row.parentTaskId ?? '');
+    }
+  }
+  await em.update(
+    Task,
+    { id: In([newest, ...open].map((r) => r.id)) },
+    // Not undefined: that would leave the old days there.
+    { ...rhythm, repeatDays: rhythm.repeatDays ?? null },
+  );
+  await em.update(Task, { id: newest.id }, { deletedDays: deletedBut(now) });
 }

@@ -392,7 +392,7 @@ describe('NotificationsService', () => {
     const ask = (
       lastTs: string | null,
       goals: { total: number; active: number; lastTs: string | null },
-      tasks: object = { next: null, missed: null },
+      tasks: object = { missed: true },
     ) => {
       (logRepo.manager as any).query.mockResolvedValueOnce(
         lastTs ? [{ userId: USER_ID, lastTs }] : [],
@@ -416,14 +416,26 @@ describe('NotificationsService', () => {
       );
     });
 
+    it('quiet with no goal: there is no task to ask about', async () => {
+      const goals = { total: 0, active: 0, lastTs: null };
+      await expect(ask(daysAgo(4), goals, { missed: null })).resolves.toBe(
+        true,
+      );
+    });
+
     // Tuesdays and Thursdays, both done: by Monday it is four quiet days.
     it.each([
-      ['nothing was due since', { next: true, missed: false }, false],
-      ['a day was missed since', { next: true, missed: true }, true],
-      ['nothing is coming', { next: null, missed: null }, true],
+      ['nothing was due since', { missed: false }, false],
+      ['a day was missed since', { missed: true }, true],
+      // No row is pending: "Your commitments await your return" was not true.
+      ['nothing is open', { missed: null }, false],
     ])('quiet, and %s', async (_, tasks, expected) => {
       const goals = { total: 1, active: 1, lastTs: daysAgo(20) };
       await expect(ask(daysAgo(4), goals, tasks)).resolves.toBe(expected);
+      // A one-off still open counts once its own day is over.
+      expect((tokenRepo.manager as any).query.mock.lastCall[0]).toMatch(
+        /WHEN t."repeatFrequency" = 'none'\s+THEN t."carriedOver" OR t."dueOn" < \$2\s/,
+      );
     });
   });
 
@@ -546,6 +558,10 @@ describe('NotificationsService', () => {
       const [goalSql] = query().mock.calls[0];
       expect(goalSql).toContain("g.status = 'active'");
       expect(goalSql).toContain('u."dateAdded" + make_interval');
+      // Nor one already finished: "The garage awaits".
+      expect(goalSql).toContain("t.status = 'pending'");
+      expect(goalSql).toContain('c."parentTaskId" = t.id::text');
+      expect(query().mock.calls[0][1][2]).toBe('2026-12-17');
     });
 
     it('returns the goal alone when there is no reflection', async () => {

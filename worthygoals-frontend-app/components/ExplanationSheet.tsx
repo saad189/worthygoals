@@ -19,8 +19,8 @@ import { pastDayLabel } from '@/helpers/DateUtil';
 // a recurring one rolls forward, and the task can be edited from goal detail.
 // Three verbs, three tones; "chose not to" is the honest one — it's accent-only (the same rust
 // as the stake in goal creation) and the seriousness check (screen 11) follows it.
-// `lateNote` is for when the next one isn't tomorrow's: a day already over, or
-// a weekly or monthly task.
+// `lateNote` is for when the next one isn't tomorrow's, or there is none: a day
+// already over, a weekly or monthly task, or tomorrow's deleted.
 const REASONS: {
   value: ExplanationReason;
   label: string;
@@ -32,7 +32,7 @@ const REASONS: {
     value: 'couldnt',
     label: "Couldn't",
     note: "Body said no. It's back tomorrow — edit it smaller if you need to.",
-    lateNote: 'Body said no. Edit the next one smaller if you need to.',
+    lateNote: 'Body said no. No shame in it.',
   },
   {
     value: 'forgot',
@@ -58,8 +58,10 @@ interface Props {
   taskTitle?: string;
   /** The day the task belongs to ("YYYY-MM-DD"), when it can be an earlier one. */
   taskDay?: string | null;
-  /** It comes back some later day than tomorrow: weekly and monthly tasks. */
+  /** It comes back some later day than tomorrow. */
   notTomorrow?: boolean;
+  /** Its habit is over, so there is nothing to ask whether they want it. */
+  ended?: boolean;
   /** The goal's cost and reward, as the user wrote them. */
   costText?: string | null;
   benefitText?: string | null;
@@ -88,6 +90,7 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
       taskTitle,
       taskDay,
       notTomorrow = false,
+      ended = false,
       costText,
       benefitText,
       personalityId,
@@ -170,7 +173,7 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
       triggerPersonalityHaptic(personalityId);
       // The deliberate skip — or the 3rd miss this week, whatever the reason —
       // earns a seriousness check once it's recorded.
-      const asks = reason === 'chose_not_to' || missTriggered;
+      const asks = !ended && (reason === 'chose_not_to' || missTriggered);
       setCheck(asks ? { missNumber, missTriggered } : null);
       setSent(true);
       onSubmit(
@@ -355,6 +358,7 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
             {REASONS.map(({ value, label, note: line, lateNote, accent }) => {
               const selected = reason === value;
               const ring = accent ? colors.primary : colors.text;
+              const hint = pastDay || notTomorrow ? (lateNote ?? line) : line;
               return (
                 <TouchableOpacity
                   key={value}
@@ -367,6 +371,7 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
                   ]}
                   onPress={() => handleReasonSelect(value)}
                   accessibilityLabel={label}
+                  accessibilityHint={hint}
                   accessibilityRole="button"
                   accessibilityState={{ selected }}
                 >
@@ -374,7 +379,7 @@ const ExplanationSheet = forwardRef<ExplanationSheetHandle, Props>(
                     {label}
                   </Text>
                   <Text variant="muted" style={{ marginTop: 2 }}>
-                    {pastDay || notTomorrow ? (lateNote ?? line) : line}
+                    {hint}
                   </Text>
                 </TouchableOpacity>
               );

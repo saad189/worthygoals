@@ -10,7 +10,7 @@ import {
 } from 'src/common/constants';
 import { AiGatewayService } from 'src/core/ai/gateway/ai-gateway.service';
 import { SafetyService } from 'src/core/safety/safety.service';
-import { nextDueOn } from '../tasks/task-chain';
+import { nextDueOn, nothingLeft } from '../tasks/task-chain';
 import { UsersService } from '../users/users.service';
 import {
   addDays,
@@ -30,18 +30,24 @@ import {
  * unavailable so the weekly review always renders. `none` is a week with zero
  * completions: 0-vs-0 is trend `flat`, and Lyra's flat line ("A steady week")
  * was shown on a goal with nothing done and two skips (QA-34). `soFar` is a
- * running week that the whole of last week can't be held against yet. These answer
+ * running week that the whole of last week can't be held against yet.
+ * `finished` is a goal with nothing left to do, and always used for one: the
+ * model is not asked. These answer
  * someone who may be in a bad week without a model to notice it, so they talk
  * about the count, never about the person. `personalityId === slug` on
  * the WG roster, so the same id drives the YAML persona and the frontend avatar.
  */
-const FALLBACK: Record<string, Record<WeekTrend | 'none' | 'soFar', string>> = {
+const FALLBACK: Record<
+  string,
+  Record<WeekTrend | 'none' | 'soFar' | 'finished', string>
+> = {
   marcus: {
     none: 'Nothing done this week. Begin small.',
     up: 'More than last week. Hold the line.',
     flat: 'Steady. Steadiness is its own discipline.',
     down: 'Fewer than last week. Begin with the next one.',
     soFar: 'Some of it is done, and the week is not over.',
+    finished: 'What you set here has come to its end. Let it rest.',
   },
   lyra: {
     none: "This one hasn't had a day this week. No verdict — just pick one small start.",
@@ -49,6 +55,7 @@ const FALLBACK: Record<string, Record<WeekTrend | 'none' | 'soFar', string>> = {
     flat: 'A steady week. That counts too.',
     down: 'A quieter week. Be gentle, then begin again.',
     soFar: 'You showed up, and the week is still open.',
+    finished: 'What you set here has come to its end. Enjoy the quiet.',
   },
   goggs: {
     none: 'ZERO THIS WEEK. ONE REP CHANGES THAT.',
@@ -56,6 +63,7 @@ const FALLBACK: Record<string, Record<WeekTrend | 'none' | 'soFar', string>> = {
     flat: 'SAME AS LAST WEEK. BUILD ON IT.',
     down: 'FEWER THAN LAST WEEK. THE NEXT REP COUNTS.',
     soFar: "REPS ON THE BOARD. WEEK ISN'T OVER.",
+    finished: 'WHAT YOU SET HERE IS OVER. STAND DOWN.',
   },
 };
 
@@ -202,9 +210,6 @@ export class WeeklyReviewService {
     // still be done until its day is over: a goal made at noon was red by one.
     // Not a one-off that a day of this week has already passed over:
     // carryOverOneOffs moves it to today every night.
-    // ponytail: its first day isn't kept, so it is taken to be the day it was
-    // made. One made for a later day (API only) and one on a goal resumed today
-    // read as missed a day early; a first-day column would tell.
     const openToday = tasks.filter(
       (t) => t.dueOn === today && t.status === TaskStatus.PENDING,
     );
@@ -212,7 +217,7 @@ export class WeeklyReviewService {
       (t) =>
         t.repeatFrequency !== TaskRepeatFrequency.NONE ||
         today === monday ||
-        localDay(timezone, t.createdAt) >= today,
+        !t.carriedOver,
     );
     const noneDue = tasks.every(
       (t) =>
@@ -220,7 +225,10 @@ export class WeeklyReviewService {
         (t.dueOn && (t.dueOn < monday || t.dueOn > today)),
     );
     const nothingDue = thisWeekCount === 0 && !skips.length && noneDue;
-    const danger = thisWeekCount === 0 && !nothingDue;
+    const finished = nothingLeft(tasks, today);
+    // Not a finished goal: one done on Sunday, with the answer sent on Monday,
+    // is on this week's list by then.
+    const danger = thisWeekCount === 0 && !nothingDue && !finished;
 
     // The week so far against last week up to the same day: two days by Tuesday
     // read "-1" against a whole week of three. Nor is it down for what can still
@@ -259,27 +267,32 @@ export class WeeklyReviewService {
       : 'Nothing has been due so far this week.';
     // The help lines, as when a task under this title is answered: neither a
     // mentor nor a fallback line about reps should comment on it.
-    const safetyFlag = !nothingDue && this.safety.isCrisisSignal(goal.title);
-    const commentary = nothingDue
-      ? nothingDueLine
-      : safetyFlag
-        ? this.safety.getCrisisResponse()
-        : await this.generateCommentary(
-            userId,
-            personalityId,
-            goal.title,
-            // The mentor is told days: "3 times" of "Write 10 songs" came back
-            // as three songs, and two tasks done in one day as two days.
-            new Set(thisWeek).size,
-            new Set(lastWeek).size,
-            skips.length,
-            skipReasons,
-            trend,
-            delta,
-            openToday.length > 0,
-            moreThisWeek,
-            (Date.parse(sunday) - Date.parse(today)) / 86_400_000,
-          );
+    const safetyFlag =
+      (!nothingDue || finished) && this.safety.isCrisisSignal(goal.title);
+    // A finished goal gets a set line, true with a day missed or deleted too: the
+    // personas demand more next week, and still did when told not to.
+    const commentary = safetyFlag
+      ? this.safety.getCrisisResponse()
+      : finished
+        ? (FALLBACK[personalityId] ?? FALLBACK[DEFAULT_PERSONALITY]).finished
+        : nothingDue
+          ? nothingDueLine
+          : await this.generateCommentary(
+              userId,
+              personalityId,
+              goal.title,
+              // The mentor is told days: "3 times" of "Write 10 songs" came back
+              // as three songs, and two tasks done in one day as two days.
+              new Set(thisWeek).size,
+              new Set(lastWeek).size,
+              skips.length,
+              skipReasons,
+              trend,
+              delta,
+              openToday.length > 0,
+              moreThisWeek,
+              (Date.parse(sunday) - Date.parse(today)) / 86_400_000,
+            );
 
     return {
       goalId: goal.id,
@@ -338,6 +351,18 @@ export class WeeklyReviewService {
       `skipped ${skipsThisWeek} time(s)${lastWeek}` +
       (reasons ? ` Reasons given for the skips: ${reasons}.` : '');
 
+    const dayLine =
+      openToday && (daysThisWeek === 0 || daysLeft === 0)
+        ? openLine(daysThisWeek > 0)
+        : daysLeft > 0
+          ? moreThisWeek
+            ? weekLine(daysLeft)
+            : DONE_FOR_NOW_LINE
+          : null;
+    const lines = [COUNTS_LINE, reasons && REASONS_LINE, dayLine].filter(
+      (line): line is string => !!line,
+    );
+
     try {
       const result = await this.gateway.chat({
         userId,
@@ -345,22 +370,7 @@ export class WeeklyReviewService {
         personalityId,
         event: 'weekly.review',
         messages: [
-          { role: 'system', content: COUNTS_LINE },
-          ...(reasons
-            ? [{ role: 'system' as const, content: REASONS_LINE }]
-            : []),
-          ...(openToday && (daysThisWeek === 0 || daysLeft === 0)
-            ? [{ role: 'system' as const, content: openLine(daysThisWeek > 0) }]
-            : daysLeft > 0
-              ? [
-                  {
-                    role: 'system' as const,
-                    content: moreThisWeek
-                      ? weekLine(daysLeft)
-                      : DONE_FOR_NOW_LINE,
-                  },
-                ]
-              : []),
+          ...lines.map((content) => ({ role: 'system' as const, content })),
           { role: 'user', content: summary },
         ],
       });
